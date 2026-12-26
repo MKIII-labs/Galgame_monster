@@ -2836,34 +2836,46 @@ async function ideTexShowPdf(pdfRel) {
   const ok = await GMIDE.preview.openStaticFile(pdfRel, { reload: true });
   if (!ok) return;
 }
+/** 运行编辑器外部工具任务：统一任务中心、取消信号、忙态与请求失败 / 取消提示。
+    返回 { r, T, taskId, retry }；取消或请求异常返回 null。 */
+async function ideRunToolTask(opts) {
+  const T = (window.GMIDE && GMIDE.tasks) ? GMIDE.tasks : null;
+  const ctrl = new AbortController();
+  const retry = () => { opts.run(); };
+  const busyBtn = opts.busy ? $('#ide-run-btn') : null;
+  if (busyBtn) busyBtn.classList.add('busy');
+  const taskId = T ? T.start(Object.assign({
+    id: opts.id, kind: opts.kind, label: opts.label, detail: String(opts.rel).split('/').pop(),
+    cancel: () => { try { ctrl.abort(); } catch (e) { /* 忽略 */ } },
+    retry: retry,
+  }, opts.focus ? { focus: opts.focus } : {})) : '';
+  let r = null;
+  try {
+    r = await api(opts.url, { session_id: state.sessions.current, path: opts.rel }, { signal: ctrl.signal });
+  } catch (e) {
+    if (busyBtn) busyBtn.classList.remove('busy');
+    const cancelled = ctrl.signal.aborted || (e && e.name === 'AbortError');
+    if (T) T.finish(taskId, { state: 'error', error: cancelled ? '已取消' : String((e && e.message) || e), detail: cancelled ? '已取消' : '失败', retry: retry });
+    if (cancelled) { toast(opts.cancelMsg); return null; }
+    toast(opts.failMsg + '：' + ((e && e.message) || e), 'error', { action: { label: '重试', run: retry } });
+    return null;
+  }
+  if (busyBtn) busyBtn.classList.remove('busy');
+  return { r: r, T: T, taskId: taskId, retry: retry };
+}
 async function ideTexBuild() {
   const rel = state.ideOpen;
   if (!ideTexEligible(rel)) return toast('先打开一个 .tex 文件');
   if (state.ideDirtyMap[rel]) await saveIdeFile();     // 编译器读磁盘，先落盘
   if (state.ideDirtyMap[rel]) return;                  // 保存失败就别编了
-  const btn = $('#ide-run-btn');
-  if (btn) btn.classList.add('busy');
   ideFlashStatus('编译中…');
-  const ctrl = new AbortController();
-  const T = (window.GMIDE && GMIDE.tasks) ? GMIDE.tasks : null;
-  const retry = () => { ideTexBuild(); };
-  const taskId = T ? T.start({
-    id: 'tex-build', kind: 'compile', label: '编译 LaTeX', detail: String(rel).split('/').pop(),
+  const run = await ideRunToolTask({
+    id: 'tex-build', kind: 'compile', label: '编译 LaTeX', rel: rel, busy: true,
     focus: () => { ideIntelToggle('problems', true); },
-    cancel: () => { try { ctrl.abort(); } catch (e) { /* 忽略 */ } },
-    retry: retry,
-  }) : '';
-  let r = null;
-  try {
-    r = await api('/api/ide/tex/build', { session_id: state.sessions.current, path: rel }, { signal: ctrl.signal });
-  } catch (e) {
-    if (btn) btn.classList.remove('busy');
-    const cancelled = ctrl.signal.aborted || (e && e.name === 'AbortError');
-    if (T) T.finish(taskId, { state: 'error', error: cancelled ? '已取消' : String((e && e.message) || e), detail: cancelled ? '已取消' : '失败', retry: retry });
-    if (cancelled) return toast('已取消编译');
-    return toast('编译失败：' + ((e && e.message) || e), 'error', { action: { label: '重试', run: retry } });
-  }
-  if (btn) btn.classList.remove('busy');
+    url: '/api/ide/tex/build', cancelMsg: '已取消编译', failMsg: '编译失败', run: () => ideTexBuild(),
+  });
+  if (!run) return;
+  const { r, T, taskId, retry } = run;
   if (!r) {
     if (T) T.finish(taskId, { state: 'error', error: '没有返回结果', detail: '失败', retry: retry });
     return;
@@ -2975,29 +2987,14 @@ async function ideBuildC() {
   if (!ideCEligible(rel)) return toast('先打开一个 .c / .cpp 文件');
   if (state.ideDirtyMap[rel]) await saveIdeFile();
   if (state.ideDirtyMap[rel]) return;
-  const btn = $('#ide-run-btn');
-  if (btn) btn.classList.add('busy');
   ideFlashStatus('编译中…');
-  const ctrl = new AbortController();
-  const T = (window.GMIDE && GMIDE.tasks) ? GMIDE.tasks : null;
-  const retry = () => { ideBuildC(); };
-  const taskId = T ? T.start({
-    id: 'c-build', kind: 'compile', label: '构建 C/C++', detail: String(rel).split('/').pop(),
+  const run = await ideRunToolTask({
+    id: 'c-build', kind: 'compile', label: '构建 C/C++', rel: rel, busy: true,
     focus: () => { ideIntelToggle('problems', true); },
-    cancel: () => { try { ctrl.abort(); } catch (e) { /* 忽略 */ } },
-    retry: retry,
-  }) : '';
-  let r = null;
-  try {
-    r = await api('/api/ide/c/build', { session_id: state.sessions.current, path: rel }, { signal: ctrl.signal });
-  } catch (e) {
-    if (btn) btn.classList.remove('busy');
-    const cancelled = ctrl.signal.aborted || (e && e.name === 'AbortError');
-    if (T) T.finish(taskId, { state: 'error', error: cancelled ? '已取消' : String((e && e.message) || e), detail: cancelled ? '已取消' : '失败', retry: retry });
-    if (cancelled) return toast('已取消构建');
-    return toast('构建失败：' + ((e && e.message) || e), 'error', { action: { label: '重试', run: retry } });
-  }
-  if (btn) btn.classList.remove('busy');
+    url: '/api/ide/c/build', cancelMsg: '已取消构建', failMsg: '构建失败', run: () => ideBuildC(),
+  });
+  if (!run) return;
+  const { r, T, taskId, retry } = run;
   if (!r) {
     if (T) T.finish(taskId, { state: 'error', error: '没有返回结果', detail: '失败', retry: retry });
     return;
@@ -3017,24 +3014,13 @@ async function ideBuildC() {
 async function ideRuffCheck() {
   const rel = state.ideOpen;
   if (!idePyEligible(rel)) return toast('先打开一个 .py 文件');
-  const ctrl = new AbortController();
-  const T = (window.GMIDE && GMIDE.tasks) ? GMIDE.tasks : null;
-  const retry = () => { ideRuffCheck(); };
-  const taskId = T ? T.start({
-    id: 'ruff', kind: 'check', label: 'ruff 检查', detail: String(rel).split('/').pop(),
+  const run = await ideRunToolTask({
+    id: 'ruff', kind: 'check', label: 'ruff 检查', rel: rel,
     focus: () => { ideIntelToggle('problems', true); },
-    cancel: () => { try { ctrl.abort(); } catch (e) { /* 忽略 */ } },
-    retry: retry,
-  }) : '';
-  let r = null;
-  try {
-    r = await api('/api/ide/py/lint', { session_id: state.sessions.current, path: rel }, { signal: ctrl.signal });
-  } catch (e) {
-    const cancelled = ctrl.signal.aborted || (e && e.name === 'AbortError');
-    if (T) T.finish(taskId, { state: 'error', error: cancelled ? '已取消' : String((e && e.message) || e), detail: cancelled ? '已取消' : '失败', retry: retry });
-    if (cancelled) return toast('已取消 ruff 检查');
-    return toast('检查失败：' + ((e && e.message) || e), 'error', { action: { label: '重试', run: retry } });
-  }
+    url: '/api/ide/py/lint', cancelMsg: '已取消 ruff 检查', failMsg: '检查失败', run: () => ideRuffCheck(),
+  });
+  if (!run) return;
+  const { r, T, taskId, retry } = run;
   if (!r || !r.ok) {
     const msg = (r && r.error) || '检查失败';
     if (T) T.finish(taskId, { state: 'error', error: msg, detail: '失败', retry: retry });
@@ -3049,23 +3035,12 @@ async function ideFormatDoc() {
   const rel = state.ideOpen;
   if (!rel) return;
   if (state.ideDirtyMap[rel]) await saveIdeFile();
-  const ctrl = new AbortController();
-  const T = (window.GMIDE && GMIDE.tasks) ? GMIDE.tasks : null;
-  const retry = () => { ideFormatDoc(); };
-  const taskId = T ? T.start({
-    id: 'format', kind: 'format', label: '格式化文档', detail: String(rel).split('/').pop(),
-    cancel: () => { try { ctrl.abort(); } catch (e) { /* 忽略 */ } },
-    retry: retry,
-  }) : '';
-  let r = null;
-  try {
-    r = await api('/api/ide/format', { session_id: state.sessions.current, path: rel }, { signal: ctrl.signal });
-  } catch (e) {
-    const cancelled = ctrl.signal.aborted || (e && e.name === 'AbortError');
-    if (T) T.finish(taskId, { state: 'error', error: cancelled ? '已取消' : String((e && e.message) || e), detail: cancelled ? '已取消' : '失败', retry: retry });
-    if (cancelled) return toast('已取消格式化');
-    return toast('格式化失败：' + ((e && e.message) || e), 'error', { action: { label: '重试', run: retry } });
-  }
+  const run = await ideRunToolTask({
+    id: 'format', kind: 'format', label: '格式化文档', rel: rel,
+    url: '/api/ide/format', cancelMsg: '已取消格式化', failMsg: '格式化失败', run: () => ideFormatDoc(),
+  });
+  if (!run) return;
+  const { r, T, taskId, retry } = run;
   if (!r || !r.ok) {
     const msg = (r && r.error) || '格式化失败';
     if (T) T.finish(taskId, { state: 'error', error: msg, detail: '失败', retry: retry });

@@ -24,7 +24,7 @@ import { basename, dirname, join } from "node:path";
 import { DATA_DIR } from "@gm/shared";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { loadGray, ssim as ssimArrays } from "./imagecmp.ts";
-import { dirUri, edgePath, htmlUnescape, parseViewport, runBrowser } from "./webprobe.ts";
+import { edgePath, htmlUnescape, injectHtml, parseViewport, runBrowser } from "./webprobe.ts";
 import { escapeHtml, renderHeadless } from "./headlessPage.ts";
 import { describeShot } from "./vision.ts";
 import { intOf as toInt, isDict, isFile, toList as asList } from "@gm/shared/util";
@@ -241,38 +241,11 @@ function readHtml(path: string): string {
 // ---------------------------------------------------------------- HTML 注入
 /** 注入 <base>（副本在临时目录，相对资源要指回原目录）与视觉探针。 */
 export function inject(text: unknown, baseDir: string): string {
-  let out = String(text ?? "");
-  let base = `<base href="${dirUri(baseDir)}/">`;
-  if (!/<meta[^>]+charset/i.test(out)) base += '<meta charset="utf-8">';
-  const m = /<head\b[^>]*>/i.exec(out);
-  if (m) {
-    const at = m.index + m[0].length;
-    out = out.slice(0, at) + base + VQA_HEAD + out.slice(at);
-  } else {
-    out = "<head>" + base + VQA_HEAD + "</head>" + out;
-  }
-  const i = out.toLowerCase().lastIndexOf("</body>");
-  if (i >= 0) out = out.slice(0, i) + VQA_TAIL + out.slice(i);
-  else out += VQA_TAIL;
-  return out;
+  return injectHtml(text, baseDir, VQA_HEAD, VQA_TAIL);
 }
 /** 只注入 <base>（相对资源能加载）与可选尾脚本，不跑 VQA 的帧率采样。 */
 function injectMin(text: unknown, baseDir: string, tail = ""): string {
-  let out = String(text ?? "");
-  let base = `<base href="${dirUri(baseDir)}/">`;
-  if (!/<meta[^>]+charset/i.test(out)) base += '<meta charset="utf-8">';
-  const m = /<head\b[^>]*>/i.exec(out);
-  if (m) {
-    const at = m.index + m[0].length;
-    out = out.slice(0, at) + base + out.slice(at);
-  } else {
-    out = "<head>" + base + "</head>" + out;
-  }
-  if (tail) {
-    const i = out.toLowerCase().lastIndexOf("</body>");
-    out = i >= 0 ? out.slice(0, i) + tail + out.slice(i) : out + tail;
-  }
-  return out;
+  return injectHtml(text, baseDir, "", tail);
 }
 /** 从 --dump-dom 输出里取最后一个 `#vqa` JSON；没有返回 null。 */
 export function extract(dom: unknown): Dict | null {
@@ -302,14 +275,14 @@ function extractScene(dom: unknown): Dict | null {
 }
 // ---------------------------------------------------------------- 启动浏览器
 /** 跑一次浏览器；Windows 下不弹控制台窗口（webprobe 的同类实现未导出）。 */
-/** --dump-dom 取视觉探针 DOM；没抓到结果时换 profile 重试一次。 */
-async function dumpVqa(edge: string, url: string, profile: string, vw: number, vh: number, timeout: number,
+async function dumpProbe(edge: string, url: string, profile: string, vw: number, vh: number, timeout: number,
+  selector: string, id: string, waitTimeoutMs: number, waitMs: number, read: (out: string) => Dict | null,
 ): Promise<string> {
   try {
     const r = await renderHeadless({
-      url, width: vw, height: vh, mobile: vw < 500, selector: "#vqa", waitTimeoutMs: 8000, waitMs: 120, timeoutSec: timeout,
+      url, width: vw, height: vh, mobile: vw < 500, selector, waitTimeoutMs, waitMs, timeoutSec: timeout,
     });
-    if (r.dataText) return `<pre id="vqa">${escapeHtml(r.dataText)}</pre>`;
+    if (r.dataText) return `<pre id="${id}">${escapeHtml(r.dataText)}</pre>`;
   } catch {
     /* 桌面视口下面回退 CLI；窄视口不能用失真宽度 */
   }
@@ -324,9 +297,14 @@ async function dumpVqa(edge: string, url: string, profile: string, vw: number, v
     const r = await runBrowser(edge, args, timeout);
     out = r.stdout.toString("utf8");
     if (r.timedOut) return out;
-    if (extract(out) !== null) return out;
+    if (read(out) !== null) return out;
   }
   return out;
+}
+/** --dump-dom 取视觉探针 DOM；没抓到结果时换 profile 重试一次。 */
+async function dumpVqa(edge: string, url: string, profile: string, vw: number, vh: number, timeout: number,
+): Promise<string> {
+  return dumpProbe(edge, url, profile, vw, vh, timeout, "#vqa", "vqa", 8000, 120, extract);
 }
 /** --screenshot 截图，返回 base64；失败返回空串。 */
 async function browserShot(edge: string, url: string, profile: string, vw: number, vh: number, png: string, timeout: number,
@@ -363,29 +341,7 @@ async function browserShot(edge: string, url: string, profile: string, vw: numbe
 /** --dump-dom 取场景探针 DOM。 */
 async function dumpScene(edge: string, url: string, profile: string, vw: number, vh: number, timeout: number,
 ): Promise<string> {
-  try {
-    const r = await renderHeadless({
-      url, width: vw, height: vh, mobile: vw < 500,
-      selector: "#vqa-scene", waitTimeoutMs: 6000, waitMs: 100, timeoutSec: timeout,
-    });
-    if (r.dataText) return `<pre id="vqa-scene">${escapeHtml(r.dataText)}</pre>`;
-  } catch {
-    /* 桌面视口下面回退 CLI */
-  }
-  if (vw < 500) return "";
-  const args = ["--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions",
-    "--hide-scrollbars", "--user-data-dir=" + profile,
-    `--window-size=${vw},${vh}`,
-    `--virtual-time-budget=${WAIT_MS + 3400}`,
-    "--dump-dom", url, ];
-  let out = "";
-  for (let i = 0; i < 2; i += 1) {
-    const r = await runBrowser(edge, args, timeout);
-    out = r.stdout.toString("utf8");
-    if (r.timedOut) return out;
-    if (extractScene(out) !== null) return out;
-  }
-  return out;
+  return dumpProbe(edge, url, profile, vw, vh, timeout, "#vqa-scene", "vqa-scene", 6000, 100, extractScene);
 }
 /** 可注入的浏览器 runner：单测里用它跳过真实截图。 */
 export interface VqaRunner {

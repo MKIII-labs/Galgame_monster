@@ -20,6 +20,7 @@ import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { DATA_DIR, readJson, writeJson } from "@gm/shared";
 import { parseJsAst } from "./jsast.ts";
+import { collectParams as collectParens, pySig } from "./pySyntax.ts";
 type Dict = Record<string, unknown>;
 export const INDEX_DIR = join(DATA_DIR, "codeindex");
 export const INDEX_VERSION = 5;
@@ -181,83 +182,7 @@ function lineAt(starts: number[], pos: number): number {
   return lo + 1;
 }
 /** 从 `(` 之后收集到配对的 `)`，返回括号内文本（可跨行）。 */
-function collectParens(lines: string[], startLine: number, col: number): string {
-  let buf = "";
-  let depth = 1;
-  for (let li = startLine; li < lines.length; li += 1) {
-    const line = lines[li];
-    let pos = li === startLine ? col : 0;
-    while (pos < line.length) {
-      const ch = line[pos];
-      if (ch === "(" || ch === "[" || ch === "{") {
-        depth += 1;
-        buf += ch;
-      } else if (ch === ")" || ch === "]" || ch === "}") {
-        depth -= 1;
-        if (depth === 0) return buf;
-        buf += ch;
-      } else {
-        buf += ch;
-      }
-      pos += 1;
-    }
-    buf += " ";
-  }
-  return buf;
-}
 /** 近似 ast 的参数签名：去 self / cls、去默认值与注解，保留 * / **。 */
-function pySig(raw: string): string {
-  const parts: string[] = [];
-  let depth = 0;
-  let cur = "";
-  let quote = "";
-  for (const ch of raw) {
-    if (quote) {
-      cur += ch;
-      if (ch === quote) quote = "";
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-      cur += ch;
-      continue;
-    }
-    if ("([{".includes(ch)) depth += 1;
-    else if (")]}".includes(ch)) depth -= 1;
-    if (ch === "," && depth === 0) {
-      parts.push(cur);
-      cur = "";
-      continue;
-    }
-    cur += ch;
-  }
-  parts.push(cur);
-  const names: string[] = [];
-  for (const rawPart of parts) {
-    let p = rawPart.trim();
-    if (!p || p === "/") continue;
-    let prefix = "";
-    if (p.startsWith("**")) {
-      prefix = "**";
-      p = p.slice(2).trim();
-    } else if (p.startsWith("*")) {
-      p = p.slice(1).trim();
-      if (!p) {
-        names.push("*");
-        continue;
-      }
-      prefix = "*";
-    }
-    const eq = p.indexOf("=");
-    if (eq >= 0) p = p.slice(0, eq).trim();
-    const colon = p.indexOf(":");
-    if (colon >= 0) p = p.slice(0, colon).trim();
-    if (!/^[A-Za-z_]\w*$/.test(p)) continue;
-    if (!prefix && (p === "self" || p === "cls")) continue;
-    names.push(prefix + p);
-  }
-  return "(" + names.join(", ") + ")";
-}
 /** 定义块结束行（1-based）：遇到下一个缩进 <= 当前的非空行即结束。 */
 function blockEnd(lines: string[], startLine: number, indent: number): number {
   let end = startLine;

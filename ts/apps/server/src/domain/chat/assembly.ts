@@ -59,6 +59,16 @@ export function systemClockText(now: Date = new Date()): string {
     + "仍以本行为准；除非用户要求精确到秒，否则不要反复追问当前时间。）";
 }
 export { uiContextLine } from "./uiContext.ts";
+/** 稳定段开头：全局规则 + 场景模板（执行纪律由调用方按原顺序追加）。 */
+function fixedHead(manual: string, scene: unknown): string {
+  let fixed = manual ? GLOBAL_RULES_HEAD + "\n" + manual : "";
+  const sceneText = scenePrompt(scene);
+  if (sceneText) {
+    const block = SCENE_HEAD + "\n" + sceneText;
+    fixed = fixed ? fixed + "\n\n" + block : block;
+  }
+  return fixed;
+}
 /** 稳定段系统提示：全局规则 + 场景模板 + 执行纪律（对齐 base_system_parts 的 fixed）。 */
 export function baseSystemFixed(s: Session | null): string {
   let manual = "";
@@ -67,15 +77,9 @@ export function baseSystemFixed(s: Session | null): string {
   } catch {
     manual = "";
   }
-  let fixed = manual ? GLOBAL_RULES_HEAD + "\n" + manual : "";
-  const sceneText = scenePrompt((s as Dict | null)?.["scene"]);
-  if (sceneText) {
-    const block = SCENE_HEAD + "\n" + sceneText;
-    fixed = fixed ? fixed + "\n\n" + block : block;
-  }
-  if (manual) fixed += EXECUTION_RULES;
+  const fixed = fixedHead(manual, (s as Dict | null)?.["scene"]);
   // Skill 索引由 api/chat.ts 注入；只读画像在 3.5.2 也没有调用方，这里不生成。
-  return fixed;
+  return manual ? fixed + EXECUTION_RULES : fixed;
 }
 interface SystemPartsOptions {
   /** 用户手动规则（profile.manual）；不传则从 profile 读。 */
@@ -107,12 +111,7 @@ export async function baseSystemParts(s: Session | Dict | null, query: string, o
         return "";
       }
     })();
-  let fixed = manual ? GLOBAL_RULES_HEAD + "\n" + manual : "";
-  const sceneText = scenePrompt(row["scene"]);
-  if (sceneText) {
-    const block = SCENE_HEAD + "\n" + sceneText;
-    fixed = fixed ? fixed + "\n\n" + block : block;
-  }
+  let fixed = fixedHead(manual, row["scene"]);
   if (opts.skillsText) fixed = fixed ? fixed + "\n\n" + opts.skillsText : opts.skillsText;
   if (opts.profileText) fixed = fixed ? fixed + "\n\n" + opts.profileText : opts.profileText;
   if (opts.toolText) fixed = fixed ? fixed + "\n\n" + opts.toolText : opts.toolText;

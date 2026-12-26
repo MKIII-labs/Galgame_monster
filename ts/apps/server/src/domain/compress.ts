@@ -21,19 +21,11 @@ import { pyDumps } from "./llm/providers.ts";
 import * as hooks from "./hooks.ts";
 import * as taskState from "./taskState.ts";
 import { applyMemoryOps } from "./knowledge.ts";
-import { isDict } from "@gm/shared/util";
+import { isDict, pyIntStrict as pyIntT } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 const SUMMARY_MAX_TOKENS = 2048;
 const SESSION_MEMORY_MAX_AGE = 6 * 3600;
 const SESSION_MEMORY_MIN_CHARS = 200;
-/** Python int() 在非法值上抛错的语义 → 返回 NaN。 */
-function pyIntT(v: unknown): number {
-  if (v === null || v === undefined || v === "") return NaN;
-  if (typeof v === "boolean") return v ? 1 : 0;
-  if (typeof v === "string" && !/^\s*[+-]?\d+\s*$/.test(v)) return NaN;
-  const n = Number(v);
-  return Number.isFinite(n) ? Math.trunc(n) : NaN;
-}
 /** Python float() 在非法值上抛错的语义 → 返回 NaN。 */
 function pyFloatT(v: unknown): number {
   if (v === null || v === undefined || v === "") return NaN;

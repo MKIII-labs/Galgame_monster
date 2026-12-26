@@ -20,6 +20,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { DATA_DIR, ROOT } from "@gm/shared";
+import { killTree } from "./sandboxWin.ts";
 type Dict = Record<string, unknown>;
 /** 插件目录：与 app/capabilities.py 的 PLUGIN_DIR 保持一致。 */
 export const PLUGIN_DIR = join(DATA_DIR, "plugins");
@@ -114,25 +115,6 @@ interface HostSpawnOptions {
 }
 /** 可注入的进程执行器：单测用假 python / 假 runner，不真的加载插件。 */
 type HostRunner = (opts: HostSpawnOptions) => Promise<HostRunResult>;
-/** 超时后连同子进程一起杀掉（插件可能再起子进程）。 */
-function killTree(pid: number | undefined): void {
-  if (!pid) return;
-  try {
-    if (process.platform === "win32") {
-      spawn("taskkill", ["/T", "/F", "/PID", String(pid)], {
-        stdio: "ignore", windowsHide: true,
-      });
-    } else {
-      try {
-        process.kill(-pid, "SIGKILL");
-      } catch {
-        process.kill(pid, "SIGKILL");
-      }
-    }
-  } catch {
-    /* 进程可能已退出 */
-  }
-}
 /** 默认执行器：spawn 子进程，stdin 写 JSON，按超时/退出码收敛结果。 */
 const defaultHostRunner: HostRunner = (opts) => {
   return new Promise((resolvePromise) => {

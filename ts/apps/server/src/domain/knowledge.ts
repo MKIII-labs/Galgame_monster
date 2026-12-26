@@ -386,6 +386,17 @@ interface MemoryFact {
   content: string;
   scope: string;
 }
+/** 为打分准备词频统计：返回 [字段, 条目] 行、文档频率与总数。 */
+function buildDf(items: Item[]): { rows: Array<[NodeFields, Item]>; df: Map<string, number>; total: number } {
+  const rows = items.map((it) => [nodeFields(it.node), it] as [NodeFields, Item]);
+  const df = new Map<string, number>();
+  for (const [fields] of rows) {
+    const uniq = new Set<string>();
+    for (const set of Object.values(fields)) for (const t of set) uniq.add(t);
+    for (const t of uniq) df.set(t, (df.get(t) ?? 0) + 1);
+  }
+  return { rows, df, total: rows.length };
+}
 /**
  * 给输入优化的事实包用：纯关键词排序，不调模型、不做向量。
  * 只返回真正有词面命中的前 N 条，避免把无关记忆塞进提示词。
@@ -395,14 +406,7 @@ export function memoryFacts(s: Dict, query: unknown, limit = 3): MemoryFact[] {
   if (!q.size) return [];
   const { items } = collectItems(s, { includeSession: true, includeKbs: true, excludePinned: true });
   if (!items.length) return [];
-  const rows = items.map((it) => [nodeFields(it.node), it] as [NodeFields, Item]);
-  const df = new Map<string, number>();
-  for (const [fields] of rows) {
-    const uniq = new Set<string>();
-    for (const set of Object.values(fields)) for (const t of set) uniq.add(t);
-    for (const t of uniq) df.set(t, (df.get(t) ?? 0) + 1);
-  }
-  const total = rows.length;
+  const { rows, df, total } = buildDf(items);
   const scored = rows.map(([fields, it]) => [scoreFields(fields, q, df, total), it] as [number, Item])
     .sort((a, b) => b[0] - a[0]);
   const out: MemoryFact[] = [];
@@ -473,14 +477,7 @@ async function rankItems(items: Item[], query: string, allowModel = true,
 ): Promise<{ chosen: Array<[number, Item]>; q: Set<string>; usedModel: boolean }> {
   const q = new Set(tokens(query, 24));
   if (!q.size || !items.length) return { chosen: [], q, usedModel: false };
-  const rows = items.map((it) => [nodeFields(it.node), it] as [NodeFields, Item]);
-  const df = new Map<string, number>();
-  for (const [fields] of rows) {
-    const uniq = new Set<string>();
-    for (const set of Object.values(fields)) for (const t of set) uniq.add(t);
-    for (const t of uniq) df.set(t, (df.get(t) ?? 0) + 1);
-  }
-  const total = rows.length;
+  const { rows, df, total } = buildDf(items);
   const kw = rows.map(([fields]) => scoreFields(fields, q, df, total));
   const vec = await vecScores(items, query);
   const scored: Array<[number, Item]> = [];

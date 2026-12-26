@@ -13,7 +13,6 @@
  * 浏览器或 KaTeX 资源不可用时明确提示并退回文本，不静默丢公式。
  * 行内公式（⟦F1⟧ 占位符）按 block.math 还原成原文公式再导出。
  */
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync,
@@ -28,7 +27,7 @@ import {
   hasCjkFont, loadPdfKit, pickCjkFonts, type PdfDoc, type PdfFonts,
 } from "./pdfKit.ts";
 import { dirUri, edgePath } from "./webprobe.ts";
-import { asStr as str } from "@gm/shared/util";
+import { asStr as str, spawnCapture } from "@gm/shared/util";
 export { hasCjkFont };
 type Dict = Record<string, unknown>;
 const PAGE_W = 595.28;
@@ -168,45 +167,11 @@ interface ProcResult {
   timedOut: boolean;
 }
 /** 跑一次无头浏览器；Windows 下不弹控制台窗口。 */
-function runProcess(cmd: string, args: string[], timeoutSec: number): Promise<ProcResult> {
-  return new Promise<ProcResult>((resolvePromise) => {
-    let settled = false;
-    let timedOut = false;
-    const done = (r: ProcResult): void => {
-      if (settled) return;
-      settled = true;
-      resolvePromise(r);
-    };
-    let child: ReturnType<typeof spawn>;
-    try {
-      child = spawn(cmd, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
-    } catch (e) {
-      done({ stdout: "", stderr: (e as Error).message, timedOut: false });
-      return;
-    }
-    const out: Buffer[] = [];
-    const err: Buffer[] = [];
-    child.stdout?.on("data", (c: Buffer) => out.push(Buffer.from(c)));
-    child.stderr?.on("data", (c: Buffer) => err.push(Buffer.from(c)));
-    const timer = setTimeout(() => {
-      timedOut = true;
-      try {
-        child.kill();
-      } catch {
-        /* ignore */
-      }
-    }, Math.max(1, timeoutSec) * 1000);
-    child.on("error", (e: Error) => {
-      clearTimeout(timer);
-      done({ stdout: Buffer.concat(out).toString("utf8"), stderr: e.message, timedOut });
-    });
-    child.on("close", () => {
-      clearTimeout(timer);
-      done({
-        stdout: Buffer.concat(out).toString("utf8"), stderr: Buffer.concat(err).toString("utf8"), timedOut,
-      });
-    });
-  });
+async function runProcess(cmd: string, args: string[], timeoutSec: number): Promise<ProcResult> {
+  const r = await spawnCapture(cmd, args, timeoutSec);
+  return {
+    stdout: r.stdout.toString("utf8"), stderr: r.error || r.stderr.toString("utf8"), timedOut: r.timedOut,
+  };
 }
 /** 裁掉截图四周的白边，只留公式本体；失败返回 null（原图照用）。 */
 async function trimPng(png: Buffer): Promise<Uint8Array | null> {

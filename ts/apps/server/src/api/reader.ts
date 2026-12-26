@@ -6,7 +6,7 @@
  */
 import { readFileSync } from "node:fs";
 import { basename, extname } from "node:path";
-import { jsonResponse, SECURITY_HEADERS, textResponse, bad } from "../http.ts";
+import { jsonResponse, SECURITY_HEADERS, textResponse, bad, type Ctx } from "../http.ts";
 import { route } from "../router.ts";
 import { cleanSandbox } from "../domain/agent.ts";
 import {
@@ -35,6 +35,20 @@ function sessionSandbox(body: Dict): { sandbox: string } | Response {
   if (!s) return jsonResponse({ ok: false, error: "会话不存在" }, 404);
   return { sandbox: cleanSandbox((s as unknown as Dict)["sandbox"]) };
 }
+/** 需要「读 body + 会话沙箱」的阅读器路由包装：会话不存在直接 404。 */
+function readerRoute(
+  path: string, methods: string[] | ((h: Ctx, body: Dict, g: { sandbox: string }) => Response | Promise<Response>),
+  fn?: (h: Ctx, body: Dict, g: { sandbox: string }) => Response | Promise<Response>,
+): void {
+  const handler = typeof methods === "function" ? methods : fn;
+  if (!handler) return;
+  route(path, typeof methods === "function" ? ["POST"] : methods)(async (h) => {
+    const body = await h.body();
+    const g = sessionSandbox(body);
+    if (g instanceof Response) return g;
+    return handler(h, body, g);
+  });
+}
 const UPLOAD_PREFIX = "@upload/";
 /** 解析阅读器文档：普通路径走用户沙箱；@upload/文件名 走当前会话的聊天附件目录。 */
 function readerAbs(body: Dict, g: { sandbox: string }): string {
@@ -47,10 +61,7 @@ function readerAbs(body: Dict, g: { sandbox: string }): string {
   }
   return resolveDoc(g.sandbox, raw);
 }
-route("/api/reader/open")(async (h) => {
-  const body = await h.body();
-  const g = sessionSandbox(body);
-  if (g instanceof Response) return g;
+readerRoute("/api/reader/open", async (h, body, g) => {
   const rel = str(body["path"]);
   try {
     const abs = readerAbs(body, g);
@@ -86,10 +97,7 @@ route("/api/reader/open")(async (h) => {
     return bad(h, `解析失败：${(e as Error).message}`, 500);
   }
 });
-route("/api/reader/file")(async (h) => {
-  const body = await h.body();
-  const g = sessionSandbox(body);
-  if (g instanceof Response) return g;
+readerRoute("/api/reader/file", async (h, body, g) => {
   try {
     const data = readFileSync(readerAbs(body, g));
     return new Response(data, {
@@ -102,10 +110,7 @@ route("/api/reader/file")(async (h) => {
     return bad(h, `读取失败：${(e as Error).message}`, 500);
   }
 });
-route("/api/reader/search")(async (h) => {
-  const body = await h.body();
-  const g = sessionSandbox(body);
-  if (g instanceof Response) return g;
+readerRoute("/api/reader/search", async (h, body, g) => {
   const rel = str(body["path"]);
   const q = str(body["q"]).trim();
   try {
@@ -144,10 +149,7 @@ route("/api/reader/selection")(async (h) => {
   }
 });
 // ---------------------------------------------------------------- 术语表
-route("/api/reader/glossary")(async (h) => {
-  const body = await h.body();
-  const g = sessionSandbox(body);
-  if (g instanceof Response) return g;
+readerRoute("/api/reader/glossary", async (h, body, g) => {
   const lang = str(body["lang"]) || "zh";
   const action = str(body["action"]);
   try {
@@ -203,10 +205,7 @@ route("/api/reader/glossary")(async (h) => {
   }
 });
 // ---------------------------------------------------------------- 参考文献 / 关系
-route("/api/reader/references")(async (h) => {
-  const body = await h.body();
-  const g = sessionSandbox(body);
-  if (g instanceof Response) return g;
+readerRoute("/api/reader/references", async (h, body, g) => {
   try {
     const abs = readerAbs(body, g);
     const meta = await parseDocument(abs, false, str(body["path"]));
@@ -221,10 +220,7 @@ route("/api/reader/references")(async (h) => {
   }
 });
 // ---------------------------------------------------------------- 批注
-route("/api/reader/anno/save")(async (h) => {
-  const body = await h.body();
-  const g = sessionSandbox(body);
-  if (g instanceof Response) return g;
+readerRoute("/api/reader/anno/save", async (h, body, g) => {
   const rel = str(body["path"]);
   try {
     readerAbs(body, g);
@@ -249,10 +245,7 @@ route("/api/reader/anno/save")(async (h) => {
     ok: true, id: aid, items: listDocAnnotations(rel),
   }, 200, h.req);
 });
-route("/api/reader/anno/delete")(async (h) => {
-  const body = await h.body();
-  const g = sessionSandbox(body);
-  if (g instanceof Response) return g;
+readerRoute("/api/reader/anno/delete", async (h, body, g) => {
   const rel = str(body["path"]);
   try {
     readerAbs(body, g);
@@ -263,10 +256,7 @@ route("/api/reader/anno/delete")(async (h) => {
   return jsonResponse({ ok: true, items: listDocAnnotations(rel) }, 200, h.req);
 });
 // ---------------------------------------------------------------- 裁图 / 公式
-route("/api/reader/crop")(async (h) => {
-  const body = await h.body();
-  const g = sessionSandbox(body);
-  if (g instanceof Response) return g;
+readerRoute("/api/reader/crop", async (h, body, g) => {
   const page = Math.trunc(Number(body["page"]));
   const rect = Array.isArray(body["rect"]) ? body["rect"] : [];
   if (!Number.isFinite(page) || page <= 0 || rect.length !== 4) return bad(h, "参数不对");
@@ -283,10 +273,7 @@ route("/api/reader/crop")(async (h) => {
     return bad(h, `裁图失败：${(e as Error).message}`, 500);
   }
 });
-route("/api/reader/formula")(async (h) => {
-  const body = await h.body();
-  const g = sessionSandbox(body);
-  if (g instanceof Response) return g;
+readerRoute("/api/reader/formula", async (h, body, g) => {
   const page = Math.trunc(Number(body["page"]));
   const rect = Array.isArray(body["rect"]) ? body["rect"] : [];
   if (!Number.isFinite(page) || page < 1 || rect.length !== 4) return bad(h, "参数不合法");
@@ -299,10 +286,7 @@ route("/api/reader/formula")(async (h) => {
   }
 });
 // ---------------------------------------------------------------- 翻译任务
-route("/api/reader/translate")(async (h) => {
-  const body = await h.body();
-  const g = sessionSandbox(body);
-  if (g instanceof Response) return g;
+readerRoute("/api/reader/translate", async (h, body, g) => {
   const lang = str(body["lang"]) || "zh";
   let abs: string;
   let meta: Dict;
@@ -390,17 +374,11 @@ route("/api/reader/events")(async (h) => {
     },
   });
 });
-route("/api/reader/cancel")(async (h) => {
-  const body = await h.body();
-  const g = sessionSandbox(body);
-  if (g instanceof Response) return g;
+readerRoute("/api/reader/cancel", async (h, body, _g) => {
   return jsonResponse({ ok: cancelJob(str(body["job_id"])) }, 200, h.req);
 });
 // ---------------------------------------------------------------- 导出
-route("/api/reader/export")(async (h) => {
-  const body = await h.body();
-  const g = sessionSandbox(body);
-  if (g instanceof Response) return g;
+readerRoute("/api/reader/export", async (h, body, g) => {
   const mode = str(body["mode"]) || "mono";
   const lang = str(body["lang"]) || "zh";
   let abs: string;

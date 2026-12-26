@@ -136,16 +136,7 @@ function mathWrongCard(w) {
     det.appendChild(p);
   }
   const steps = Array.isArray(w.steps) ? w.steps : [];
-  if (steps.length) {
-    const ol = document.createElement('ol');
-    ol.className = 'math-steps';
-    steps.forEach((s) => {
-      const li = document.createElement('li');
-      mathRichText(li, String(s));
-      ol.appendChild(li);
-    });
-    det.appendChild(ol);
-  }
+  if (steps.length) det.appendChild(mathStepsNode(steps));
   if (w.exam_tip) {
     const p = document.createElement('div');
     p.className = 'math-note-tip';

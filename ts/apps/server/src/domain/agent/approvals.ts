@@ -5,6 +5,7 @@
  * 只覆盖写文件相关的判定；命令 / Git / Computer / MCP 的审批留待后续。
  */
 import { randomBytes } from "node:crypto";
+import { pyDumps } from "@gm/shared/util";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, relative } from "node:path";
 import { fnmatch, loadEffectiveRules, matchRules, rulesPath } from "./rules.ts";
@@ -15,6 +16,7 @@ import {
 } from "./exec.ts";
 import type { CmdPlan } from "./exec.ts";
 import { COMPUTER_TOOLS } from "./registry.ts";
+import { computerCallText as computerText } from "./computerText.ts";
 import { isSecretPath } from "./approval.ts";
 import { GIT_WRITE_TOOLS, WRITE_TOOLS } from "./toolMeta.ts";
 export { WRITE_TOOLS } from "./toolMeta.ts";
@@ -341,20 +343,7 @@ export function judgeShell(mode: unknown, opts: ShellJudgeOptions = {}): [string
   }
   return ["allow", ""];
 }
-/** Python json.dumps(v, sort_keys=True, ensure_ascii=False) 的近似。 */
-function sortedPyDumps(v: unknown): string {
-  if (v === null || v === undefined) return "null";
-  if (v === true) return "true";
-  if (v === false) return "false";
-  if (typeof v === "number") return Number.isFinite(v) ? String(v) : "NaN";
-  if (typeof v === "string") return JSON.stringify(v);
-  if (Array.isArray(v)) return "[" + v.map(sortedPyDumps).join(", ") + "]";
-  if (v && typeof v === "object") {
-    const row = v as Dict;
-    return "{" + Object.keys(row).sort().map((k) => JSON.stringify(k) + ": " + sortedPyDumps(row[k])).join(", ") + "}";
-  }
-  return JSON.stringify(v);
-}
+const sortedPyDumps = (v: unknown): string => pyDumps(v, { sortKeys: true });
 /** 工具规则用的参数摘要：命令取整条，文件类取路径，其余取紧凑 JSON。 */
 function toolArgBrief(name: string, argsIn: unknown): string {
   const args = argsIn && typeof argsIn === "object" && !Array.isArray(argsIn)
@@ -556,34 +545,6 @@ const WRITE_LABEL: Record<string, string> = {
   write_file: "新建或覆盖文件", download_file: "下载文件到沙箱", doc_create: "生成 Word / Excel / PDF 文档", edit_file: "修改已有文件",
   make_dir: "新建目录", move_file: "移动或重命名", delete_file: "删除文件", lsp_rename: "语义重命名（可能改多个文件）", recover_file: "从写后快照恢复文件",
 };
-/** Computer Use 的动作摘要（审批卡与工具卡共用）。 */
-function computerText(name: string, args: Dict): string {
-  if (name === "computer_open") return "打开网页：" + (args["url"] || "（未指定）");
-  if (name === "computer_see") return "查看页面元素";
-  if (name === "computer_act") {
-    const act = args["action"] || "?";
-    const ref = args["ref"];
-    const val = args["value"];
-    let pos = "";
-    if (args["x"] !== null && args["x"] !== undefined && args["y"] !== null && args["y"] !== undefined) {
-      pos = ` (${args["x"]},${args["y"]})`;
-    }
-    let tail = "";
-    if (act === "type") tail = ` 输入 ${String(val || "").length} 字`;
-    else if (act === "press") tail = " 按键 " + (val || "Enter");
-    else if (act === "scroll") tail = " " + (val || 600) + " 像素";
-    return `操作页面：${act}${ref ? ` [${ref}]` : ""}${pos}${tail}`;
-  }
-  if (name === "computer_read") return "读取页面：" + (args["kind"] || "console");
-  if (name === "computer_shot") return "截图并让视觉模型描述当前页面";
-  if (name === "computer_windows") return "列出可操作的桌面窗口";
-  if (name === "computer_resize") {
-    if (args["reset"]) return "恢复浏览器视口";
-    return `设置浏览器视口：${args["width"] ?? "?"}×${args["height"] ?? "?"}`;
-  }
-  if (name === "computer_tabs") return "浏览器标签页：" + (args["action"] || "list");
-  return name;
-}
 /** 零成本的本地摘要：这次操作是什么、风险多高（供审批卡「先看一眼」）。 */
 export function describeCall(nameIn: unknown, argsIn: unknown): Dict {
   const name = String(nameIn ?? "");

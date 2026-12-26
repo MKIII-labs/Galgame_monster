@@ -165,21 +165,14 @@ function actionOfTool(name: string): RunMetaArtifact["action"] | null {
   return null;
 }
 function artifactPaths(args: Dict): string[] {
-  const out: string[] = [];
-  const add = (v: unknown): void => {
-    if (typeof v === "string" && v.trim()) out.push(v.trim());
-  };
-  add(args["path"]);
-  add(args["file"]);
-  add(args["target"]);
-  for (const k of ["paths", "files"]) {
-    for (const x of arr(args[k])) add(x);
-  }
+  const out = readToolPaths(args);
   for (const k of ["edits", "changes", "files"]) {
     for (const x of arr(args[k])) {
       if (isObj(x)) {
-        add(x["path"]);
-        add(x["file"]);
+        const p = x["path"];
+        const f = x["file"];
+        if (typeof p === "string" && p.trim()) out.push(p.trim());
+        if (typeof f === "string" && f.trim()) out.push(f.trim());
       }
     }
   }

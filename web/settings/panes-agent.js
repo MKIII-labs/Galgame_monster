@@ -77,7 +77,7 @@ function buildAgentPane() {
              '验收 验收项 复核 acceptance 总开关') +
     checkRowHtml('agent-acceptance-review',
       '完成后运行验收子代理', '验收 复核 review 子代理 收尾 finish') +
-    hintHtml('开启：finish 前另起一个独立 AI 复核交付，不通过就回灌问题让它返工（默认）。关闭：和普通聊天一样直接收尾，不做子代理验收，也不产生验收卡片与申诉裁决。',
+    hintHtml('默认关闭：和普通聊天一样直接收尾，不做子代理验收（验收项由上方总开关控制）。开启：finish 前另起一个独立 AI 复核交付，不通过就回灌问题让它返工。',
              '验收 复核 review 子代理 收尾 finish 普通聊天') +
     setGroupHtml('提问卡', '提问 策略 自主 决策 提问卡 主动提问') +
     labelHtml('遇到提问卡 / 需要拍板时', '提问 策略 自主 决策 提问卡') +
@@ -455,7 +455,7 @@ function buildAgentPane() {
   const qpEl = qIn(root, 'autonomy-question-policy');
   if (qpEl) qpEl.value = String(cfg.autonomy_question_policy || 'ask');
   const accEl = qIn(root, 'agent-acceptance-review');
-  if (accEl) accEl.checked = cfg.agent_acceptance_review !== false;
+  if (accEl) accEl.checked = cfg.agent_acceptance_review === true;
   const planOnEl = qIn(root, 'agent-plan-enabled');
   if (planOnEl) planOnEl.checked = cfg.agent_plan_enabled !== false;
   const accOnEl = qIn(root, 'agent-acceptance-enabled');

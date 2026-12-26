@@ -219,9 +219,7 @@ function updateFlowMeta(row) {
   const status = row._flowWrap.querySelector('.process-fold-status');
   if (status) status.textContent = foldStatusText('', st.failed > 0 && !recovered, running, recovered);
   syncFoldAria(row._flowWrap);
-  if (typeof applyRunEnvelope === 'function') {
-    try { applyRunEnvelope(row); } catch (e) { /* 阶段刷新失败不影响流式 */ }
-  }
+  window.gmCallHook('applyRunEnvelope', row);
 }
 /* 折叠头 aria-label 统一从可见文案拼：标题 / 状态 / 规模 / 耗时只维护一份 */
 function syncFoldAria(wrap) {
@@ -572,6 +570,27 @@ function buildFoldHead(opts) {
   return { head: head, dot: dot, title: title, summary: summary, events: events,
            status: status, meta: meta, time: time, failBtn: failBtn, caret: caret, phases: phases, toggle: toggle };
 }
+/* 过程折叠开合：统一 aria / 过渡 / 阶段展开 / 折叠记忆；opts 控制各调用点的差异。 */
+function toggleProcessFold(wrap, body, head, opts) {
+  opts = opts || {};
+  const next = !foldIsOpen(wrap, 'collapsed');
+  if (next && opts.reach && window.__chatReach && typeof window.__chatReach.markExpand === 'function') {
+    try { window.__chatReach.markExpand(wrap); } catch (e) { /* 忽略 */ }
+  }
+  if (next && opts.follow && typeof pauseProcessFollow === 'function') pauseProcessFollow(wrap);
+  if (next && typeof syncRunSheet === 'function') syncRunSheet(wrap, true);
+  foldTransition(wrap, body, next, {
+    cls: 'collapsed', ms: 180,
+    done: () => { if (!next && typeof syncRunSheet === 'function') syncRunSheet(wrap, false); },
+  });
+  if (next && opts.steps && typeof expandFoldSteps === 'function') expandFoldSteps(body);
+  head.setAttribute('aria-expanded', next ? 'true' : 'false');
+  if (typeof syncFoldAria === 'function') syncFoldAria(wrap);
+  // 收起时如果焦点在体内，移回折叠头，避免焦点留在 display:none 的内容里
+  if (opts.focus !== false && !next && document.activeElement && body.contains(document.activeElement)) head.focus();
+  if (opts.key) foldMemSet(opts.key, next);
+  return next;
+}
 // 过程折叠：思考 + 工具在上，最终答案在下；默认收起。
 // open：true / false 表示用户已表达过开合意愿；undefined 走默认规则（失败展开）。
 // foldKey：记忆键；有值时点击开合会写回，重渲染 / 切会话 / 刷新后还原。
@@ -631,22 +650,7 @@ function buildProcessFold(flow, timing, endKind, open, older, foldKey) {
   const toggle = (fromClick) => {
     if (fromClick && selGuard) { selGuard = false; return; }
     selGuard = false;
-    const next = !foldIsOpen(wrap, 'collapsed');
-    if (next && window.__chatReach && typeof window.__chatReach.markExpand === 'function') {
-      try { window.__chatReach.markExpand(wrap); } catch (e) { /* 忽略 */ }
-    }
-    if (next && typeof pauseProcessFollow === 'function') pauseProcessFollow(wrap);
-    if (next && typeof syncRunSheet === 'function') syncRunSheet(wrap, true);
-    foldTransition(wrap, body, next, {
-      cls: 'collapsed', ms: 180,
-      done: () => { if (!next && typeof syncRunSheet === 'function') syncRunSheet(wrap, false); },
-    });
-    if (next) expandFoldSteps(body);
-    head.setAttribute('aria-expanded', next ? 'true' : 'false');
-    syncFoldAria(wrap);
-    // 收起时如果焦点在体内，移回折叠头，避免焦点留在 display:none 的内容里
-    if (!next && document.activeElement && body.contains(document.activeElement)) head.focus();
-    if (foldKey) foldMemSet(foldKey, next);
+    toggleProcessFold(wrap, body, head, { reach: true, follow: true, steps: true, key: foldKey });
   };
   wrap._foldKey = foldKey || '';
   head.onclick = () => toggle(true);
@@ -1688,15 +1692,7 @@ function buildPlanOnlyFold(row, planCard, plan, meta) {
   const toggle = (fromClick) => {
     if (fromClick && selGuard) { selGuard = false; return; }
     selGuard = false;
-    const next = !foldIsOpen(wrap, 'collapsed');
-    if (next && typeof syncRunSheet === 'function') syncRunSheet(wrap, true);
-    foldTransition(wrap, body, next, {
-      cls: 'collapsed', ms: 180,
-      done: () => { if (!next && typeof syncRunSheet === 'function') syncRunSheet(wrap, false); },
-    });
-    parts.head.setAttribute('aria-expanded', next ? 'true' : 'false');
-    syncFoldAria(wrap);
-    if (!next && document.activeElement && body.contains(document.activeElement)) parts.head.focus();
+    toggleProcessFold(wrap, body, parts.head, {});
   };
   parts.head.onclick = () => toggle(true);
   if (typeof makeClickable === 'function') makeClickable(parts.head, () => toggle(false), '展开 / 收起执行计划');

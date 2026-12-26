@@ -11,7 +11,7 @@ import {
 } from "@gm/shared";
 import legacy from "../../../../packages/shared/src/generated/legacy-static.json";
 import { DEFAULT_CONFIG, loadConfig, saveConfig, saveConfigAsync } from "./config.ts";
-import { isDict as isPlainObject } from "@gm/shared/util";
+import { isDict as isPlainObject, jsonEqual } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 const S = legacy.settings as {
   version: number;
@@ -146,21 +146,6 @@ function writeHistory(cfg: Dict, changed: string[]): string {
   return hid;
 }
 // ---------------- 保存 ----------------
-function jsonEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (Array.isArray(a) || Array.isArray(b)) {
-    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
-    return a.every((v, i) => jsonEqual(v, b[i]));
-  }
-  if (isPlainObject(a) || isPlainObject(b)) {
-    if (!isPlainObject(a) || !isPlainObject(b)) return false;
-    const ka = Object.keys(a);
-    const kb = Object.keys(b);
-    if (ka.length !== kb.length) return false;
-    return ka.every((k) => k in b && jsonEqual(a[k], b[k]));
-  }
-  return false;
-}
 interface SaveResult {
   ok: boolean;
   errors: Array<{ key: string; message: string }>;

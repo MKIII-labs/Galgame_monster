@@ -12,6 +12,7 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import { DATA_DIR, ROOT } from "@gm/shared";
+import { fileUrl } from "@gm/shared/util";
 import { loadConfig } from "../config.ts";
 type Dict = Record<string, unknown>;
 /** 内置敏感站点（P0 不允许通过配置解除）：命中即拒绝，连授权弹窗都不给。 */
@@ -213,19 +214,7 @@ function resolveSandboxFile(sandbox: unknown, path: string): string | null {
 }
 /** 文件路径 → file:// URL（处理盘符、空格与非 ASCII）。 */
 export function urlOfFile(path: unknown): string {
-  let p = resolve(String(path ?? "")).replace(/\\/g, "/");
-  if (!p.startsWith("/")) p = "/" + p;
-  const out: string[] = [];
-  for (const ch of p) {
-    if (/^[\p{L}\p{N}]$/u.test(ch) || "/:-._~".includes(ch)) {
-      out.push(ch);
-      continue;
-    }
-    for (const b of Buffer.from(ch, "utf8")) {
-      out.push("%" + b.toString(16).toUpperCase().padStart(2, "0"));
-    }
-  }
-  return "file://" + out.join("");
+  return fileUrl(path);
 }
 /**
  * 判断一个地址能不能去。返回 [decision, reason]。

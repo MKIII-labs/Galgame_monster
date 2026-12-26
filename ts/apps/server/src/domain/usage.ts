@@ -164,11 +164,11 @@ export function recordUsage(entry: Dict): void {
   }
 }
 /** 读取旧 JSONL 轮转归档的聚合行（只参与统计，不进「最近调用」明细）。 */
-export function loadArchivedUsage(): Dict[] {
+function loadUsageRows(table: string, order: string): Dict[] {
   ensureLegacy();
   let rows: Dict[] = [];
   try {
-    rows = db().query("SELECT data FROM usage_archive ORDER BY id ASC").all() as Dict[];
+    rows = db().query(`SELECT data FROM ${table} ORDER BY ${order}`).all() as Dict[];
   } catch {
     return [];
   }
@@ -182,6 +182,9 @@ export function loadArchivedUsage(): Dict[] {
     }
   }
   return out;
+}
+export function loadArchivedUsage(): Dict[] {
+  return loadUsageRows("usage_archive", "id ASC");
 }
 /** 把一次模型响应的 usage 写入流水（缺失 usage 时静默跳过）。 */
 export function recordLlmUsage(u: unknown, model: string, source: string, api = "chat", url = "",): void {
@@ -193,23 +196,7 @@ export function recordLlmUsage(u: unknown, model: string, source: string, api = 
 }
 /** 读取全部流水（按写入顺序）。 */
 export function loadUsage(): Dict[] {
-  ensureLegacy();
-  let rows: Dict[] = [];
-  try {
-    rows = db().query("SELECT data FROM usage_events ORDER BY ts ASC, id ASC").all() as Dict[];
-  } catch {
-    return [];
-  }
-  const out: Dict[] = [];
-  for (const r of rows) {
-    try {
-      const row = JSON.parse(String(r["data"] ?? "{}")) as Dict;
-      if (row && typeof row === "object" && !Array.isArray(row)) out.push(row);
-    } catch {
-      /* 跳过坏行 */
-    }
-  }
-  return out;
+  return loadUsageRows("usage_events", "ts ASC, id ASC");
 }
 // ============================================================
 // 聚合（对齐 usage.py 的 today_total / aggregate_usage）

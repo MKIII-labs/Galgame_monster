@@ -125,6 +125,24 @@ function noteHits(q: string, list: boolean, limit: number): KnowledgeHit[] {
   }
   return out;
 }
+/** 扫描一批知识节点并构造命中结果（知识库节点 / 会话记忆节点共用）。 */
+function scanNodeHits(
+  rawNodes: unknown[], ql: string, limit: number,
+  make: (node: Dict, title: string, m: { score: number }) => KnowledgeHit,
+): KnowledgeHit[] {
+  const out: KnowledgeHit[] = [];
+  for (const raw of rawNodes) {
+    if (out.length >= limit) break;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const node = raw as Dict;
+    const title = str(node["title"]).trim();
+    if (!title) continue;
+    const m = matchNode(node, ql);
+    if (!m.hit) continue;
+    out.push(make(node, title, m));
+  }
+  return out;
+}
 function kbNodeHits(q: string, list: boolean, limit: number, kbIds: string[] | null,): KnowledgeHit[] {
   const out: KnowledgeHit[] = [];
   if (!q && !list) return out;
@@ -134,20 +152,11 @@ function kbNodeHits(q: string, list: boolean, limit: number, kbIds: string[] | n
     if (kbIds && !kbIds.includes(kid)) continue;
     const kb = loadKb(kid) as Dict | null;
     if (!kb) continue;
-    for (const raw of (kb["nodes"] ?? []) as unknown[]) {
-      if (out.length >= limit) break;
-      if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
-      const node = raw as Dict;
-      const title = str(node["title"]).trim();
-      if (!title) continue;
-      const m = matchNode(node, ql);
-      if (!m.hit) continue;
-      out.push({
-        type: "kb_node", id: str(node["id"]) || title, title, snippet: snippetOf(node["content"], q), score: m.score,
-        source: "kb", scope: str(kb["name"]) || "知识库", kb_id: kid, node_id: str(node["id"]),
-        category: str(node["category"]),
-      });
-    }
+    out.push(...scanNodeHits((kb["nodes"] ?? []) as unknown[], ql, limit - out.length, (node, title, m) => ({
+      type: "kb_node", id: str(node["id"]) || title, title, snippet: snippetOf(node["content"], q), score: m.score,
+      source: "kb", scope: str(kb["name"]) || "知识库", kb_id: kid, node_id: str(node["id"]),
+      category: str(node["category"]),
+    })));
   }
   return out;
 }
@@ -160,21 +169,11 @@ function sessionNodeHits(sid: string, q: string, list: boolean, limit: number,):
   const mem = (s["memory"] && typeof s["memory"] === "object" && !Array.isArray(s["memory"]))
     ? s["memory"] as Dict : {};
   const nodes = Array.isArray(mem["nodes"]) ? mem["nodes"] as unknown[] : [];
-  const ql = q.toLowerCase();
-  for (const raw of nodes) {
-    if (out.length >= limit) break;
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
-    const node = raw as Dict;
-    const title = str(node["title"]).trim();
-    if (!title) continue;
-    const m = matchNode(node, ql);
-    if (!m.hit) continue;
-    out.push({
-      type: "session_node", id: str(node["id"]) || title, title, snippet: snippetOf(node["content"], q), score: m.score,
-      source: "session", scope: sid, node_id: str(node["id"]), category: str(node["category"]),
-      updated_at: Number(node["updated_at"] || 0) || undefined,
-    });
-  }
+  out.push(...scanNodeHits(nodes, q.toLowerCase(), limit, (node, title, m) => ({
+    type: "session_node", id: str(node["id"]) || title, title, snippet: snippetOf(node["content"], q), score: m.score,
+    source: "session", scope: sid, node_id: str(node["id"]), category: str(node["category"]),
+    updated_at: Number(node["updated_at"] || 0) || undefined,
+  })));
   return out;
 }
 function memoryHits(q: string, list: boolean, limit: number, opts: KnowledgeSearchOptions): KnowledgeHit[] {

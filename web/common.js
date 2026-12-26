@@ -168,4 +168,23 @@
       return !!ok;
     }, () => failed());
   };
+  /** 调用可选全局钩子：不存在或抛错都不影响主流程。 */
+  global.gmCallHook = function gmCallHook(name, ...args) {
+    const fn = global[name];
+    if (typeof fn !== 'function') return undefined;
+    try { return fn.apply(global, args); } catch (e) { /* 钩子失败不影响主流程 */ }
+  };
+  /** 把最新过程组节点挂到消息行（历史 / 实时 / 流式重建共用）。 */
+  global.gmAttachFlowRefs = function (row, view) {
+    const flows = view.flows || [];
+    row._flows = flows;
+    const lastFlow = flows.length ? flows[flows.length - 1] : null;
+    row._flowWrap = lastFlow ? lastFlow.wrap : null;
+    row._flow = lastFlow ? lastFlow.body : null;
+    row._flowHead = lastFlow ? lastFlow.wrap.querySelector('.process-fold-head') : null;
+    row._flowLabel = lastFlow ? lastFlow.wrap.querySelector('.process-fold-title') : null;
+    row._flowMeta = lastFlow ? lastFlow.wrap.querySelector('.process-fold-meta') : null;
+    row._flowTime = null;
+    row._flowCaret = lastFlow ? lastFlow.wrap.querySelector('.process-fold-caret') : null;
+  };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -477,7 +477,7 @@ python -m venv .venv
 | 完成声明 | 模型调用 `finish` 声明完成：面向用户的摘要 + 可选的内部操作明细；完成卡显示耗时与工具次数，明细默认折叠 |
 | 失败收尾 | 余额不足 / 密钥无效 / 请求被拒绝等致命错误立即结束本轮并给出原因与「重试」入口；配置了备用服务商时先自动切换，不再把同一轮反复重放 |
 | 规划者（自动） | 多步任务开始前自动派只读 `planner` 子代理做调研，产出「目标 + 完成判据 + 里程碑 + 首步拆解」草案；主代理据此用 `update_plan` 落成计划卡，不需要手动开关（语义对齐 Trae） |
-| 验收 | 支持 `acceptance` 定义 / 修订 / 机检 / 记录验收项；finish 前由独立验收子代理按实际产物核对，不通过会把差距回灌返工（设置里可关闭，`agent_acceptance_max_reviews` 控制最多复核次数） |
+| 验收 | 支持 `acceptance` 定义 / 修订 / 机检 / 记录验收项；开启独立验收子代理后（默认关闭，设置里可开）会在 finish 前按实际产物核对，不通过会把差距回灌返工（`agent_acceptance_max_reviews` 控制最多复核次数） |
 
 ### 4.3 IDE 工作区
 
@@ -795,7 +795,7 @@ curl.exe -N -X POST "http://127.0.0.1:$($srv.port)/api/chat" `
 | `agent_prefetch_max` / `agent_prefetch_workers` | `24` / `10` | 只读工具并发预取上限 / 并发数 |
 | `agent_tool_parallel` | `true` | 执行阶段连续只读调用并发预取；`agent_tool_parallel_max` 控制并发数（默认 10） |
 | `agent_explore_enabled` | `true` | 允许并行只读子代理 |
-| `agent_acceptance_review` | `true` | finish 前跑独立验收子代理；`agent_acceptance_max_reviews` 默认 2，`agent_acceptance_model` 可单独指定模型 |
+| `agent_acceptance_review` | `false` | finish 前跑独立验收子代理（默认关闭，可在设置「执行与审批 → 执行节奏」开启）；`agent_acceptance_max_reviews` 默认 2，`agent_acceptance_model` 可单独指定模型 |
 | `agent_plan_review` | `true` | 第一份计划先挂起等用户批准 |
 | `agent_shell_mode` | `standard` | Shell 自由度：`strict` / `standard` / `trusted` |
 | `agent_max_undo` | `60` | 每会话保留的往期写入快照数；`0` = 不限 |

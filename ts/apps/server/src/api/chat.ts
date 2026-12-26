@@ -163,6 +163,10 @@ const VISION_NATIVE_MAX = 8;
 /** 会产生截图的视觉工具：结果里的 .gm/screenshots 图自动附给主模型看。 */
 const VISUAL_SHOT_TOOLS = new Set(["render_check", "visual_check", "render_views"]);
 const SHOT_PATH_RE = /\.gm\/screenshots\/[A-Za-z0-9._-]+\.png/g;
+/** 文本行数（空串按 1 行算，与前端结果条的 lines 口径一致）。 */
+function lineCount(text: string): number {
+  return (text.match(/\n/g)?.length ?? 0) + 1;
+}
 function shotPathsIn(text: string): string[] {
   const out: string[] = [];
   for (const m of String(text ?? "").matchAll(SHOT_PATH_RE)) {
@@ -1180,6 +1184,11 @@ async function runTurn(args: TurnArgs): Promise<void> {
     imageLoader: histImgLoader, imageKeep: imgKeep,
   });
   assembleMs = performance.now() - asm0;
+  /** 纠偏：把模型上一段正文与一条 user 提示接回历史（调用方 continue 下一轮）。 */
+  const nudgeHistory = (visible: string, prompt: string): void => {
+    if (visible) messages.push({ role: "assistant", content: visible });
+    messages.push({ role: "user", content: prompt });
+  };
   // 当前回合的图片：直接把像素附到最后一条用户消息上，而不是先转成文字描述。
   if (nativeChatVision) {
     const allMsgs = Array.isArray((s as Dict)["messages"])
@@ -1374,40 +1383,57 @@ async function runTurn(args: TurnArgs): Promise<void> {
    * run_script 内部的写 / 命令审批：复用主循环的规则判定与审批卡。
    * 脚本本身不单独审批；危险动作逐次走这里（与 Python 的 _script_approve 一致）。
    */
-  const scriptApprove = async (tool: string, a: Dict): Promise<[boolean, string]> => {
-    let [decision, why] = judgeToolRule(sandbox, tool, a);
+  /** 工具审批判定（规则阶梯 + LLM 复核）；返回 [decision, why, source]。 */
+  const judgeToolDecision = async (
+    tool: string, args: Dict,
+    opts: { write?: boolean; gitCommit?: boolean } = {},
+  ): Promise<[string, string, string]> => {
+    const isWrite = opts.write ?? WRITE_TOOLS.has(tool);
+    let [decision, why] = judgeToolRule(sandbox, tool, args);
     if (!decision) {
-      if (WRITE_TOOLS.has(tool)) {
-        [decision, why] = judgeWrite(sandbox, tool, a, approvalMode);
+      if (isWrite) {
+        [decision, why] = judgeWrite(sandbox, tool, args, approvalMode);
         if (decision !== "deny" && approvalGranted) decision = "allow";
       } else if (RUN_TOOL_NAMES.has(tool)) {
-        [decision, why] = judgeCommand(sandbox, a, approvalMode, shellMode, unrestricted);
+        // 命令审批不复用「本轮都允许」：放开一次就等于交出任意代码执行权
+        [decision, why] = judgeCommand(sandbox, args, approvalMode, shellMode, unrestricted);
       } else if (SHELL_TOOL_NAMES.has(tool)) {
+        // 持久 shell 按「自主度」判定：只读命令段全命中白名单才放行
         [decision, why] = judgeShell(approvalMode, {
-          unrestricted, sandbox, args: a, autonomy: cfg["agent_shell_autonomy"], allow: cfg["agent_shell_allow"],
+          unrestricted, sandbox, args, autonomy: cfg["agent_shell_autonomy"], allow: cfg["agent_shell_allow"],
           deny: cfg["agent_shell_deny"],
         });
+      } else if (opts.gitCommit && (tool === "git_commit" || tool === "split_commit")) {
+        // 提交不改文件内容，改的是 Git 历史：单独走配置档位
+        const gitMode = String(cfg["git_commit_mode"] ?? "off").trim().toLowerCase();
+        if (unrestricted) [decision, why] = ["allow", ""];
+        else if (gitMode === "off") [decision, why] = ["deny", "设置里关闭了「允许 AI 提交」"];
+        else if (gitMode === "auto") [decision, why] = ["allow", ""];
+        else [decision, why] = ["ask", "提交会写入 Git 历史（设置里可改为自动或关闭）"];
       } else if (COMPUTER_TOOLS.has(tool)) {
-        [decision, why] = await judgeComputerAsync(tool, a, sandbox, unrestricted);
+        // 桌面 / 页面操作的风险预判（危险动作与站点白名单）
+        [decision, why] = await judgeComputerAsync(tool, args, sandbox, unrestricted);
       } else if (isMcpTool(tool)) {
         if (cfg["approval_scene_mcp"] !== false) {
-          decision = "ask";
-          why = "外部工具（MCP / 插件）默认需要确认";
+          [decision, why] = ["ask", "外部工具（MCP / 插件）默认需要确认"];
         } else {
-          decision = "allow";
-          why = "";
+          [decision, why] = ["allow", ""];
         }
       }
     }
     let source = "local";
     if (decision === "ask") {
       const rv = await reviewAsk({
-        name: tool, args: a, reason: why, sandbox, mode: approvalMode, cfg,
+        name: tool, args, reason: why, sandbox, mode: approvalMode, cfg,
       });
       decision = rv.decision;
       why = rv.reason;
       source = rv.source;
     }
+    return [decision, why, source];
+  };
+  const scriptApprove = async (tool: string, a: Dict): Promise<[boolean, string]> => {
+    const [decision, why, source] = await judgeToolDecision(tool, a);
     if (decision === "deny") return [false, why];
     if (decision === "ask") {
       const aid = newApproval(sid, tool, a, why);
@@ -1834,7 +1860,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
   const reviewMax = Math.max(1, intOf(cfg["agent_acceptance_max_reviews"], 2));
   const planOn = cfg["agent_plan_enabled"] !== false;
   const acceptanceOn = cfg["agent_acceptance_enabled"] !== false;
-  const reviewOn = acceptanceOn && cfg["agent_acceptance_review"] !== false;
+  const reviewOn = acceptanceOn && cfg["agent_acceptance_review"] === true;
   let finishBodyNudged = 0;
   let finishSummary = "";
   let finishDetails = "";
@@ -2063,12 +2089,42 @@ async function runTurn(args: TurnArgs): Promise<void> {
       /* 轨迹旁路 */
     }
   };
+  /** 记录系统内置工具（tool_search / acceptance / memory_apply / 脚本）的时间线、事件与轨迹。 */
+  const recordInlineTool = (
+    roundNo: number, name: string, args: Dict, text: string, ok: boolean,
+    opts: { lines: number; ms?: number; resultChars?: number; extra?: Dict; emitDone?: boolean; logArgs?: Dict; logText?: string },
+  ): void => {
+    const ms = opts.ms ?? 0;
+    toolLog.push({
+      tool: name, args, result: text.slice(0, 500), write: false, ok, ms, lines: opts.lines,
+      ...(opts.resultChars !== undefined ? { result_chars: opts.resultChars } : {}),
+      ...(opts.extra || {}),
+    });
+    blocks.push({ kind: "tool", i: toolLog.length - 1, step: roundNo, ts: Date.now() / 1000 });
+    if (opts.emitDone !== false) {
+      emit({ type: "tool_done", name, result: text.slice(0, 500), write: false, ok, ms, lines: opts.lines });
+    }
+    logToolStep(name, opts.logArgs ?? args, opts.logText ?? text, ok, false, ms);
+  };
   const turnTokenBudget = Math.max(0, intOf(cfg["agent_turn_token_budget"], 0));
   let turnBudgetHit = false;
   // 原生视觉附图：本轮去重 + 待附加到下一次请求的用户消息（不落库、不跨轮）
   const nativeVisionOn = cfg["agent_native_vision"] !== false && nativeChatVision;
   const visionSeen = new Map<string, number>();
   const visionPending: Dict[] = [];
+  /** 原生视觉附图登记：跳过已见 / 超上限，返回本次新增图片与序号说明。 */
+  const addVisionImages = (items: Array<{ path: string; mime: string; b64: string }>) => {
+    const added: Array<{ path: string; mime: string; b64: string }> = [];
+    let over = false;
+    for (const it of items) {
+      if (visionSeen.has(it.path)) continue;
+      if (visionSeen.size >= VISION_NATIVE_MAX) { over = true; break; }
+      visionSeen.set(it.path, visionSeen.size + 1);
+      added.push(it);
+    }
+    const listing = added.map((it) => `第 ${visionSeen.get(it.path)} 张：${it.path}`).join("；");
+    return { added, listing, over };
+  };
   for (;;) {
     // 错误信息按轮归属：上一轮失败后本轮成功，不能把旧错误带进 endReason
     lastErrMsg = "";
@@ -2494,8 +2550,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
       if (agentOn && !turnFinished && !stop.isSet()) {
         const gateTxt = await planReviewGate();
         if (gateTxt) {
-          if (rawVisible) messages.push({ role: "assistant", content: rawVisible });
-          messages.push({ role: "user", content: gateTxt });
+          nudgeHistory(rawVisible, gateTxt);
           continue;
         }
       }
@@ -2504,8 +2559,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
       if (nativeTools && nativeTools.length && !stop.isSet()
           && (rr["pseudo_call"] || rr["pseudo_tool_tag"]) && pseudoNudges < 2) {
         pseudoNudges += 1;
-        if (rawVisible) messages.push({ role: "assistant", content: rawVisible });
-        messages.push({ role: "user", content: MSG_PSEUDO_CALL });
+        nudgeHistory(rawVisible, MSG_PSEUDO_CALL);
         continue;
       }
       // 引用核验：编号不存在 / 数字对不上原文 → 纠正一次（对齐 Python）
@@ -2535,8 +2589,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
           emit({
             type: "search_cite_audit", bad: audit.bad, unsupported: audit.unsupported.length, nli: nliBad.length,
           });
-          if (rawVisible) messages.push({ role: "assistant", content: rawVisible });
-          messages.push({ role: "user", content: citeMsg });
+          nudgeHistory(rawVisible, citeMsg);
           continue;
         }
       }
@@ -2555,11 +2608,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
           if (rawVisible && rawVisible.length <= 300 && roundVisibles[roundVisibles.length - 1] === rawVisible) {
             roundVisibles.pop();
           }
-          if (rawVisible) messages.push({ role: "assistant", content: rawVisible });
-          messages.push({
-            role: "user",
-            content: `【自动续跑 ${autoContinues}/${limTxt}】${ac.msg}`,
-          });
+          nudgeHistory(rawVisible, `【自动续跑 ${autoContinues}/${limTxt}】${ac.msg}`);
           continue;
         }
       }
@@ -2569,8 +2618,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
         finishNudges += 1;
         rounds += 1;
         console.log(`[chat-obs] finish_nudge sid=${sid} n=${finishNudges}`);
-        if (rawVisible) messages.push({ role: "assistant", content: rawVisible });
-        messages.push({ role: "user", content: FINISH_NUDGE });
+        nudgeHistory(rawVisible, FINISH_NUDGE);
         continue;
       }
       // 验收提醒（每个回合最多一次；不阻塞）
@@ -2579,15 +2627,13 @@ async function runTurn(args: TurnArgs): Promise<void> {
         const pending = crit.filter((c) => c["status"] !== "passed");
         if (crit.length && pending.length) {
           nudgedAcceptance = true;
-          if (rawVisible) messages.push({ role: "assistant", content: rawVisible });
-          messages.push({ role: "user", content: acceptanceNudgeMsg(pending) });
+          nudgeHistory(rawVisible, acceptanceNudgeMsg(pending));
           continue;
         }
         const planSteps = Array.isArray(planState?.["steps"]) ? (planState!["steps"] as unknown[]).length : 0;
         if (!crit.length && turnWrites >= 2 && planSteps >= 2) {
           nudgedAcceptance = true;
-          if (rawVisible) messages.push({ role: "assistant", content: rawVisible });
-          messages.push({ role: "user", content: acceptanceSuggestMsg() });
+          nudgeHistory(rawVisible, acceptanceSuggestMsg());
           continue;
         }
       }
@@ -2605,10 +2651,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
           stopHookBlocks += 1;
           const stxt = [String(sh.reason ?? "").trim(), ...sh.contexts].filter(Boolean).join("\n") || "hook 认为还有未完成项";
           emit({ type: "warn", message: "⛔ Stop hook 拦住了收尾：" + stxt.slice(0, 200) });
-          if (rawVisible) messages.push({ role: "assistant", content: rawVisible });
-          messages.push({
-            role: "user", content: "【Stop hook】" + stxt + "\n请先处理这些问题，再收尾。",
-          });
+          nudgeHistory(rawVisible, "【Stop hook】" + stxt + "\n请先处理这些问题，再收尾。");
           continue;
         }
       }
@@ -2619,8 +2662,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
     if (agentOn && planOn && !planState && !nudgedPlanGate && needsPlanGate(calls, agentOn)) {
       nudgedPlanGate = true;
       rounds += 1;
-      if (rawVisible) messages.push({ role: "assistant", content: rawVisible });
-      messages.push({ role: "user", content: MSG_PLAN_FIRST });
+      nudgeHistory(rawVisible, MSG_PLAN_FIRST);
       continue;
     }
     // 计划审批（开关打开时）：先把「待批准」过掉，再执行会落盘的工具。
@@ -2628,8 +2670,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
       && calls.some((c) => PLAN_REVIEW_WRITE_TOOLS.has(strOf((c as Dict)["tool"])))) {
       const gateTxt = await planReviewGate();
       if (gateTxt) {
-        if (rawVisible) messages.push({ role: "assistant", content: rawVisible });
-        messages.push({ role: "user", content: gateTxt });
+        nudgeHistory(rawVisible, gateTxt);
         continue;
       }
     }
@@ -2778,20 +2819,8 @@ async function runTurn(args: TurnArgs): Promise<void> {
           if (verr) {
             nativeToolText = verr;
           } else {
-            const added: Array<{ path: string; mime: string; b64: string }> = [];
-            let over = false;
-            for (const it of vimgs) {
-              if (visionSeen.has(it.path)) continue;
-              if (visionSeen.size >= VISION_NATIVE_MAX) {
-                over = true;
-                break;
-              }
-              visionSeen.set(it.path, visionSeen.size + 1);
-              added.push(it);
-            }
+            const { added, listing, over } = addVisionImages(vimgs);
             if (added.length) {
-              const listing = added
-                .map((it) => `第 ${visionSeen.get(it.path)} 张：${it.path}`).join("；");
               visionPending.push({
                 role: "user", content: buildVisionContent(
                   `【本轮附图】${listing}\n请直接看图回答；不要凭想象描述。`
@@ -3038,16 +3067,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
       if (name === "tool_search") {
         const hit = searchToolGroups(cargs["query"], cargs["group"]);
         for (const g of hit.groups) toolUnlock.add(g);
-        const tlines = (hit.text.match(/\n/g)?.length ?? 0) + 1;
-        toolLog.push({
-          tool: name, args: cargs, result: hit.text.slice(0, 500), write: false,
-          ok: true, ms: 0, lines: tlines, result_chars: hit.text.length,
-        });
-        blocks.push({ kind: "tool", i: toolLog.length - 1, step: roundNo, ts: Date.now() / 1000 });
-        emit({
-          type: "tool_done", name, result: hit.text.slice(0, 500), write: false, ok: true, ms: 0, lines: tlines,
-        });
-        logToolStep(name, cargs, hit.text, true);
+        recordInlineTool(roundNo, name, cargs, hit.text, true, { lines: lineCount(hit.text), resultChars: hit.text.length });
         results.push(`【tool_search】\n${hit.text}`);
         continue;
       }
@@ -3073,15 +3093,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
         });
         if (achanged) nudgedAcceptance = false;
         const aok = !atext.trimStart().startsWith("❌");
-        const alines = (atext.match(/\n/g)?.length ?? 0) + 1;
-        toolLog.push({
-          tool: name, args: cargs, result: atext.slice(0, 500), write: false, ok: aok, ms: 0, lines: alines,
-        });
-        blocks.push({ kind: "tool", i: toolLog.length - 1, step: roundNo, ts: Date.now() / 1000 });
-        emit({
-          type: "tool_done", name, result: atext.slice(0, 500), write: false, ok: aok, ms: 0, lines: alines,
-        });
-        logToolStep(name, cargs, atext, aok);
+        recordInlineTool(roundNo, name, cargs, atext, aok, { lines: lineCount(atext) });
         results.push("【acceptance】\n" + atext);
         continue;
       }
@@ -3258,17 +3270,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
           mtext = `已执行：${note.summary || "无变更"}`;
           if (note.problems.length) mtext += `\n未生效：${note.problems.join("；")}`;
         }
-        const mlines = (mtext.match(/\n/g)?.length ?? 0) + 1;
-        toolLog.push({
-          tool: MEMORY_TOOL_NAME, args: cargs, result: mtext.slice(0, 500),
-          write: false, ok: mok, ms: 0, lines: mlines, result_chars: mtext.length,
-        });
-        blocks.push({ kind: "tool", i: toolLog.length - 1, step: roundNo, ts: Date.now() / 1000 });
-        emit({
-          type: "tool_done", name: MEMORY_TOOL_NAME, result: mtext.slice(0, 500),
-          write: false, ok: mok, ms: 0, lines: mlines,
-        });
-        logToolStep(MEMORY_TOOL_NAME, cargs, mtext, mok);
+        recordInlineTool(roundNo, MEMORY_TOOL_NAME, cargs, mtext, mok, { lines: lineCount(mtext), resultChars: mtext.length });
         if (err) emit({ type: "warn", message: mtext });
         results.push(`【${MEMORY_TOOL_NAME}】\n${mtext}`);
         continue;
@@ -3299,17 +3301,11 @@ async function runTurn(args: TurnArgs): Promise<void> {
         });
         const wfMs = Date.now() - wfT0;
         const wfOk = toolResultOk(wfText, name);
-        const wfLines = (wfText.match(/\n/g)?.length ?? 0) + 1;
-        toolLog.push({
-          tool: name, args: { code: wfCode.slice(0, 400) }, result: wfText.slice(0, 500), write: false, ok: wfOk,
-          ms: wfMs, lines: wfLines, result_chars: wfText.length,
-          calls: wfStat.calls, workflows: wfStat.workflows, agents: wfStat.agents,
+        const wfArgs = { code: wfCode.slice(0, 400) };
+        recordInlineTool(roundNo, name, wfArgs, wfText, wfOk, {
+          lines: lineCount(wfText), ms: wfMs, resultChars: wfText.length, logArgs: wfArgs,
+          extra: { calls: wfStat.calls, workflows: wfStat.workflows, agents: wfStat.agents },
         });
-        blocks.push({ kind: "tool", i: toolLog.length - 1, step: roundNo, ts: Date.now() / 1000 });
-        emit({
-          type: "tool_done", name, result: wfText.slice(0, 500), write: false, ok: wfOk, ms: wfMs, lines: wfLines,
-        });
-        logToolStep(name, { code: wfCode.slice(0, 400) }, wfText, wfOk, false, wfMs);
         results.push(wfText);
         continue;
       }
@@ -3331,18 +3327,11 @@ async function runTurn(args: TurnArgs): Promise<void> {
         });
         const scriptMs = Date.now() - scriptT0;
         const scriptOk = toolResultOk(scriptText, name);
-        const scriptLines = (scriptText.match(/\n/g)?.length ?? 0) + 1;
-        toolLog.push({
-          tool: name, args: { code: scriptCode.slice(0, 400) },
-          result: scriptText.slice(0, 500), write: false, ok: scriptOk,
-          ms: scriptMs, lines: scriptLines, result_chars: scriptText.length, calls: scriptStat.calls,
+        const scriptArgs = { code: scriptCode.slice(0, 400) };
+        recordInlineTool(roundNo, name, scriptArgs, scriptText, scriptOk, {
+          lines: lineCount(scriptText), ms: scriptMs, resultChars: scriptText.length, logArgs: scriptArgs,
+          extra: { calls: scriptStat.calls },
         });
-        blocks.push({ kind: "tool", i: toolLog.length - 1, step: roundNo, ts: Date.now() / 1000 });
-        emit({
-          type: "tool_done", name, result: scriptText.slice(0, 500),
-          write: false, ok: scriptOk, ms: scriptMs, lines: scriptLines,
-        });
-        logToolStep(name, { code: scriptCode.slice(0, 400) }, scriptText, scriptOk, false, scriptMs);
         results.push(scriptText);
         continue;
       }
@@ -3381,48 +3370,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
         continue;
       }
       // 工具级规则优先（.gm/agent-rules.json 的 tools 段）；deny 连「本轮都允许」也绕不过
-      let [decision, why] = judgeToolRule(sandbox, name, cargs);
-      if (!decision) {
-        if (isWrite) {
-          [decision, why] = judgeWrite(sandbox, name, cargs, approvalMode);
-          if (decision !== "deny" && approvalGranted) decision = "allow";
-        } else if (isRun) {
-          // 命令审批不复用「本轮都允许」：放开一次就等于交出任意代码执行权
-          [decision, why] = judgeCommand(sandbox, cargs, approvalMode, shellMode, unrestricted,);
-        } else if (isShell) {
-          // 持久 shell 按「自主度」判定：只读命令段全命中白名单才放行
-          [decision, why] = judgeShell(approvalMode, {
-            unrestricted, sandbox, args: cargs, autonomy: cfg["agent_shell_autonomy"], allow: cfg["agent_shell_allow"],
-            deny: cfg["agent_shell_deny"],
-          });
-        } else if (name === "git_commit" || name === "split_commit") {
-          // 提交不改文件内容，改的是 Git 历史：单独走配置档位
-          const gitMode = String(cfg["git_commit_mode"] ?? "off").trim().toLowerCase();
-          if (unrestricted) [decision, why] = ["allow", ""];
-          else if (gitMode === "off") {
-            [decision, why] = ["deny", "设置里关闭了「允许 AI 提交」"];
-          } else if (gitMode === "auto") [decision, why] = ["allow", ""];
-          else [decision, why] = ["ask", "提交会写入 Git 历史（设置里可改为自动或关闭）"];
-        } else if (COMPUTER_TOOLS.has(name)) {
-          // 桌面 / 页面操作的风险预判（危险动作与站点白名单）
-          [decision, why] = await judgeComputerAsync(name, cargs, sandbox, unrestricted);
-        } else if (isMcpTool(name)) {
-          if (cfg["approval_scene_mcp"] !== false) {
-            [decision, why] = ["ask", "外部工具（MCP / 插件）默认需要确认"];
-          } else {
-            [decision, why] = ["allow", ""];
-          }
-        }
-      }
-      let source = "local";
-      if (decision === "ask") {
-        const rv = await reviewAsk({
-          name, args: cargs, reason: why, sandbox, mode: approvalMode, cfg,
-        });
-        decision = rv.decision;
-        why = rv.reason;
-        source = rv.source;
-      }
+      const [decision, why, source] = await judgeToolDecision(name, cargs, { write: isWrite, gitCommit: true });
       if (decision === "deny") {
         pushControlResult(`【审批】${name} 被规则禁止（${why}）。不要重试，也不要换路径 / 换写法绕过。`);
         continue;
@@ -3614,15 +3562,8 @@ async function runTurn(args: TurnArgs): Promise<void> {
           if (take.length) {
             const [vimgs, verr] = await visionAttachments(sandbox, { paths: take }, true);
             if (!verr && vimgs.length) {
-              const added: Array<{ path: string; mime: string; b64: string }> = [];
-              for (const it of vimgs) {
-                if (visionSeen.has(it.path)) continue;
-                visionSeen.set(it.path, visionSeen.size + 1);
-                added.push({ path: it.path, mime: it.mime, b64: it.b64 });
-              }
+              const { added, listing } = addVisionImages(vimgs);
               if (added.length) {
-                const listing = added
-                  .map((it) => `第 ${visionSeen.get(it.path)} 张：${it.path}`).join("；");
                 visionPending.push({
                   role: "user", content: buildVisionContent(
                     `【视觉截图｜${name}】${listing}\n`
@@ -3683,7 +3624,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
           /* 路径非法 / 文件不存在：忽略 */
         }
       }
-      const lines = (tText.match(/\n/g)?.length ?? 0) + 1;
+      const lines = lineCount(tText);
       // 完整结果单独落 tool_trace：轨迹事件按上限截断，事后复盘靠它取全文
       let traceId = "";
       try {
@@ -4221,6 +4162,84 @@ async function runTurn(args: TurnArgs): Promise<void> {
 function resumePending(row: Dict): boolean {
   return Boolean(row["resume_pending"]);
 }
+const SSE_HEADERS = {
+  "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache", "X-Accel-Buffering": "no",
+  Connection: "close",
+};
+interface SseStreamOptions {
+  /** 主连接读 live（含瞬态），attach 只读可回放的 events。 */
+  source: "live" | "events";
+  since?: number;
+  before?: (write: (obj: Dict) => boolean) => void;
+  /** 推流中写失败（连接断开）。 */
+  onGone?: () => void;
+  /** 客户端主动 cancel。 */
+  onCancel?: () => void;
+}
+/** 聊天任务 SSE：轮询 job 缓冲推事件，5s 心跳 tick；断开只停推流，任务继续。 */
+function chatSse(job: ChatJob, jobGen: number, opts: SseStreamOptions): Response {
+  const encoder = new TextEncoder();
+  let gone = false;
+  let attached = false;
+  const detach = (): void => {
+    if (!attached) return;
+    attached = false;
+    jobDetach(job, jobGen);
+  };
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      attached = jobAttach(job, jobGen);
+      if (!attached) return;
+      const write = (obj: Dict): boolean => {
+        if (gone) return false;
+        try {
+          controller.enqueue(encoder.encode("data: " + JSON.stringify(obj) + "\n\n"));
+          return true;
+        } catch {
+          gone = true;
+          return false;
+        }
+      };
+      try {
+        opts.before?.(write);
+        let sent = opts.since ?? 0;
+        let lastTick = Date.now();
+        for (;;) {
+          if (gone || job.gen !== jobGen) return;
+          const src = opts.source === "live" ? job.live : job.events;
+          const batch = src.filter((e) => intOf(e["_seq"]) > sent);
+          for (const e of batch) {
+            if (!write(e)) {
+              opts.onGone?.();
+              return;
+            }
+            sent = Math.max(sent, intOf(e["_seq"]));
+          }
+          if (job.done && !batch.length) break;
+          if (!batch.length) {
+            if (Date.now() - lastTick >= 5000) {
+              if (!write({ type: "tick" })) return;
+              lastTick = Date.now();
+            }
+            await Bun.sleep(200);
+          }
+        }
+        try {
+          controller.close();
+        } catch {
+          /* ignore */
+        }
+      } finally {
+        detach();
+      }
+    }, cancel() {
+      gone = true;
+      detach();
+      opts.onCancel?.();
+    },
+  });
+  return new Response(stream, { status: 200, headers: SSE_HEADERS });
+}
 route("/api/chat")(async (h) => {
   const t0 = performance.now();
   const body = await h.body();
@@ -4251,8 +4270,6 @@ route("/api/chat")(async (h) => {
     release();
     return jsonResponse({ ok: false, error: contErr }, 400, h.req);
   }
-  const encoder = new TextEncoder();
-  let clientGone = false;
   const job: ChatJob = ensureJob(sid, contBase);
   resetJob(job, contBase);
   const jobGen = job.gen;
@@ -4312,71 +4329,13 @@ route("/api/chat")(async (h) => {
     }, 10 * 60_000);
     try { stop.unref?.(); } catch { /* ignore */ }
   };
-  let attached = false;
-  const detach = (): void => {
-    if (!attached) return;
-    attached = false;
-    jobDetach(job, jobGen);
-  };
-  const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      attached = jobAttach(job, jobGen);
-      if (!attached) return;
-      const write = (raw: string): boolean => {
-        if (clientGone) return false;
-        try {
-          controller.enqueue(encoder.encode(raw));
-          return true;
-        } catch {
-          clientGone = true;
-          return false;
-        }
-      };
-      try {
-        let sent = 0;
-        let lastTick = Date.now();
-        for (;;) {
-          if (clientGone || job.gen !== jobGen) return;
-          const batch = job.live.filter((e) => intOf(e["_seq"]) > sent);
-          let failed = false;
-          for (const e of batch) {
-            if (!write("data: " + JSON.stringify(e) + "\n\n")) { failed = true; break; }
-            sent = Math.max(sent, intOf(e["_seq"]));
-          }
-          if (failed) {
-            // enqueue 抛错说明连接已断：cancel 不一定会被调用，这里补上断开清理
-            if (clientGone) scheduleDisconnectCleanup();
-            return;
-          }
-          if (job.done && !batch.length) break;
-          if (!batch.length) {
-            if (Date.now() - lastTick >= 5000) {
-              if (!write('data: {"type":"tick"}\n\n')) return;
-              lastTick = Date.now();
-            }
-            await Bun.sleep(200);
-          }
-        }
-        try {
-          controller.close();
-        } catch {
-          /* ignore */
-        }
-      } finally {
-        detach();
-      }
-    }, cancel() {
-      // 只停推流；runTurn 在独立任务里继续，结束后照常落库
-      clientGone = true;
-      detach();
+  // 只停推流；runTurn 在独立任务里继续，结束后照常落库
+  return chatSse(job, jobGen, {
+    source: "live",
+    onGone: () => scheduleDisconnectCleanup(),
+    onCancel: () => {
       console.log(`[聊天] SSE 断开 sid=${sid}（任务继续）`);
       scheduleDisconnectCleanup();
-    },
-  });
-  return new Response(stream, {
-    status: 200, headers: {
-      "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache", "X-Accel-Buffering": "no",
-      Connection: "close",
     },
   });
 });
@@ -4392,35 +4351,13 @@ route("/api/chat/attach")(async (h) => {
       ok: false, error: "no job", message: "没有正在运行或刚结束的任务。",
     }, 404, h.req);
   }
-  const encoder = new TextEncoder();
-  let cancelled = false;
-  let attached = false;
-  const jobGen = job.gen;
-  const detach = (): void => {
-    if (!attached) return;
-    attached = false;
-    jobDetach(job, jobGen);
-  };
-  const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      attached = jobAttach(job, jobGen);
-      if (!attached) return;
-      const write = (obj: Dict): boolean => {
-        if (cancelled) return false;
-        try {
-          controller.enqueue(encoder.encode("data: " + JSON.stringify(obj) + "\n\n"));
-          return true;
-        } catch {
-          cancelled = true;
-          return false;
-        }
-      };
-      try {
-        let sent = Math.max(0, since);
-        // 续写任务：since=0 时先补一遍起点正文
-        if (sent <= 0 && job.base !== undefined && job.base !== null) {
-          write({ type: "base", text: job.base || "" });
-        }
+  return chatSse(job, job.gen, {
+    source: "events", since: Math.max(0, since),
+    before: (write) => {
+      // 续写任务：since=0 时先补一遍起点正文
+      if (since <= 0 && job.base !== undefined && job.base !== null) {
+        write({ type: "base", text: job.base || "" });
+      }
       // 补一条当前计划快照：since>0 时早先的 plan 事件已被跳过，新块会一直等不到卡。
       try {
         // 只读计划：不复制整份会话（大会话重连时避免一次几十 MB 的克隆）
@@ -4446,40 +4383,6 @@ route("/api/chat/attach")(async (h) => {
       } catch {
         /* 首帧补发失败不该影响跟随 */
       }
-        let lastTick = Date.now();
-        for (;;) {
-          if (cancelled || job.gen !== jobGen) return;
-          const batch = job.events.filter((e) => intOf(e["_seq"]) > sent);
-          for (const e of batch) {
-            if (!write(e)) return;
-            sent = Math.max(sent, intOf(e["_seq"]));
-          }
-          if (job.done && !batch.length) break;
-          if (!batch.length) {
-            if (Date.now() - lastTick >= 5000) {
-              if (!write({ type: "tick" })) return;
-              lastTick = Date.now();
-            }
-            await Bun.sleep(200);
-          }
-        }
-        try {
-          controller.close();
-        } catch {
-          /* ignore */
-        }
-      } finally {
-        detach();
-      }
-    }, cancel() {
-      cancelled = true;
-      detach();
-    },
-  });
-  return new Response(stream, {
-    status: 200, headers: {
-      "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache", "X-Accel-Buffering": "no",
-      Connection: "close",
     },
   });
 });

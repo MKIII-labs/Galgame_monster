@@ -20,7 +20,7 @@ import {
 } from "node:fs";
 import { dirname, join, normalize, resolve, sep } from "node:path";
 import { DATA_DIR } from "@gm/shared";
-import { asStr as str, clipTrim as clip, monoNowSec as nowSec } from "@gm/shared/util";
+import { asStr as str, clipTrim as clip, monoNowSec as nowSec, pyDumps } from "@gm/shared/util";
 import { getAgent, listAgents } from "./agentDefs.ts";
 import type { AgentSpec } from "./agentDefs.ts";
 import { agentToolSchemas } from "./agent/schemas.ts";
@@ -113,18 +113,7 @@ function msgOf(e: unknown): string {
   if (e instanceof Error) return e.message;
   return String(e ?? "");
 }
-/** Python json.dumps(v, sort_keys=True, ensure_ascii=False) 的近似。 */
-function stableJson(v: unknown): string {
-  if (Array.isArray(v)) return "[" + v.map(stableJson).join(", ") + "]";
-  if (isDict(v)) {
-    return "{" + Object.keys(v).sort().map((k) => JSON.stringify(k) + ": " + stableJson(v[k])).join(", ") + "}";
-  }
-  if (typeof v === "string") return JSON.stringify(v);
-  if (v === null || v === undefined) return "null";
-  if (typeof v === "boolean") return v ? "true" : "false";
-  if (typeof v === "number") return Number.isFinite(v) ? String(v) : "null";
-  return JSON.stringify(v);
-}
+const stableJson = (v: unknown): string => pyDumps(v, { sortKeys: true, nanNull: true });
 function safeLoadConfig(): Dict {
   try {
     return loadConfig();

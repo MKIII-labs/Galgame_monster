@@ -150,15 +150,23 @@ function openModal(opts) {
   opts = opts || {};
   const modal = $('#modal');
   if (isOpen(modal)) { if (opts.tab) setSettingsTab(opts.tab); return; }
-  // 模型 / Agent 两个动态面板的构建器按需加载：首屏不解析约 93 KB 的设置面板脚本。
-  // 首次打开先拉组再继续；已加载 / 加载失败都直接放行（失败时保持原有报错路径）。
+  // 设置页脚本与样式按需加载（模型 / Agent / 帮助 / 草稿 / 历史等）：首屏不解析这一组。
+  // 首次打开先拉组再继续；加载中重复点击共用同一 promise，失败时仍走原有报错路径。
   if ((typeof buildApiPane !== 'function' || typeof buildAgentPane !== 'function')
-      && !openModal._groupTried && typeof window.gmLoadGroup === 'function') {
-    openModal._groupTried = true;
-    window.gmLoadGroup('settings-panes').catch(() => { /* 忽略：加载失败仍继续打开 */ }).then(() => {
-      openModal(opts);
-    });
-    return;
+      && typeof window.gmLoadGroup === 'function') {
+    if (!openModal._groupTried) {
+      openModal._groupTried = true;
+      openModal._groupPromise = window.gmLoadGroup('settings-panes')
+        .catch(() => { /* 忽略：加载失败仍继续打开 */ });
+    }
+    if (openModal._groupPromise) {
+      const wait = openModal._groupPromise;
+      wait.then(() => {
+        if (openModal._groupPromise === wait) openModal._groupPromise = null;
+        openModal(opts);
+      });
+      return;
+    }
   }
   // 窄屏：设置是整窗页面，先把侧栏抽屉收起，避免抽屉压在设置上方
   try {

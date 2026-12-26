@@ -458,6 +458,16 @@ function resetFailedSteps(tid: string): number {
   conn.query("UPDATE tasks SET error='' WHERE id=?").run(tid);
   return Number(res.changes);
 }
+/** 启动 / 继续执行：清掉暂停与取消标记，状态切 running 并拉起执行协程。 */
+function launchTask(tid: string): Dict | null {
+  const ctl = control(tid);
+  ctl.pause = false;
+  ctl.cancel = false;
+  setStatus(tid, "running");
+  spawn(tid);
+  publishTask(tid);
+  return getTask(tid);
+}
 export function startTask(tidIn: unknown): Dict | null {
   const tid = String(tidIn ?? "");
   const task = getTask(tid);
@@ -466,13 +476,7 @@ export function startTask(tidIn: unknown): Dict | null {
   if (status === "done" || status === "canceled" || status === "running") return task;
   // 失败任务再点「开始」= 重试失败步骤，否则会立刻又判失败
   if (status === "failed") resetFailedSteps(tid);
-  const ctl = control(tid);
-  ctl.pause = false;
-  ctl.cancel = false;
-  setStatus(tid, "running");
-  spawn(tid);
-  publishTask(tid);
-  return getTask(tid);
+  return launchTask(tid);
 }
 /** 重试失败任务：失败步骤回到 pending 后继续执行。 */
 export function retryTask(tidIn: unknown): Dict | null {
@@ -495,13 +499,7 @@ export function resumeTask(tidIn: unknown): Dict | null {
   const task = getTask(tid);
   if (!task || ["done", "canceled"].includes(String(task["status"]))) return task;
   if (task["status"] === "failed") resetFailedSteps(tid);   // 「继续」对失败任务也应重试
-  const ctl = control(tid);
-  ctl.pause = false;
-  ctl.cancel = false;
-  setStatus(tid, "running");
-  spawn(tid);
-  publishTask(tid);
-  return getTask(tid);
+  return launchTask(tid);
 }
 export function cancelTask(tidIn: unknown): Dict | null {
   const tid = String(tidIn ?? "");

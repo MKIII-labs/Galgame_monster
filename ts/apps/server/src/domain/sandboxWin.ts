@@ -65,21 +65,25 @@ export function resetSandboxState(): void {
 // 外部命令
 // ============================================================
 /** 超时后连同子进程一起杀掉（防止遗留后台进程）。 */
-function killTree(pid: number | undefined): void {
+export function killTree(pid: number | undefined): void {
   if (!pid) return;
   try {
     if (process.platform === "win32") {
-      spawn("taskkill", ["/PID", String(pid), "/T", "/F"], {
+      spawn("taskkill", ["/T", "/F", "/PID", String(pid)], {
         stdio: "ignore", windowsHide: true,
       });
     } else {
-      process.kill(pid, "SIGKILL");
+      try {
+        process.kill(-pid, "SIGKILL");
+      } catch {
+        process.kill(pid, "SIGKILL");
+      }
     }
   } catch {
     try {
       process.kill(pid, "SIGKILL");
     } catch {
-      /* 进程已退出 */
+      /* 进程可能已退出 */
     }
   }
 }

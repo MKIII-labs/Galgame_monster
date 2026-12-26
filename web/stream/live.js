@@ -119,16 +119,8 @@ function refreshStreamingUI() {
   // 生成中：附件按钮不隐藏（可以边生成边加附件，进排队），停止按钮并排出现
   const stopBtn = $('#btn-stop');
   if (stopBtn) stopBtn.classList.toggle('off', !on);
-  if (on && stopping) {
-    if (stopBtn) {
-      stopBtn.disabled = true;
-      stopBtn.classList.add('stopping');
-      stopBtn.title = '正在停止…';
-      stopBtn.setAttribute('aria-busy', 'true');
-    }
-  } else {
-    resetStopBtn();
-  }
+  if (on && stopping) setStopBtnBusy(stopBtn);
+  else resetStopBtn();
   const slot = document.querySelector('.swap-slot');
   if (slot) slot.classList.toggle('live', !!on);
   const attachBtn = $('#btn-attach');
@@ -190,6 +182,14 @@ function attachStreamHost(sid) {
   scrollToBottom(true);
 }
 // 停止按钮回到默认态（可再次点击）
+/** 停止按钮进入「正在停止」态：禁用 + 文案 + busy 标记。 */
+function setStopBtnBusy(b) {
+  if (!b) return;
+  b.disabled = true;
+  b.classList.add('stopping');
+  b.title = '正在停止…';
+  b.setAttribute('aria-busy', 'true');
+}
 function resetStopBtn() {
   const b = $('#btn-stop');
   if (!b) return;

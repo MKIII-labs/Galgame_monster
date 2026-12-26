@@ -20,8 +20,10 @@ window.gmLoadGroup = (function () {
       '/static/reader/find.js', '/static/reader/thumbs.js', '/static/reader/glossary.js', '/static/reader/export.js',
       '/static/reader.js', ], trajectory: ['/static/css/trajectory.css', '/static/trajectory.js'], 'notes-css': [
       '/static/css/notes.css', '/static/notes-diff.js', '/static/notes-blocks.js', ], 'settings-panes': [
-      '/static/settings/panes-model.js', '/static/settings/panes-agent.js', '/static/settings/panes-infra.js',
-      '/static/skills.js', '/static/agents.js', '/static/observe.js', ], share: ['/static/share.js'],
+      '/static/css/remind.css', '/static/css/skills.css', '/static/settings/registry.js', '/static/settings/panes-model.js',
+      '/static/settings/help.js', '/static/settings/draft.js', '/static/settings/activity.js',
+      '/static/settings/observe.js', '/static/settings/history.js', '/static/settings/preview.js', '/static/settings/panes-agent.js',
+      '/static/settings/panes-infra.js', '/static/skills.js', '/static/agents.js', '/static/observe.js', ], share: ['/static/share.js'],
   };
   const cache = {};
   // 服务端注入的按需资源版本表（window.__GM_ASSET_V）：拼上 ?v= 才能命中不可变长缓存

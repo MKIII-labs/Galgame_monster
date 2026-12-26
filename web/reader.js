@@ -449,14 +449,7 @@
         var id = row.dataset.id;
         goPage(page);
         // 纯原文 / Word / PPT：目录要滚动右侧文本流；原页与译页只翻页
-        if (RD.mode !== 'orig') return;
-        ensureFlow().then(function () {
-          var el = RD.blockEls[id];
-          if (!el) return;
-          el.scrollIntoView({ block: 'start', behavior: GM_SMOOTH });
-          el.classList.add('rd-flash');
-          setTimeout(function () { el.classList.remove('rd-flash'); }, 1200);
-        });
+        if (RD.mode === 'orig') scrollFlashFlowBlock(id);
       };
     });
     markTocActive();
@@ -532,16 +525,21 @@
     });
   }
 
+  /* 目录 / 引用跳转：确保阅读流已构建后定位并闪一下目标块。 */
+  function scrollFlashFlowBlock(id) {
+    ensureFlow().then(function () {
+      var el = RD.blockEls[id];
+      if (!el) return;
+      el.scrollIntoView({ block: 'start', behavior: GM_SMOOTH });
+      el.classList.add('rd-flash');
+      setTimeout(function () { el.classList.remove('rd-flash'); }, 1200);
+    });
+  }
+
   function jumpToRef(blockId, page) {
     var id = String(blockId || '');
     if (id && RD.mode === 'orig') {
-      ensureFlow().then(function () {
-        var el = RD.blockEls[id];
-        if (!el) return;
-        el.scrollIntoView({ block: 'start', behavior: GM_SMOOTH });
-        el.classList.add('rd-flash');
-        setTimeout(function () { el.classList.remove('rd-flash'); }, 1200);
-      });
+      scrollFlashFlowBlock(id);
       return;
     }
     goPage(page || 1);
@@ -1595,6 +1593,45 @@
     dot.addEventListener('blur', hideAnnoTip);
   }
 
+  function makeAnnoDot(a, num, list, extraCls) {
+    var dot = document.createElement('button');
+    dot.type = 'button';
+    dot.className = 'rd-anno-dot' + (extraCls ? ' ' + extraCls : '');
+    dot.textContent = String(num || '');
+    bindAnnoTip(dot, a);
+    dot.onclick = function (e) {
+      e.stopPropagation();
+      e.preventDefault();
+      showReaderAnno(list, dot);
+    };
+    return dot;
+  }
+
+  /* 把一组批注画到块元素上：能定位到引文的挂高亮角标，其余挂块边缘（多个纵向错开）。 */
+  function paintBlockAnnos(el, hostOf, list, no) {
+    clearBlockAnnos(el);
+    if (!list.length) return;
+    el.classList.add('has-anno');
+    var edge = [];
+    list.forEach(function (a) {
+      var host = hostOf(a);
+      var mark = (host && a.quote) ? highlightIn(host, a.quote, a.color) : null;
+      var dot = makeAnnoDot(a, no[a.id], list);
+      if (mark) {
+        // 数字角标贴在「高亮文字」右上角（正文行盒会自然绕开，不压字）
+        mark.classList.add('rd-hl-dot');
+        mark.appendChild(dot);
+      } else {
+        edge.push(dot);
+      }
+    });
+    edge.forEach(function (dot, i) {
+      dot.classList.add('rd-anno-dot-edge');
+      dot.style.top = (2 + i * 21) + 'px';
+      el.appendChild(dot);
+    });
+  }
+
   /* onlyId：译文回填后只重画那一段，避免整篇重扫 */
   function applyReaderAnnos(onlyId) {
     hideAnnoTip();                       // 角标会被重建，先把悬停提示收掉
@@ -1608,38 +1645,9 @@
     ids.forEach(function (id) {
       var el = RD.blockEls[id];
       if (!el) return;
-      clearBlockAnnos(el);
-      var list = by[id] || [];
-      if (!list.length) return;
-      el.classList.add('has-anno');
-      var edge = [];
-      list.forEach(function (a) {
-        var host = el.querySelector(a.side === 'dst' ? '.rd-dst' : '.rd-src') || el;
-        var mark = a.quote ? highlightIn(host, a.quote, a.color) : null;
-        var dot = document.createElement('button');
-        dot.type = 'button';
-        dot.className = 'rd-anno-dot';
-        dot.textContent = String(no[a.id] || '');
-        bindAnnoTip(dot, a);
-        dot.onclick = function (e) {
-          e.stopPropagation();
-          e.preventDefault();
-          showReaderAnno(list, dot);
-        };
-        if (mark) {
-          // 数字角标贴在「高亮文字」右上角（正文行盒会自然绕开，不压字）
-          mark.classList.add('rd-hl-dot');
-          mark.appendChild(dot);
-        } else {
-          edge.push(dot);
-        }
-      });
-      // 原文重排 / 跨节点找不到高亮：退回段落右上角，多个纵向错开
-      edge.forEach(function (dot, i) {
-        dot.classList.add('rd-anno-dot-edge');
-        dot.style.top = (2 + i * 21) + 'px';
-        el.appendChild(dot);
-      });
+      paintBlockAnnos(el, function (a) {
+        return el.querySelector(a.side === 'dst' ? '.rd-dst' : '.rd-src') || el;
+      }, by[id] || [], no);
     });
     // 译页覆盖层同步：保存 / 删除批注后立即生效（只重贴已渲染的页）
     Object.keys(RD.tblockEls || {}).forEach(function (p) { applyPageAnnos(Number(p)); });
@@ -2407,6 +2415,43 @@
 
   /* 缩放几何与操作：见 reader/zoom.js（通过 RDR 别名调用） */
 
+  /* 把一页 PDF 画到 st.canvas（先画新 canvas 再替换，缩放重画期间旧画面保留不闪白）。
+     alive() 为 false 表示代次已作废或页实例已替换：返回 null，由调用方 finally 复位。 */
+  async function renderPageBitmap(no, st, alive, canvasCls) {
+    var page = st.page || await RD.pdf.getPage(no);
+    if (!alive()) return null;
+    st.page = page;
+    // 原页 / 译页共用同一个绝对 zoom：左右栏同宽同比例，切换视图不跳大小
+    var scale = ACTUAL_SCALE * RD.zoom;
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    var vp = page.getViewport({ scale: scale * dpr });
+    var cap = 4096;
+    if (vp.width > cap || vp.height > cap) {
+      dpr *= cap / Math.max(vp.width, vp.height);
+      vp = page.getViewport({ scale: scale * dpr });
+    }
+    var prev = st.canvas;
+    var cv = (st.rendered && prev && prev.parentNode) ? document.createElement('canvas') : prev;
+    if (cv !== prev) cv.className = canvasCls;
+    cv.width = Math.max(1, Math.floor(vp.width));
+    cv.height = Math.max(1, Math.floor(vp.height));
+    var task = page.render({ canvasContext: cv.getContext('2d'), viewport: vp });
+    st.task = task;
+    await task.promise;
+    st.task = null;
+    if (!alive()) return null;
+    if (cv !== prev && prev.parentNode) {
+      prev.parentNode.replaceChild(cv, prev);
+      st.canvas = cv;
+    }
+    st.el.style.aspectRatio = '';
+    st.el.style.width = pageCssWidthOf(st.baseW) + 'px';
+    st.scale = scale;
+    st.rendered = true;
+    st.fail = 0;
+    return true;
+  }
+
   async function renderTransPage(no, force) {
     var st = RD.tpages[no];
     var right = $('.rd-right');
@@ -2416,40 +2461,9 @@
     var gen = TRENDER.gen;
     var ok = false;
     try {
-      var page = st.page || await RD.pdf.getPage(no);
-      if (gen !== TRENDER.gen || RD.tpages[no] !== st) return;
-      st.page = page;
-      // 与原页共用同一个绝对 zoom：左右栏同宽同比例，切换视图不跳大小
-      var scale = ACTUAL_SCALE * RD.zoom;
-      var dpr = Math.min(2, window.devicePixelRatio || 1);
-      var vp = page.getViewport({ scale: scale * dpr });
-      var cap = 4096;
-      if (vp.width > cap || vp.height > cap) {
-        dpr *= cap / Math.max(vp.width, vp.height);
-        vp = page.getViewport({ scale: scale * dpr });
-      }
-      // 先画到新 canvas，成功后再替换：缩放重画期间旧画面保留，不闪白
-      var prev = st.canvas;
-      var cv = (st.rendered && prev && prev.parentNode) ? document.createElement('canvas') : prev;
-      if (cv !== prev) cv.className = 'rd-tcanvas';
-      cv.width = Math.max(1, Math.floor(vp.width));
-      cv.height = Math.max(1, Math.floor(vp.height));
-      // CSS 宽高交给 .rd-tpage canvas { width:100%; height:auto }，页面 div 宽度由 zoom 控制
-      var task = page.render({ canvasContext: cv.getContext('2d'), viewport: vp });
-      st.task = task;
-      await task.promise;
-      st.task = null;
-      if (gen !== TRENDER.gen || RD.tpages[no] !== st) return;
-      if (cv !== prev && prev.parentNode) {
-        prev.parentNode.replaceChild(cv, prev);
-        st.canvas = cv;
-      }
-      var cssW = pageCssWidthOf(st.baseW);
-      st.el.style.aspectRatio = '';
-      st.el.style.width = cssW + 'px';
-      st.scale = scale;
-      st.rendered = true;
-      st.fail = 0;
+      if (await renderPageBitmap(no, st, function () {
+        return gen === TRENDER.gen && RD.tpages[no] === st;
+      }, 'rd-tcanvas') === null) return;
       ok = true;
       st.el.classList.remove('loading');
       applyLayerScale(st, 1);
@@ -2629,53 +2643,14 @@
       var box = boxes[id];
       if (!box) return;
       var textEl = box.querySelector('.rd-ttext');
-      clearBlockAnnos(box);        // 角标/高亮都挂在 box 内，统一清一次
-      var list = by[id] || [];
-      if (!list.length) return;
-      box.classList.add('has-anno');
-      var edge = [];
-      list.forEach(function (a) {
-        var host = a.side === 'dst' ? textEl : null;
-        var mark = (host && a.quote) ? highlightIn(host, a.quote, a.color) : null;
-        var dot = document.createElement('button');
-        dot.type = 'button';
-        dot.className = 'rd-anno-dot';
-        dot.textContent = String(no[a.id] || '');
-        bindAnnoTip(dot, a);
-        dot.onclick = function (e) {
-          e.stopPropagation();
-          e.preventDefault();
-          showReaderAnno(list, dot);
-        };
-        if (mark) {
-          mark.classList.add('rd-hl-dot');
-          mark.appendChild(dot);
-        } else {
-          edge.push(dot);
-        }
-      });
-      edge.forEach(function (dot, i) {
-        dot.classList.add('rd-anno-dot-edge');
-        dot.style.top = (2 + i * 21) + 'px';
-        box.appendChild(dot);
-      });
+      paintBlockAnnos(box, function (a) { return a.side === 'dst' ? textEl : null; }, by[id] || [], no);
     });
   }
 
   /* 原页（PDF 左栏）批注：独立于联动高亮层，画高亮矩形 + 数字角标。
      坐标与联动高亮一致：文本索引是 pt 坐标，乘 st.scale 得到页内 CSS px。 */
   function pageAnnoDot(a, nums, list) {
-    var dot = document.createElement('button');
-    dot.type = 'button';
-    dot.className = 'rd-anno-dot rd-page-dot';
-    dot.textContent = String(nums[a.id] || '');
-    bindAnnoTip(dot, a);
-    dot.onclick = function (e) {
-      e.stopPropagation();
-      e.preventDefault();
-      showReaderAnno(list, dot);
-    };
-    return dot;
+    return makeAnnoDot(a, nums[a.id], list, 'rd-page-dot');
   }
 
   async function paintPageAnnos(no) {
@@ -2941,40 +2916,9 @@
     var gen = RENDER.gen;
     var ok = false;
     try {
-      var page = st.page || await RD.pdf.getPage(no);
-      if (gen !== RENDER.gen || RD.pages[no] !== st) return;
-      st.page = page;
-      // 与译页共用同一个绝对 zoom（100% = 96dpi 实际大小）
-      var scale = ACTUAL_SCALE * RD.zoom;
-      var dpr = Math.min(2, window.devicePixelRatio || 1);
-      var vp = page.getViewport({ scale: scale * dpr });
-      // 单页像素上限：超大页别把显存吃穿
-      var cap = 4096;
-      if (vp.width > cap || vp.height > cap) {
-        var k = cap / Math.max(vp.width, vp.height);
-        dpr *= k;
-        vp = page.getViewport({ scale: scale * dpr });
-      }
-      // 先画到新 canvas，成功后再替换：缩放重画期间旧画面以 CSS 拉伸保留，不闪白
-      var prev = st.canvas;
-      var cv = (st.rendered && prev && prev.parentNode) ? document.createElement('canvas') : prev;
-      if (cv !== prev) cv.className = 'rd-canvas';
-      cv.width = Math.max(1, Math.floor(vp.width));
-      cv.height = Math.max(1, Math.floor(vp.height));
-      var task = page.render({ canvasContext: cv.getContext('2d'), viewport: vp });
-      st.task = task;
-      await task.promise;
-      st.task = null;
-      if (gen !== RENDER.gen || RD.pages[no] !== st) return;
-      if (cv !== prev && prev.parentNode) {
-        prev.parentNode.replaceChild(cv, prev);
-        st.canvas = cv;
-      }
-      st.el.style.aspectRatio = '';
-      st.el.style.width = pageCssWidthOf(st.baseW) + 'px';
-      st.fail = 0;
-      st.scale = scale;
-      st.rendered = true;
+      if (await renderPageBitmap(no, st, function () {
+        return gen === RENDER.gen && RD.pages[no] === st;
+      }, 'rd-canvas') === null) return;
       ok = true;
       applyLayerScale(st, 1);
       st.el.classList.remove('loading');

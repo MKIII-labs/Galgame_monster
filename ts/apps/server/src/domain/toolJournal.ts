@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { SESSIONS_ROOT } from "@gm/shared";
-import { safeSid } from "@gm/shared/util";
+import { pyDumps, safeSid } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 const WRITE_TOOLS = new Set(["write_file", "edit_file", "make_dir", "multi_edit", "apply_patch",
   "move_file", "copy_file", "delete_file", "notebook_edit", "recover_file", "lsp_rename", ]);
@@ -27,19 +27,7 @@ function append(sid: unknown, obj: Dict, dataDir?: string): void {
     console.log(`[工具日志] 写入失败（不影响主流程）：${(e as Error).message}`);
   }
 }
-function pyDumpsSorted(v: unknown): string {
-  if (v === null || v === undefined) return "null";
-  if (v === true) return "true";
-  if (v === false) return "false";
-  if (typeof v === "number") return Number.isFinite(v) ? String(v) : "NaN";
-  if (typeof v === "string") return JSON.stringify(v);
-  if (Array.isArray(v)) return "[" + v.map(pyDumpsSorted).join(", ") + "]";
-  if (typeof v === "object") {
-    return "{" + Object.keys(v as Dict).sort()
-      .map((k) => JSON.stringify(k) + ": " + pyDumpsSorted((v as Dict)[k])).join(", ") + "}";
-  }
-  return JSON.stringify(v);
-}
+const pyDumpsSorted = (v: unknown): string => pyDumps(v, { sortKeys: true });
 function argsHash(args: unknown): string {
   let raw: string;
   try {

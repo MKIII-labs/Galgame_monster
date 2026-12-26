@@ -8,6 +8,8 @@ import { CONFIG_FILE } from "@gm/shared";
 import legacy from "../../../../packages/shared/src/generated/legacy-static.json";
 type Dict = Record<string, unknown>;
 export const DEFAULT_CONFIG = Object.assign({}, legacy.default_config, {
+  // 验收子代理默认关闭：仍可定义验收项，需要 finish 前独立复核时在设置里开启。
+  agent_acceptance_review: false,
   backup_auto_enabled: true,
   backup_auto_interval_hours: 6,
   backup_auto_min_interval_minutes: 60,

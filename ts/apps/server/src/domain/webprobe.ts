@@ -8,13 +8,12 @@
  * 链路：HTML 副本（注入探针）→ msedge --headless=new --dump-dom → 读 <pre id="__probe">
  * screenshot=true 时再用 --screenshot 截一张图，交给视觉模型描述（可选落盘供前端展示）。
  */
-import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { describeShot } from "./vision.ts";
 import { renderHeadless } from "./headlessPage.ts";
-import { intOf as toInt, isDict, isFile, toList as asList } from "@gm/shared/util";
+import { fileUrl, intOf as toInt, isDict, isFile, spawnCapture, toList as asList } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 // 常见安装位置；GAL_EDGE 环境变量可覆盖（自定义路径 / 换 Chrome）
 const EDGE_CANDIDATES = ["C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
@@ -219,38 +218,29 @@ function readHtml(path: string): string {
   }
   return new TextDecoder("utf-8").decode(raw);
 }
-/** 注入 <base>（副本在临时目录，相对资源要指回原目录）与探针脚本。 */
-export function injectProbe(text: unknown, baseDir: string): string {
+/** 在 HTML 注入 <base>、可选 head 片段与尾部脚本（探针共用）。 */
+export function injectHtml(text: unknown, baseDir: string, head = "", tail = ""): string {
   let out = String(text ?? "");
-  let base = `<base href="${dirUri(baseDir)}/">`;
+  let base = `<base href="${fileUrl(baseDir)}/">`;
   if (!/<meta[^>]+charset/i.test(out)) base += '<meta charset="utf-8">';
   const m = /<head\b[^>]*>/i.exec(out);
   if (m) {
     const at = m.index + m[0].length;
-    out = out.slice(0, at) + base + PROBE_HEAD + out.slice(at);
+    out = out.slice(0, at) + base + head + out.slice(at);
   } else {
-    out = "<head>" + base + PROBE_HEAD + "</head>" + out;
+    out = "<head>" + base + head + "</head>" + out;
   }
+  if (!tail) return out;
   const i = out.toLowerCase().lastIndexOf("</body>");
-  if (i >= 0) out = out.slice(0, i) + PROBE_TAIL + out.slice(i);
-  else out += PROBE_TAIL;
-  return out;
+  return i >= 0 ? out.slice(0, i) + tail + out.slice(i) : out + tail;
+}
+/** 注入 <base>（副本在临时目录，相对资源要指回原目录）与探针脚本。 */
+export function injectProbe(text: unknown, baseDir: string): string {
+  return injectHtml(text, baseDir, PROBE_HEAD, PROBE_TAIL);
 }
 /** 目录 → file:/// URI（处理盘符、空格与非 ASCII）。 */
 export function dirUri(path: unknown): string {
-  let p = resolve(String(path ?? "")).replace(/\\/g, "/");
-  if (!p.startsWith("/")) p = "/" + p;
-  const out: string[] = [];
-  for (const ch of p) {
-    if (/^[\p{L}\p{N}]$/u.test(ch) || "/:-._~".includes(ch)) {
-      out.push(ch);
-      continue;
-    }
-    for (const b of Buffer.from(ch, "utf8")) {
-      out.push("%" + b.toString(16).toUpperCase().padStart(2, "0"));
-    }
-  }
-  return "file://" + out.join("");
+  return fileUrl(path);
 }
 // ============================================================
 // 3. 启动浏览器 / 读回结果
@@ -264,48 +254,7 @@ export interface RunResult {
 }
 /** 跑一次浏览器；Windows 下不弹控制台窗口。 */
 export function runBrowser(edge: string, args: string[], timeoutSec: number): Promise<RunResult> {
-  return new Promise((resolvePromise) => {
-    let settled = false;
-    let timedOut = false;
-    const done = (r: RunResult): void => {
-      if (settled) return;
-      settled = true;
-      resolvePromise(r);
-    };
-    let child: ReturnType<typeof spawn>;
-    try {
-      child = spawn(edge, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
-    } catch (e) {
-      done({
-        stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), code: null, timedOut: false, error: (e as Error).message,
-      });
-      return;
-    }
-    const out: Buffer[] = [];
-    const err: Buffer[] = [];
-    child.stdout?.on("data", (chunk: Buffer) => out.push(Buffer.from(chunk)));
-    child.stderr?.on("data", (chunk: Buffer) => err.push(Buffer.from(chunk)));
-    const timer = setTimeout(() => {
-      timedOut = true;
-      try {
-        child.kill();
-      } catch {
-        /* ignore */
-      }
-    }, Math.max(1, timeoutSec) * 1000);
-    child.on("error", (e: Error) => {
-      clearTimeout(timer);
-      done({
-        stdout: Buffer.concat(out), stderr: Buffer.concat(err), code: null, timedOut, error: e.message,
-      });
-    });
-    child.on("close", (code: number | null) => {
-      clearTimeout(timer);
-      done({
-        stdout: Buffer.concat(out), stderr: Buffer.concat(err), code, timedOut, error: "",
-      });
-    });
-  });
+  return spawnCapture(edge, args, timeoutSec);
 }
 const NAMED_ENTITIES: Record<string, string> = {
   amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0",

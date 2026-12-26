@@ -90,8 +90,6 @@
 <link rel="stylesheet" href="/static/css/ide.css">
 <link rel="stylesheet" href="/static/css/polish.css">
 <link rel="stylesheet" href="/static/css/search.css">
-<link rel="stylesheet" href="/static/css/remind.css">
-<link rel="stylesheet" href="/static/css/skills.css">
 <link rel="stylesheet" href="/static/css/settings-center.css">
 <link rel="stylesheet" href="/static/css/selkit.css">
 <link rel="stylesheet" href="/static/css/askkit.css">
@@ -2735,7 +2733,7 @@
             <ul>
               <li><strong>自动续跑</strong>：仅 Agent 模式生效。模型明明没做完却想收尾、或用过工具却没调 <code>finish</code> 声明完成时，程序会持续推它继续 / 补声明，默认不设次数上限（可在配置用 <code>agent_auto_continue_max</code> 设正数上限）；只有「关闭 / 自动继续」两档（能力浮层 → 执行策略，或设置「外观与对话 → 自动续跑」）。不想让它继续时点停止即可。</li>
               <li><strong>执行计划</strong>：Agent 模式下长任务会先生成计划卡再逐步做，对话里显示「步骤 2/5」；某步做不了标成「卡住」，不阻塞后续步骤。能力浮层 → 执行策略可开关「Agent 计划」，设置「执行与审批 → 执行节奏」也有同名总开关；设置「子代理与流程 → 自动派发 → 第一份计划先挂起」默认开启，第一份计划先弹审批卡，可以批准、提意见或逐条改步骤。</li>
-              <li><strong>验收复核</strong>：默认开启。Agent 收尾（finish）前会另起独立验收子代理复核交付；不通过会把问题回灌让它返工。能力浮层 → 执行策略可关「Agent 验收」，设置「执行与审批 → 执行节奏」也有「启用 Agent 验收」总开关与「完成后运行验收子代理」开关；关闭总开关后不定义验收项、不产生验收卡片，关闭子代理复核则不做独立复核、直接收尾。</li>
+              <li><strong>验收复核</strong>：默认关闭。开启后 Agent 收尾（finish）前会另起独立验收子代理复核交付；不通过会把问题回灌让它返工。能力浮层 → 执行策略可关「Agent 验收」，设置「执行与审批 → 执行节奏」也有「启用 Agent 验收」总开关与「完成后运行验收子代理」开关；关闭总开关后不定义验收项、不产生验收卡片，关闭子代理复核则不做独立复核、直接收尾。</li>
               <li><strong>手动续上</strong>：断网、API 余额不足、手动暂停或进程重启导致任务中断时，在输入框输入 <code>/continue</code> 回车，等同于用户发一条「Continue」消息，让 AI 根据当前上下文接着做；正常完成的任务也可以用它继续。</li>
             </ul>
             <p class="help-tip"><strong>什么时候用：</strong>长任务 / 多步骤修改建议三者都开，最省心；短问答、一次性小改可以关掉自动续跑和验收，避免多花 token。</p>
@@ -2756,7 +2754,7 @@
           <summary>执行上限、并发与工具结果预算</summary>
           <div class="help-body">
             <ul>
-              <li><strong>执行节奏</strong>：单轮最多调用轮次（默认 0 = 不限，做到收尾、你点停止或撞每日预算）；完成后运行验收子代理开关。</li>
+              <li><strong>执行节奏</strong>：单轮最多调用轮次（默认 0 = 不限，做到收尾、你点停止或撞每日预算）；完成后运行验收子代理开关（默认关闭）。</li>
               <li><strong>只读并行</strong>：一轮里的多个只读调用可同时跑（默认 10 个并行，最多 32，0 = 串行）；「执行阶段只读并行」让写 / 命令之后的独立只读也并行；写文件与命令始终串行。单轮最多预取几个只读调用默认 24（0 = 关闭预取）。</li>
               <li><strong>工具结果预算</strong>：单条结果回灌上限默认 30000 字（0 = 不截断），保留头 4096 字 + 尾 1024 字（错误和测试结论通常在末尾）；旧结果保留原文默认最近 2 条，更早的折叠成 240 字摘要；被折叠的全文仍可用 <code>read_tool_result</code> 精读。</li>
             </ul>
@@ -3807,20 +3805,12 @@
 <script defer src="/static/askkit.js"></script>
 <script defer src="/static/aside.js"></script>
 <script defer src="/static/settings/core.js"></script>
-<script defer src="/static/settings/registry.js"></script>
-<script defer src="/static/settings/panes-model.js"></script>
 <script defer src="/static/settings/usage.js"></script>
 <script defer src="/static/settings/modal.js"></script>
-<script defer src="/static/settings/help.js"></script>
 <script defer src="/static/settings/search.js"></script>
 <script defer src="/static/settings/dirty.js"></script>
-<script defer src="/static/settings/draft.js"></script>
 <script defer src="/static/settings/data.js"></script>
-<script defer src="/static/settings/activity.js"></script>
-<script defer src="/static/settings/observe.js"></script>
-<script defer src="/static/settings/history.js"></script>
 <script defer src="/static/settings/theme.js"></script>
-<script defer src="/static/settings/preview.js"></script>
 <script defer src="/static/settings/misc.js"></script>
 <script defer src="/static/settings/mobile.js"></script>
 <script defer src="/static/vendor/seti/seti-map.js"></script>

@@ -4,7 +4,7 @@
  * 只做「请求体 / 流式事件」的最薄转换；工具解析、记忆块、压缩等业务侧完全复用。
  */
 import { stripLoneSurrogates } from "../textclip.ts";
-import { isDict } from "@gm/shared/util";
+import { isDict, pyDumps } from "@gm/shared/util";
 const ANTHROPIC_VERSION = "2023-06-01";export const DEFAULT_MAX_TOKENS = 4096;
 type Dict = Record<string, unknown>;
 /**
@@ -18,19 +18,7 @@ export function upstreamJson(body: unknown): string {
   return JSON.stringify(body, (_key, value) => (typeof value === "string" ? stripLoneSurrogates(value) : value
   ));
 }
-/** Python json.dumps(ensure_ascii=False) 的等价实现（分隔符是 ", " / ": "）。 */
-export function pyDumps(v: unknown): string {
-  if (v === null || v === undefined) return "null";
-  if (v === true) return "true";
-  if (v === false) return "false";
-  if (typeof v === "number") return Number.isFinite(v) ? String(v) : "NaN";
-  if (typeof v === "string") return JSON.stringify(v);
-  if (Array.isArray(v)) return "[" + v.map(pyDumps).join(", ") + "]";
-  if (isDict(v)) {
-    return "{" + Object.entries(v).map(([k, val]) => JSON.stringify(k) + ": " + pyDumps(val)).join(", ") + "}";
-  }
-  return JSON.stringify(v);
-}
+export { pyDumps };
 export function kindOf(url: unknown, cfgKind = ""): "openai" | "anthropic" {
   const k = String(cfgKind ?? "").trim().toLowerCase();
   if (k === "openai" || k === "anthropic") return k;

@@ -912,11 +912,8 @@ export async function readResourceText(server: unknown, uri: unknown): Promise<s
 export async function testServer(sp: unknown): Promise<[boolean, string]> {
   const raw: Dict = isDict(sp) ? { ...sp } : {};
   raw["name"] = str(raw["name"]) || "test";
-  if (raw["transport"] === "http") {
-    raw["transport"] = "http";
-  } else if (!raw["transport"]) {
-    raw["transport"] = raw["url"] ? "http" : "stdio";
-  }
+  const tr = str(raw["transport"]).toLowerCase();
+  raw["transport"] = tr || (raw["url"] ? "http" : "stdio");
   const srv = new Server(raw);
   try {
     const tools = await srv.listTools();

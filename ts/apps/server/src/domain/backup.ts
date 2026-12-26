@@ -157,6 +157,34 @@ interface Entry {
   name: string;
   data: Uint8Array;
 }
+/** 遍历目录树里的备份文件（跳过 __pycache__ 与 .tmp），按排好序的相对路径回调。 */
+function walkPayload(root: string, srcDir: string, visit: (rel: string, full: string) => void): void {
+  const walk = (cur: string): void => {
+    let names: string[] = [];
+    try {
+      names = readdirSync(cur);
+    } catch {
+      return;
+    }
+    const dirs: string[] = [];
+    const files: string[] = [];
+    for (const n of names) {
+      const full = join(cur, n);
+      if (isDir(full)) {
+        if (n !== "__pycache__") dirs.push(n);
+      } else if (isFile(full)) {
+        if (!n.endsWith(".tmp")) files.push(n);
+      }
+    }
+    for (const n of files.sort()) {
+      const full = join(cur, n);
+      const rel = full.slice(root.length + 1).split(sep).join("/");
+      visit(rel, full);
+    }
+    for (const n of dirs.sort()) walk(join(cur, n));
+  };
+  walk(srcDir);
+}
 function collectEntries(root: string, dbf: string): Entry[] {
   const out: Entry[] = [];
   for (const name of FILE_NAMES) {
@@ -168,32 +196,10 @@ function collectEntries(root: string, dbf: string): Entry[] {
     if (!isDir(srcDir)) continue;
     // 空目录也写入，恢复时才能正确清空
     out.push({ name: `payload/${name}/`, data: new Uint8Array(0) });
-    const walk = (cur: string): void => {
-      let names: string[] = [];
-      try {
-        names = readdirSync(cur);
-      } catch {
-        return;
-      }
-      const dirs: string[] = [];
-      const files: string[] = [];
-      for (const n of names) {
-        const full = join(cur, n);
-        if (isDir(full)) {
-          if (n !== "__pycache__") dirs.push(n);
-        } else if (isFile(full)) {
-          if (!n.endsWith(".tmp")) files.push(n);
-        }
-      }
-      for (const n of files.sort()) {
-        const full = join(cur, n);
-        const rel = full.slice(root.length + 1).split(sep).join("/");
-        const data = readBytes(full);
-        if (data !== null) out.push({ name: "payload/" + rel, data });
-      }
-      for (const n of dirs.sort()) walk(join(cur, n));
-    };
-    walk(srcDir);
+    walkPayload(root, srcDir, (rel, full) => {
+      const data = readBytes(full);
+      if (data !== null) out.push({ name: "payload/" + rel, data });
+    });
   }
   const dbData = sqliteSnapshot(dbf);
   if (dbData !== null) out.push({ name: "payload/assistant.db", data: dbData });
@@ -278,31 +284,9 @@ function collectSources(root: string, dbf: string): EntrySource[] {
     const srcDir = join(root, name);
     if (!isDir(srcDir)) continue;
     out.push({ name: `payload/${name}/`, data: new Uint8Array(0) });
-    const walk = (cur: string): void => {
-      let names: string[] = [];
-      try {
-        names = readdirSync(cur);
-      } catch {
-        return;
-      }
-      const dirs: string[] = [];
-      const files: string[] = [];
-      for (const n of names) {
-        const full = join(cur, n);
-        if (isDir(full)) {
-          if (n !== "__pycache__") dirs.push(n);
-        } else if (isFile(full)) {
-          if (!n.endsWith(".tmp")) files.push(n);
-        }
-      }
-      for (const n of files.sort()) {
-        const full = join(cur, n);
-        const rel = full.slice(root.length + 1).split(sep).join("/");
-        out.push({ name: "payload/" + rel, path: full });
-      }
-      for (const n of dirs.sort()) walk(join(cur, n));
-    };
-    walk(srcDir);
+    walkPayload(root, srcDir, (rel, full) => {
+      out.push({ name: "payload/" + rel, path: full });
+    });
   }
   const dbData = sqliteSnapshot(dbf);
   if (dbData !== null) out.push({ name: "payload/assistant.db", data: dbData });

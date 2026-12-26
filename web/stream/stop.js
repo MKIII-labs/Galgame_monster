@@ -41,13 +41,7 @@ async function stopStreaming() {
   state.stopping = true;
   // 立即给反馈：搜索阶段（规划/检索/抓正文）可能要一两秒才会真正收尾，
   // 不给反馈的话会被误认为「暂停键失灵」
-  const b = $('#btn-stop');
-  if (b) {
-    b.disabled = true;
-    b.classList.add('stopping');
-    b.title = '正在停止…';
-    b.setAttribute('aria-busy', 'true');
-  }
+  setStopBtnBusy($('#btn-stop'));
   // 状态条也立刻改成「正在停止」：搜索 / 工具轮里服务端要过一会儿才真正收尾
   const liveTip = st && st.row ? st.row.querySelector('.live-text') : null;
   if (liveTip) liveTip.textContent = '正在停止…';

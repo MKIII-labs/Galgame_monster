@@ -473,6 +473,33 @@ route("/api/compose")(async (h) => {
     quality: !structure && needsQualityExpansion(text), structure, aggressive,
     ctxBlock: (action === "deep" || action === "check" || lightCtx) ? factsPack.block : "",
   });
+  const parseStyled = (rawOut: string) => {
+    const p = parseCompose(rawOut, action);
+    let outStyle = replyStyle(p.style, effectiveStyle, action, forceOk);
+    // 模型用改写 / 任务单的壳子输出纯澄清问题：按澄清处理，避免 UI 显示“扩写”却只有问题。
+    let outClarify = action === "deep" && outStyle !== "clarify" && looksLikeClarify(p.text);
+    if (outClarify) outStyle = "clarify";
+    return { parsed: p, styleOut: outStyle, clarifyOut: outClarify };
+  };
+  const validateStyled = (
+    r: ReturnType<typeof parseStyled>,
+    expected?: { mode?: "clarify" | "rewrite" | "brief"; language?: "zh" | "en" },
+  ) => validateCompose({
+    action, style: r.styleOut, original: text, text: r.parsed.text, facts: factValues, rubric: r.parsed.rubric,
+    rubricMissing: r.parsed.rubricMissing,
+    expectedMode: expected ? expected.mode : (r.clarifyOut ? undefined : route?.mode),
+    language: expected ? expected.language : route?.language, target, structure, aggressive,
+  });
+  /** 复写 / 修复 / 双候选调用：失败返回空串，由后续校验兜底。 */
+  const safeChat = async (
+    opts: Omit<Parameters<typeof quickChat>[0], "apiKey" | "apiUrl" | "apiModel">,
+  ): Promise<string> => {
+    try {
+      return await quickChat({ apiKey, apiUrl, apiModel, ...opts });
+    } catch {
+      return "";
+    }
+  };
   let out = "";
   try {
     out = await quickChat({
@@ -486,80 +513,53 @@ route("/api/compose")(async (h) => {
       { ok: false, error: "call_failed", message: `调用失败：${(err as Error).message}` },
       200, h.req,);
   }
-  let parsed = parseCompose(out, action);
+  const firstParse = parseCompose(out, action);
   let repairUsed = false;
   if (action === "check") {
     // 预检失败不该打扰用户：宁可没有提示，也不要弹错误
     return jsonResponse({
-        ok: true, text: "", intent: parsed.intent, gaps: parsed.gaps, example: parsed.example,
-        rewrite: parsed.rewrite.slice(0, 1200), action,
+        ok: true, text: "", intent: firstParse.intent, gaps: firstParse.gaps, example: firstParse.example,
+        rewrite: firstParse.rewrite.slice(0, 1200), action,
       }, 200, h.req,);
   }
-  let styleOut = replyStyle(parsed.style, effectiveStyle, action, forceOk);
-  // 模型用改写 / 任务单的壳子输出纯澄清问题：按澄清处理，避免 UI 显示“扩写”却只有问题。
-  let clarifyOut = action === "deep" && styleOut !== "clarify" && looksLikeClarify(parsed.text);
-  if (clarifyOut) styleOut = "clarify";
+  let { parsed, styleOut, clarifyOut } = parseStyled(out);
   // 用户主动跳过澄清，但模型第一版仍只给问题：再强制重写一次。
   let forceFailed = false;
   if (forceOk && clarifyOut) {
-    let forcedRaw = "";
-    try {
-      forcedRaw = await quickChat({
-        apiKey, apiUrl, apiModel,
-        messages: [{ role: "user", content: prompt + "\n\n" + (aggressive ? TRAE_AGGRESSIVE_FORCE_RULE : FORCE_REWRITE_RULE) }],
-        maxTokens: 3200, temperature: 0.2, source: "compose_deep_force", useLight: false, useCache: false, json: true,
-        cfg: mainCfg,
-      });
-    } catch {
-      forcedRaw = "";
-    }
-    const forced = parseCompose(forcedRaw, action);
-    if (forced.text && !looksLikeClarify(forced.text)) {
-      parsed = forced;
+    const forced = parseStyled(await safeChat({
+      messages: [{ role: "user", content: prompt + "\n\n" + (aggressive ? TRAE_AGGRESSIVE_FORCE_RULE : FORCE_REWRITE_RULE) }],
+      maxTokens: 3200, temperature: 0.2, source: "compose_deep_force", useLight: false, useCache: false, json: true,
+      cfg: mainCfg,
+    }));
+    if (forced.parsed.text && !looksLikeClarify(forced.parsed.text)) {
+      parsed = forced.parsed;
       styleOut = "trae";
       clarifyOut = false;
     }
   }
-  let check = validateCompose({
-    action, style: styleOut, original: text, text: parsed.text, facts: factValues, rubric: parsed.rubric,
-    rubricMissing: parsed.rubricMissing, expectedMode: clarifyOut ? undefined : route?.mode, language: route?.language,
-    target, structure, aggressive,
-  });
+  let check = validateStyled({ parsed, styleOut, clarifyOut });
   if (check.violations.length) {
     repairUsed = true;
     const contractBroken = check.violations.some((v) => v.includes("给执行 AI 的指令") || v.includes("缺少指令结构"));
-    let repaired = "";
-    try {
-      repaired = await quickChat({
-        apiKey, apiUrl, apiModel,
-        // 写成“建议 / 执行结果”时，在原提示词上重新生成一次比修补长输出更可靠。
-        messages: [{
-          role: "user", content: contractBroken
-            ? prompt + "\n\n上一次输出写成了给用户的建议或执行结果。请重新生成："
-              + (aggressive
-                ? "只输出给执行 AI 的指令（style 保持 trae），采用「1 句总述 + 具体要求如下：+ 编号要求清单（4–8 条）」；"
-                  + "不要输出代码正文、执行结果、建议清单或「我先…」旁白。"
-                : `只输出给执行 AI 的指令（style 保持 ${effectiveStyle}），用 3–5 段，`
-                  + "每段以「目标：」「对象与范围：」「交付物：」「约束：」「验收：」开头；"
-                  + "不要输出建议清单、步骤教学、模板或「我先…」旁白。")
-            : buildRepairPrompt(out, check.violations, action, text, aggressive),
-        }], maxTokens: action === "deep" ? 3200 : 1200,
-        source: action === "deep" ? "compose_deep_repair" : "compose_repair", useLight: false, temperature: 0, json: true,
-        cfg: mainCfg,
-      });
-    } catch {
-      repaired = "";
-    }
-    const second = parseCompose(repaired, action);
-    let styleOut2 = replyStyle(second.style, effectiveStyle, action, forceOk);
-    const clarify2 = action === "deep" && styleOut2 !== "clarify" && looksLikeClarify(second.text);
-    if (clarify2) styleOut2 = "clarify";
-    const check2 = validateCompose({
-      action, style: styleOut2, original: text, text: second.text, facts: factValues, rubric: second.rubric,
-      rubricMissing: second.rubricMissing, expectedMode: clarify2 ? undefined : route?.mode, language: route?.language,
-      target, structure, aggressive,
+    // 写成“建议 / 执行结果”时，在原提示词上重新生成一次比修补长输出更可靠。
+    const repaired = await safeChat({
+      messages: [{
+        role: "user", content: contractBroken
+          ? prompt + "\n\n上一次输出写成了给用户的建议或执行结果。请重新生成："
+            + (aggressive
+              ? "只输出给执行 AI 的指令（style 保持 trae），采用「1 句总述 + 具体要求如下：+ 编号要求清单（4–8 条）」；"
+                + "不要输出代码正文、执行结果、建议清单或「我先…」旁白。"
+              : `只输出给执行 AI 的指令（style 保持 ${effectiveStyle}），用 3–5 段，`
+                + "每段以「目标：」「对象与范围：」「交付物：」「约束：」「验收：」开头；"
+                + "不要输出建议清单、步骤教学、模板或「我先…」旁白。")
+          : buildRepairPrompt(out, check.violations, action, text, aggressive),
+      }], maxTokens: action === "deep" ? 3200 : 1200,
+      source: action === "deep" ? "compose_deep_repair" : "compose_repair", useLight: false, temperature: 0, json: true,
+      cfg: mainCfg,
     });
-    if (check2.violations.length || !second.text) {
+    const second = parseStyled(repaired);
+    const check2 = validateStyled(second);
+    if (check2.violations.length || !second.parsed.text) {
       // 修复没成功：退回第一次输出并提示，避免用户什么都拿不到；第一次也空才报错。
       if (parsed.text && parsed.text.trim()) {
         warnings.push("结构修复未完成，已返回首次优化结果："
@@ -571,9 +571,7 @@ route("/api/compose")(async (h) => {
           }, 200, h.req,);
       }
     } else {
-      parsed = second;
-      styleOut = styleOut2;
-      clarifyOut = clarify2;
+      ({ parsed, styleOut, clarifyOut } = second);
       check = check2;
     }
   }
@@ -588,29 +586,19 @@ route("/api/compose")(async (h) => {
     });
     // 可选双候选：多生成一版，用同一套独立评审选更可执行的那版；失败不影响主路径。
     if (candidateCount(mainCfg) > 1 && !refine) {
-      let altRaw = "";
-      try {
-        altRaw = await quickChat({
-          apiKey, apiUrl, apiModel, messages: [{ role: "user", content: prompt }], maxTokens: 3200, temperature: 0.6,
-          source: "compose_deep_alt", useLight: false, useCache: false, json: true, cfg: mainCfg,
-        });
-      } catch {
-        altRaw = "";
-      }
-      const alt = parseCompose(altRaw, action);
-      const altStyle = replyStyle(alt.style, effectiveStyle, action, forceOk);
-      const altCheck = validateCompose({
-        action, style: altStyle, original: text, text: alt.text, facts: factValues, rubric: alt.rubric,
-        rubricMissing: alt.rubricMissing, expectedMode: route.mode, language: route.language, target, structure, aggressive,
-      });
-      if (alt.text && !altCheck.violations.length && altStyle !== "clarify") {
+      const alt = parseStyled(await safeChat({
+        messages: [{ role: "user", content: prompt }], maxTokens: 3200, temperature: 0.6,
+        source: "compose_deep_alt", useLight: false, useCache: false, json: true, cfg: mainCfg,
+      }));
+      const altCheck = validateStyled(alt, { mode: route.mode, language: route.language });
+      if (alt.parsed.text && !altCheck.violations.length && alt.styleOut !== "clarify") {
         const altJudge = await judgeCompose({
-          apiKey, apiUrl, apiModel, cfg: mainCfg, input: text, text: alt.text, facts: factValues, mode: route.mode,
-          domain: route.domain, assumptions: alt.assumptions, gaps: alt.gaps,
+          apiKey, apiUrl, apiModel, cfg: mainCfg, input: text, text: alt.parsed.text, facts: factValues, mode: route.mode,
+          domain: route.domain, assumptions: alt.parsed.assumptions, gaps: alt.parsed.gaps,
         });
         if (altJudge && (!judge || rankRubric(altJudge.rubric) > rankRubric(judge.rubric))) {
-          parsed = alt;
-          styleOut = altStyle;
+          parsed = alt.parsed;
+          styleOut = alt.styleOut;
           check = altCheck;
           judge = altJudge;
         }
@@ -618,26 +606,16 @@ route("/api/compose")(async (h) => {
     }
     if (judge && judgeFailed(judge.rubric)) {
       judgeRepairUsed = true;
-      let repaired = "";
-      try {
-        repaired = await quickChat({
-          apiKey, apiUrl, apiModel, messages: [{
-            role: "user", content: buildQualityRepairPrompt(parsed.text, judge, factValues, route.mode),
-          }], maxTokens: 3200, temperature: 0.2, source: "compose_deep_quality_repair", useLight: false, useCache: false,
-          json: true, cfg: mainCfg,
-        });
-      } catch {
-        repaired = "";
-      }
-      const q = parseCompose(repaired, action);
-      const qStyle = replyStyle(q.style, effectiveStyle, action, forceOk);
-      const qCheck = validateCompose({
-        action, style: qStyle, original: text, text: q.text, facts: factValues, rubric: q.rubric,
-        rubricMissing: q.rubricMissing, expectedMode: route.mode, language: route.language, target, structure, aggressive,
-      });
-      if (q.text && !qCheck.violations.length) {
-        parsed = q;
-        styleOut = qStyle;
+      const q = parseStyled(await safeChat({
+        messages: [{
+          role: "user", content: buildQualityRepairPrompt(parsed.text, judge, factValues, route.mode),
+        }], maxTokens: 3200, temperature: 0.2, source: "compose_deep_quality_repair", useLight: false, useCache: false,
+        json: true, cfg: mainCfg,
+      }));
+      const qCheck = validateStyled(q, { mode: route.mode, language: route.language });
+      if (q.parsed.text && !qCheck.violations.length) {
+        parsed = q.parsed;
+        styleOut = q.styleOut;
         check = qCheck;
         judge = await judgeCompose({
           apiKey, apiUrl, apiModel, cfg: mainCfg, input: text, text: parsed.text, facts: factValues, mode: route.mode,

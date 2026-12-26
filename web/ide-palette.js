@@ -425,17 +425,7 @@
   /* 快捷键展示与 HK_DEFS 同源：用户改键 / 解绑后，命令面板下次渲染立即反映。 */
   function shortcutText(c) {
     if (!c || !c.hk) return (c && c.key) || '';
-    if (typeof hkLabelList === 'function') {
-      try {
-        const labels = hkLabelList(c.hk);
-        if (!Array.isArray(labels) || !labels.length) return '未绑定';
-        const ua = (typeof navigator !== 'undefined' && (navigator.platform || navigator.userAgent)) || '';
-        const mac = /Mac|iPhone|iPad/i.test(String(ua));
-        if (mac) return labels.find((t) => /⌘|Cmd|Meta/.test(t)) || labels[0];
-        return labels.find((t) => !/^(Cmd|Meta)/.test(t)) || labels[0];
-      } catch (e) { /* 回退到静态 key */ }
-    }
-    return c.key || '';
+    return (typeof ideHkText === 'function' ? ideHkText(c.hk) : '') || c.key || '';
   }
   function cmdItem(entry, group) {
     const c = entry.c;

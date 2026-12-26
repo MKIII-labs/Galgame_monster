@@ -14,7 +14,7 @@
  */
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -261,7 +261,7 @@ def _gm_hook(event, args):
 _gm_sys.addaudithook(_gm_hook)
 # ===== 安全护栏结束 =====
 `;
-import { sleep, isDict, isDir, toInt } from "@gm/shared/util";
+import { sleep, isDict, isDir, mapPool, syncTextFile, toInt, writeToolsJson } from "@gm/shared/util";
 // ============================================================
 // 进程抽象（可注入，测试不启动 python）
 // ============================================================
@@ -520,26 +520,8 @@ export function toolCatalog(allowed: Set<string>): Dict[] {
 /** 桥接模块目录：写 gm.py（内容变化时）与 tools.json。 */
 function ensureBridgeDir(catalog: Dict[] | null, dir?: string): string {
   const d = dir || join(tmpdir(), "gm_code_bridge");
-  try {
-    mkdirSync(d, { recursive: true });
-    const p = join(d, "gm.py");
-    let old = "";
-    try {
-      old = readFileSync(p, "utf8");
-    } catch {
-      old = "";
-    }
-    if (old !== BRIDGE_SRC) writeFileSync(p, BRIDGE_SRC, "utf8");
-  } catch {
-    /* 写不进去时由子进程报 ImportError，父进程仍可继续 */
-  }
-  if (catalog !== null) {
-    try {
-      writeFileSync(join(d, "tools.json"), JSON.stringify({ tools: catalog }), "utf8");
-    } catch {
-      /* ignore */
-    }
-  }
+  syncTextFile(d, "gm.py", BRIDGE_SRC);
+  writeToolsJson(d, catalog);
   return d;
 }
 /** 只传最小环境变量：不把 API key / 配置带进模型生成的代码。 */
@@ -719,19 +701,7 @@ export async function run(sandbox: unknown, codeIn: unknown, options: CodeOption
       for (const it of items) out.push(await runOne(it.tool, it.args));
       return out;
     }
-    const limit = Math.min(Math.max(1, workers), items.length, MAX_PARALLEL);
-    const out: ExecItem[] = new Array(items.length);
-    let next = 0;
-    const worker = async (): Promise<void> => {
-      while (next < items.length) {
-        const idx = next;
-        next += 1;
-        const it = items[idx] as { tool: string; args: Dict };
-        out[idx] = await runOne(it.tool, it.args);
-      }
-    };
-    await Promise.all(Array.from({ length: limit }, () => worker()));
-    return out;
+    return mapPool(items, workers, MAX_PARALLEL, (item) => runOne(item.tool, item.args));
   };
   while (doneStreams < 2) {
     if (options.stop?.isSet()) {

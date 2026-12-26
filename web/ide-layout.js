@@ -814,6 +814,18 @@
     if (window.GMIDE && GMIDE.workspace) GMIDE.workspace.touch();
     return true;
   }
+  /** 移除已空分组：同步布局树、分组内容/状态与工作区快照。 */
+  function ideLayoutDropGroupState(gid, forceActive) {
+    state.ideLayoutTree = removeLeaf(ideLayoutTree(), gid) || leaf('left');
+    ideLayoutFlag();
+    if (gid !== 'right') { try { ideRemoveGroupState(gid); } catch (e) { /* 忽略 */ } }
+    else clearGroupContent('right');
+    ideLayoutRender();
+    if (forceActive) ideSetActiveGroup(forceActive);
+    else if (!ideLayoutLeafIds().includes(state.ideActiveGroup)) ideSetActiveGroup(ideLayoutLeafIds()[0] || 'left');
+    renderIdeTabs();
+    if (window.GMIDE && GMIDE.workspace) GMIDE.workspace.touch();
+  }
   function ideLayoutRemoveEmptyGroup(gid) {
     if (!gid || gid === 'left' || !ideLayoutLeafIds().includes(gid)) return false;
     const g = ideGroup(gid);
@@ -822,14 +834,7 @@
       try { GMIDE.preview.onGroupRemoved(gid); } catch (e) { /* 忽略 */ }
     }
     if (typeof ideReviewRemoveGroup === 'function') { try { ideReviewRemoveGroup(gid); } catch (e) { /* 忽略 */ } }
-    state.ideLayoutTree = removeLeaf(ideLayoutTree(), gid) || leaf('left');
-    ideLayoutFlag();
-    if (gid !== 'right') { try { ideRemoveGroupState(gid); } catch (e) { /* 忽略 */ } }
-    else clearGroupContent('right');
-    ideLayoutRender();
-    if (!ideLayoutLeafIds().includes(state.ideActiveGroup)) ideSetActiveGroup(ideLayoutLeafIds()[0] || 'left');
-    renderIdeTabs();
-    if (window.GMIDE && GMIDE.workspace) GMIDE.workspace.touch();
+    ideLayoutDropGroupState(gid);
     return true;
   }
   function ideLayoutJoinAll(targetGid) {
@@ -877,14 +882,7 @@
           try { GMIDE.preview.onGroupRemoved(gid); } catch (e) { /* 忽略 */ }
         }
         if (typeof ideReviewRemoveGroup === 'function') { try { ideReviewRemoveGroup(gid); } catch (e) { /* 忽略 */ } }
-        state.ideLayoutTree = removeLeaf(ideLayoutTree(), gid) || leaf('left');
-        ideLayoutFlag();
-        if (gid !== 'right') { try { ideRemoveGroupState(gid); } catch (e) { /* 忽略 */ } }
-        else clearGroupContent('right');
-        ideLayoutRender();
-        ideSetActiveGroup('left');
-        renderIdeTabs();
-        if (window.GMIDE && GMIDE.workspace) GMIDE.workspace.touch();
+        ideLayoutDropGroupState(gid, 'left');
       }
     };
     const dirty = (g.tabs || []).some((rel) => !(typeof ideIsBrowserItem === 'function' && ideIsBrowserItem(rel)) && state.ideDirtyMap[rel]);

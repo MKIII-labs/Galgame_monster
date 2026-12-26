@@ -46,20 +46,6 @@ function claimsBlocked(text: string): boolean {
   if (!t || !BLOCKED_RE.test(t.slice(-200))) return false;
   return !SELF_CONTINUE.some((k) => t.slice(-80).includes(k));
 }
-function pendingSteps(plan: unknown): string[] {
-  const p = plan && typeof plan === "object" ? plan as Record<string, unknown> : {};
-  const steps = Array.isArray(p["steps"]) ? p["steps"] as unknown[] : [];
-  const out: string[] = [];
-  for (const raw of steps) {
-    if (!raw || typeof raw !== "object") continue;
-    const s = raw as Record<string, unknown>;
-    const status = String(s["status"] ?? "pending");
-    if (status === "done" || status === "blocked") continue;
-    const text = String(s["text"] ?? "").trim();
-    if (text) out.push(text);
-  }
-  return out;
-}
 interface AutoContinueReason {
   why: string;
   msg: string;
@@ -84,7 +70,7 @@ export function memoryOrganizeHint(rounds: number, nodes: number, edges: number,
 export function autoContinueReason(plan: unknown, visible: unknown, toolCount: number, wrote: boolean, goal: unknown,
   first = false, agentMode = false,): AutoContinueReason | null {
   const text = String(visible ?? "");
-  const todo = pendingSteps(plan);
+  const todo = stepsPending(plan);
   if (claimsBlocked(text)) return null;
   if (pendingDecision(text)) return null;
   if (claimsComplete(text) && text.length >= 300 && !tailPromisesWork(text)) return null;

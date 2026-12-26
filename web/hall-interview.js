@@ -616,6 +616,19 @@ function ivBusyButton(btn, busy, text) {
     }
   }
 }
+/** 统一「占用 busy + 按钮加载态 + 失败提示 + 收尾恢复」，work 内的成功 toast 保持各自文案。 */
+async function ivRunAction(btn, busyText, work, failPrefix) {
+  iv.busy = true;
+  ivBusyButton(btn, true, busyText);
+  try {
+    await work();
+  } catch (e) {
+    toast(failPrefix + '：' + (e.message || e), 'error');
+  } finally {
+    iv.busy = false;
+    ivBusyButton(btn, false);
+  }
+}
 function ivReadFileB64(file) {
   return new Promise((resolve, reject) => {
     const fr = new FileReader();
@@ -651,9 +664,7 @@ async function ivImportProfile() {
   const text = iv.store.resume.text.trim();
   if (text.length < 50) { toast('先粘贴或上传一份简历（至少 50 字）', 'error'); return; }
   if (!confirm('把简历原文按栏目整理出来？会用整理结果填充六个栏目，原文里没有的栏目保持原样。')) return;
-  iv.busy = true;
-  ivBusyButton(btn, true, '整理中…');
-  try {
+  await ivRunAction(btn, '整理中…', async () => {
     const r = await api('/api/hall/interview/resume/import', { text: text });
     const p = (r && r.profile) || {};
     // 以现有栏目为底，只覆盖原文里确实抽到的栏目
@@ -667,12 +678,7 @@ async function ivImportProfile() {
     iv.guideFocus = '';
     ivOpenBuilder('form');
     toast(r.degraded ? '已按小标题整理到栏目，请检查一遍' : '已整理到六个栏目，请检查后继续', 'success');
-  } catch (e) {
-    toast('整理失败：' + (e.message || e), 'error');
-  } finally {
-    iv.busy = false;
-    ivBusyButton(btn, false);
-  }
+  }, '整理失败');
 }
 async function ivAnalyzeResume() {
   const btn = document.getElementById('iv-analyze');
@@ -680,9 +686,7 @@ async function ivAnalyzeResume() {
   ivSaveResumeFields();
   const text = iv.store.resume.text.trim();
   if (text.length < 50) { toast('请先粘贴至少 50 个字符的简历', 'error'); return; }
-  iv.busy = true;
-  ivBusyButton(btn, true, '分析中…');
-  try {
+  await ivRunAction(btn, '分析中…', async () => {
     const r = await api('/api/hall/interview/resume/analyze', {
       text: text, role: iv.store.resume.role, jd: iv.store.resume.jd,
     });
@@ -692,12 +696,7 @@ async function ivAnalyzeResume() {
     ivSaveStore();
     ivRenderPanel();
     toast(r.degraded ? '已完成（本地规则版）' : '简历分析完成', 'success');
-  } catch (e) {
-    toast('分析失败：' + (e.message || e), 'error');
-  } finally {
-    iv.busy = false;
-    ivBusyButton(btn, false);
-  }
+  }, '分析失败');
 }
 async function ivPolishResume() {
   const btn = document.getElementById('iv-polish');
@@ -706,9 +705,7 @@ async function ivPolishResume() {
   const text = iv.store.resume.text.trim();
   if (text.length < 30) { toast('请先粘贴简历内容', 'error'); return; }
   const mode = (document.getElementById('iv-polish-mode') || {}).value || 'impact';
-  iv.busy = true;
-  ivBusyButton(btn, true, '润色中…');
-  try {
+  await ivRunAction(btn, '润色中…', async () => {
     const r = await api('/api/hall/interview/resume/polish', {
       text: text, role: iv.store.resume.role, mode: mode,
     });
@@ -718,12 +715,7 @@ async function ivPolishResume() {
     ivSaveStore();
     ivRenderPanel();
     toast(r.degraded ? '已生成本地润色建议' : '润色完成', 'success');
-  } catch (e) {
-    toast('润色失败：' + (e.message || e), 'error');
-  } finally {
-    iv.busy = false;
-    ivBusyButton(btn, false);
-  }
+  }, '润色失败');
 }
 async function ivMatchJd() {
   const btn = document.getElementById('iv-jd-match');
@@ -731,9 +723,7 @@ async function ivMatchJd() {
   ivSaveResumeFields();
   if (iv.store.resume.text.trim().length < 50) { toast('请先粘贴简历', 'error'); return; }
   if (iv.store.resume.jd.trim().length < 20) { toast('请先在「岗位 JD」里粘贴完整 JD', 'error'); return; }
-  iv.busy = true;
-  ivBusyButton(btn, true, '匹配中…');
-  try {
+  await ivRunAction(btn, '匹配中…', async () => {
     const r = await api('/api/hall/interview/jd/match', {
       text: iv.store.resume.text, jd: iv.store.resume.jd, role: iv.store.resume.role,
     });
@@ -743,12 +733,7 @@ async function ivMatchJd() {
     ivSaveStore();
     ivRenderPanel();
     toast('JD 匹配完成', 'success');
-  } catch (e) {
-    toast('匹配失败：' + (e.message || e), 'error');
-  } finally {
-    iv.busy = false;
-    ivBusyButton(btn, false);
-  }
+  }, '匹配失败');
 }
 function ivRing(score, label) {
   const v = Math.max(0, Math.min(100, Number(score) || 0));
@@ -1719,9 +1704,7 @@ async function ivStartInterview(panel) {
   iv.store.settings.count = cfg.count;
   ivSaveStore();
   const btn = document.getElementById('iv-start');
-  iv.busy = true;
-  ivBusyButton(btn, true, '准备面试…');
-  try {
+  await ivRunAction(btn, '准备面试…', async () => {
     const r = await api('/api/hall/interview/start', { config: cfg });
     iv.reportView = null;
     iv.mic.lastMs = 0;                 // 新一场从零开始算说话时长
@@ -1733,12 +1716,7 @@ async function ivStartInterview(panel) {
     ivRenderPanel();
     ivSpeak(r.question);
     if (r.degraded) toast('未配置聊天模型：本次使用本地题库，评分会简化', 'error');
-  } catch (e) {
-    toast('开始失败：' + (e.message || e), 'error');
-  } finally {
-    iv.busy = false;
-    ivBusyButton(btn, false);
-  }
+  }, '开始失败');
 }
 function ivTranscriptHtml(list) {
   return (list || []).map((t) => {
@@ -1819,6 +1797,26 @@ function ivStartRoomTimer(panel) {
   tick();
   iv.roomTimer = setInterval(tick, 1000);
 }
+/** 面试推进一题后的公共收尾：更新题目 / 反馈 / 重置草稿并渲染，结束则转复盘。 */
+function ivApplyTurn(s, r, lastFeedback) {
+  if (r.question) s.transcript.push({ role: 'interviewer', text: r.question });
+  s.question = r.question || '';
+  s.tip = r.tip || '';
+  s.index = r.index || 0;
+  s.total = r.total || s.total;
+  s.lastFeedback = lastFeedback;
+  s.draft = '';
+  s.showTip = false;
+  s.qStart = Date.now();
+  s.done = !!r.done;
+  ivRenderPanel();
+  if (r.done) {
+    toast('这一场答完了，正在生成复盘…');
+    setTimeout(() => ivFinishInterview(false), 500);
+  } else {
+    ivSpeak(r.question);
+  }
+}
 async function ivSubmitAnswer(panel) {
   const s = iv.session;
   if (!s || iv.busy) return;
@@ -1843,23 +1841,7 @@ async function ivSubmitAnswer(panel) {
       session_id: s.id, answer: answer, duration_ms: duration,
     });
     s.transcript.push({ role: 'candidate', text: answer, score: r.score, feedback: r.feedback });
-    if (r.question) s.transcript.push({ role: 'interviewer', text: r.question });
-    s.question = r.question || '';
-    s.tip = r.tip || '';
-    s.index = r.index || 0;
-    s.total = r.total || s.total;
-    s.lastFeedback = { score: r.score, feedback: r.feedback };
-    s.draft = '';
-    s.showTip = false;
-    s.qStart = Date.now();
-    s.done = !!r.done;
-    ivRenderPanel();
-    if (r.done) {
-      toast('这一场答完了，正在生成复盘…');
-      setTimeout(() => ivFinishInterview(false), 500);
-    } else {
-      ivSpeak(r.question);
-    }
+    ivApplyTurn(s, r, { score: r.score, feedback: r.feedback });
   } catch (e) {
     toast('提交失败：' + (e.message || e), 'error');
     ivBusyButton(btn, false);
@@ -1868,7 +1850,7 @@ async function ivSubmitAnswer(panel) {
   }
 }
 /* 跳过本题：不计分、不计语速、不追问，直接推进到下一题 */
-async function ivSkipQuestion(panel) {
+async function ivSkipQuestion(_panel) {
   const s = iv.session;
   if (!s || iv.busy) return;
   if (iv.mic.active) {
@@ -1880,23 +1862,7 @@ async function ivSkipQuestion(panel) {
   try {
     const r = await api('/api/hall/interview/turn', { session_id: s.id, skip: true });
     s.transcript.push({ role: 'candidate', text: '（跳过）', skipped: true });
-    if (r.question) s.transcript.push({ role: 'interviewer', text: r.question });
-    s.question = r.question || '';
-    s.tip = r.tip || '';
-    s.index = r.index || 0;
-    s.total = r.total || s.total;
-    s.lastFeedback = { score: null, feedback: r.feedback || '这题先跳过。' };
-    s.draft = '';
-    s.showTip = false;
-    s.qStart = Date.now();
-    s.done = !!r.done;
-    ivRenderPanel();
-    if (r.done) {
-      toast('这一场答完了，正在生成复盘…');
-      setTimeout(() => ivFinishInterview(false), 500);
-    } else {
-      ivSpeak(r.question);
-    }
+    ivApplyTurn(s, r, { score: null, feedback: r.feedback || '这题先跳过。' });
   } catch (e) {
     toast('跳过失败：' + (e.message || e), 'error');
   } finally {

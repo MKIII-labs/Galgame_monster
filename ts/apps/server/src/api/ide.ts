@@ -35,7 +35,7 @@ import { runProcess } from "../domain/processRunner.ts";
 import {
   buildLatex, cleanLatex, findEngine, outlineLatex,
 } from "../domain/latex.ts";
-import { jsonResponse } from "../http.ts";
+import { jsonResponse, type Ctx } from "../http.ts";
 import { findSession, loadSessions } from "../domain/sessions.ts";
 import { route } from "../router.ts";
 import { asStr as str } from "@gm/shared/util";
@@ -49,6 +49,20 @@ function guard(body: Dict): Guard | Response {
   if (!s) return jsonResponse({ ok: false, error: "会话不存在" }, 404);
   const row = s as unknown as Dict;
   return { sid: String(row["id"] ?? ""), sandbox: cleanSandbox(row["sandbox"]) };
+}
+/** 需要「读 body + 会话沙箱」的路由包装：guard 失败直接返回响应。 */
+function guardedRoute(
+  path: string, methods: string[] | ((h: Ctx, body: Dict, g: Guard) => Response | Promise<Response>),
+  fn?: (h: Ctx, body: Dict, g: Guard) => Response | Promise<Response>,
+): void {
+  const handler = typeof methods === "function" ? methods : fn;
+  if (!handler) return;
+  route(path, typeof methods === "function" ? ["POST"] : methods)(async (h) => {
+    const body = await h.body();
+    const g = guard(body);
+    if (g instanceof Response) return g;
+    return handler(h, body, g);
+  });
 }
 /** 解析 body.path 到沙箱内的绝对路径；失败返回响应。 */
 function resolveTarget(h: { req: Request }, g: Guard, body: Dict,): { abs: string; rel: string } | Response {
@@ -74,37 +88,25 @@ function resolveTarget(h: { req: Request }, g: Guard, body: Dict,): { abs: strin
   }
   return { abs, rel: relPath(g.sandbox, abs) };
 }
-route("/api/ide/tools/status")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/ide/tools/status", async (h, body, _g) => {
   if (body["force"]) clearToolCache();
   return jsonResponse({ ok: true, tools: toolchainStatus() }, 200, h.req);
 });
-route("/api/ide/py/lint")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/ide/py/lint", async (h, body, g) => {
   const t = resolveTarget(h, g, body);
   if (t instanceof Response) return t;
   const [items, why] = await ruffCheck(t.rel, g.sandbox);
   if (items === null) return jsonResponse({ ok: false, items: [], error: why }, 200, h.req);
   return jsonResponse({ ok: true, items, engine: "ruff" }, 200, h.req);
 });
-route("/api/ide/c/check")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/ide/c/check", async (h, body, g) => {
   const t = resolveTarget(h, g, body);
   if (t instanceof Response) return t;
   const [items, why] = await gccCheck(t.rel, g.sandbox);
   if (items === null) return jsonResponse({ ok: false, items: [], error: why }, 200, h.req);
   return jsonResponse({ ok: true, items, engine: "gcc" }, 200, h.req);
 });
-route("/api/ide/c/build")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/ide/c/build", async (h, body, g) => {
   const t = resolveTarget(h, g, body);
   if (t instanceof Response) return t;
   if (!C_EXTS.includes(extname(t.rel).toLowerCase())) {
@@ -114,10 +116,7 @@ route("/api/ide/c/build")(async (h) => {
   if (res["ok"]) invalidateTree(g.sandbox);
   return jsonResponse(res, 200, h.req);
 });
-route("/api/ide/format")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/ide/format", async (h, body, g) => {
   const t = resolveTarget(h, g, body);
   if (t instanceof Response) return t;
   const snapshot = snap(t.abs);
@@ -136,10 +135,7 @@ route("/api/ide/format")(async (h) => {
   invalidateTree(g.sandbox);
   return jsonResponse({ ok: true, token, note }, 200, h.req);
 });
-route("/api/ide/replace")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/ide/replace", async (h, body, g) => {
   const query = str(body["query"]);
   if (!query) {
     return jsonResponse({ ok: false, error: "请输入要查找的内容" }, 400, h.req);
@@ -244,47 +240,32 @@ route("/api/ide/lsp/status")(async (h) => {
   }
   return jsonResponse({ ok: true, available: lspAvailable(), root, warmed: !!root }, 200, h.req,);
 });
-route("/api/ide/lsp/diagnostics")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/ide/lsp/diagnostics", async (h, body, g) => {
   const t = lspTarget(h, g, body, { items: [] });
   if (t instanceof Response) return t;
   const [items, why] = await diagnosticsItems(g.sandbox, t.abs);
   return jsonResponse({ ok: !why, items, error: why }, 200, h.req);
 });
-route("/api/ide/lsp/symbols")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/ide/lsp/symbols", async (h, body, g) => {
   const t = lspTarget(h, g, body, { items: [] });
   if (t instanceof Response) return t;
   const [items, why] = await symbolItems(g.sandbox, t.abs);
   return jsonResponse({ ok: !why, items, error: why }, 200, h.req);
 });
-route("/api/ide/lsp/goto")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/ide/lsp/goto", async (h, body, g) => {
   const t = lspTarget(h, g, body, { items: [] });
   if (t instanceof Response) return t;
   const [items, why] = await gotoItems(g.sandbox, String(body["kind"] ?? "definition"), t.abs,
     body["line"] ?? 1, body["col"] ?? 0, str(body["symbol"]),);
   return jsonResponse({ ok: !why, items, error: why }, 200, h.req);
 });
-route("/api/ide/lsp/hover")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/ide/lsp/hover", async (h, body, g) => {
   const t = lspTarget(h, g, body, { text: "" });
   if (t instanceof Response) return t;
   const [text, why] = await hoverText(g.sandbox, t.abs, body["line"] ?? 1, body["col"] ?? 0, str(body["symbol"]),);
   return jsonResponse({ ok: Boolean(text), text, error: why }, 200, h.req);
 });
-route("/api/ide/lsp/rename")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/ide/lsp/rename", async (h, body, g) => {
   const rel = str(body["path"]).trim();
   const newName = str(body["new_name"]).trim();
   if (!rel) return jsonResponse({ ok: false, error: "缺少 path" }, 400, h.req);
@@ -331,66 +312,31 @@ route("/api/ide/lsp/rename")(async (h) => {
   return jsonResponse({ ok: true, files: written, count: written.length, token, note }, 200, h.req,);
 });
 // ---------------------------------------------------------------- LaTeX
-route("/api/ide/tex/status")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/ide/tex/status", async (h, _body, _g) => {
   const [exe, kind] = findEngine(loadConfig());
   return jsonResponse({ ok: true, engine: exe, kind, available: Boolean(exe) }, 200, h.req,);
 });
-route("/api/ide/tex/build")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
-  const rel = str(body["path"]).trim();
-  if (!rel) return jsonResponse({ ok: false, error: "缺少 path" }, 400, h.req);
-  let abs: string;
-  try {
-    abs = resolvePath(g.sandbox, rel);
-  } catch (e) {
-    const msg = e instanceof SandboxError ? e.message : (e as Error).message;
-    return jsonResponse({ ok: false, error: msg }, 400, h.req);
-  }
-  if (!abs.toLowerCase().endsWith(".tex")) {
+guardedRoute("/api/ide/tex/build", async (h, body, g) => {
+  const t = lspTarget(h, g, body);
+  if (t instanceof Response) return t;
+  if (!t.abs.toLowerCase().endsWith(".tex")) {
     return jsonResponse({ ok: false, error: "只能编译 .tex 文件" }, 400, h.req);
   }
-  const res = await buildLatex(g.sandbox, relPath(g.sandbox, abs), loadConfig());
+  const res = await buildLatex(g.sandbox, relPath(g.sandbox, t.abs), loadConfig());
   if (res["ok"]) invalidateTree(g.sandbox);
   return jsonResponse(res, 200, h.req);
 });
-route("/api/ide/tex/clean")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
-  const rel = str(body["path"]).trim();
-  if (!rel) return jsonResponse({ ok: false, error: "缺少 path" }, 400, h.req);
-  let abs: string;
-  try {
-    abs = resolvePath(g.sandbox, rel);
-  } catch (e) {
-    const msg = e instanceof SandboxError ? e.message : (e as Error).message;
-    return jsonResponse({ ok: false, error: msg }, 400, h.req);
-  }
-  const removed = cleanLatex(g.sandbox, relPath(g.sandbox, abs));
+guardedRoute("/api/ide/tex/clean", async (h, body, g) => {
+  const t = lspTarget(h, g, body);
+  if (t instanceof Response) return t;
+  const removed = cleanLatex(g.sandbox, relPath(g.sandbox, t.abs));
   invalidateTree(g.sandbox);
   return jsonResponse({ ok: true, removed, count: removed.length }, 200, h.req);
 });
-route("/api/ide/tex/outline")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
-  const rel = str(body["path"]).trim();
-  if (!rel) {
-    return jsonResponse({ ok: false, error: "缺少 path", items: [] }, 400, h.req);
-  }
-  let abs: string;
-  try {
-    abs = resolvePath(g.sandbox, rel);
-  } catch (e) {
-    const msg = e instanceof SandboxError ? e.message : (e as Error).message;
-    return jsonResponse({ ok: false, error: msg, items: [] }, 400, h.req);
-  }
-  return jsonResponse({ ok: true, items: outlineLatex(g.sandbox, relPath(g.sandbox, abs)) }, 200, h.req,);
+guardedRoute("/api/ide/tex/outline", async (h, body, g) => {
+  const t = lspTarget(h, g, body, { items: [] });
+  if (t instanceof Response) return t;
+  return jsonResponse({ ok: true, items: outlineLatex(g.sandbox, relPath(g.sandbox, t.abs)) }, 200, h.req,);
 });
 // ---------------------------------------------------------------- 终端
 function termSandbox(sid: string): { box: string } | Response {
@@ -563,10 +509,7 @@ route("/api/ide/term/stream", ["GET"])(async (h) => {
   });
 });
 // ---------------------------------------------------------------- 网页预览
-route("/api/ide/preview/start")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/ide/preview/start", async (h, body, g) => {
   const target = str(body["url"]).trim();
   if (target) {
     try {
@@ -609,10 +552,7 @@ const INLINE_SYSTEM = ["你是代码编辑器里的「内联改写」助手。�
   "1. 只输出**替换选中内容后的代码**，不要解释、不要客套、不要 Markdown 代码围栏。", "2. 不要重复选区之外的内容（上下文只用于理解，不要回写）。", "3. 保持原有的缩进风格、命名风格与语言习惯；能少改就少改。",
   "4. 如果要求无法完成或选区本身有语法错误，输出一行：// ERROR: 原因（不要输出半成品代码）。",
 ].join("\n");
-route("/api/ide/inline_edit")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/ide/inline_edit", async (h, body, _g) => {
   const instruction = str(body["instruction"]).trim();
   const sel = str(body["selection"]);
   if (!instruction) return jsonResponse({ ok: false, error: "缺少修改要求" }, 400, h.req);
@@ -647,10 +587,7 @@ route("/api/ide/inline_edit")(async (h) => {
   return jsonResponse({ ok: true, text: text.slice(0, 20000) }, 200, h.req);
 });
 // ---------------------------------------------------------------- Markdown / HTML → PDF
-route("/api/ide/export_pdf")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/ide/export_pdf", async (h, body, g) => {
   const html = str(body["html"]);
   if (!html.trim()) return jsonResponse({ ok: false, error: "没有可导出的内容" }, 400, h.req);
   const name = (str(body["name"]) || "preview.md").trim().replace(/\\/g, "/");

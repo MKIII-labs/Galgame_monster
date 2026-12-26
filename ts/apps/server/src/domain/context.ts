@@ -17,7 +17,7 @@ import { pyDumps } from "./llm/providers.ts";
 import { looksLikeContextOverflow } from "./llm/text.ts";
 import { quickChat } from "./llm/quick.ts";
 import { roundsForTurn } from "./usage.ts";
-import { asStr as strOf, isDict } from "@gm/shared/util";
+import { asStr as strOf, isDict, pyIntStrict as strictInt } from "@gm/shared/util";
 import { intOr } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 const MSG_OVERHEAD = 4;
@@ -83,14 +83,6 @@ const QUOTE_MAX_TOTAL = 12000;
 const QUOTE_MAX_COUNT = 8;
 /** Python str(x) 的近似：None → ""（调用方都按「空串」语义使用）。 */
 /** 对齐 Python 的 int()（None / 非法值按 fallback）。 */
-/** Python int() 在「None / 空串 / 非整数字符串」上抛错 → 返回 NaN。 */
-function strictInt(v: unknown): number {
-  if (v === null || v === undefined || v === "") return NaN;
-  if (typeof v === "boolean") return v ? 1 : 0;
-  if (typeof v === "string" && !/^\s*[+-]?\d+\s*$/.test(v)) return NaN;
-  const n = Number(v);
-  return Number.isFinite(n) ? Math.trunc(n) : NaN;
-}
 export function summaryBlock(summary: unknown): string {
   return "以下是本次对话较早内容的摘要（原始消息已压缩）：\n" + strOf(summary);
 }

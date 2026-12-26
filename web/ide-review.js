@@ -1248,8 +1248,8 @@ async function ideGitReview(extra, title) {
       + '</div><button type="button" class="review-btn" data-rc-action="summary-retry">重试</button>', '', '');
   }
 }
-function rcOpenReadOnly(doc, opts) {
-  const o = opts || {};
+/** 只读 Git diff 视图的公共初始化（旧/新 DiffDocument 两条路径共用）。 */
+function rcInitGitView(o) {
   RC.mode = 'git'; RC.summary = null;
   RC.git = { path: o.path || '', title: o.title || 'Git 改动', stat: o.stat || '', scheme: o.scheme || 'gitdiff' };
   RC.hunkIdx = 0;
@@ -1258,23 +1258,25 @@ function rcOpenReadOnly(doc, opts) {
   rcOpenSurface('ide');
   rcHeader();
   void rcSummaryClear();
+}
+/** 只读视图打开后同步批注栏：有路径加载批注，没有则清空。 */
+function rcLoadOpenAnnos(o) {
+  if (o.path) void rcLoadAnnos(o.path);
+  else { RC.annos = []; RC.annosPath = ''; rcRenderAnnos(); rcHeader(); }
+}
+function rcOpenReadOnly(doc, opts) {
+  const o = opts || {};
+  rcInitGitView(o);
   void rcShowDoc(doc, o.path || o.title || '', {
     scheme: RC.git.scheme, query: 'git-' + Date.now() + '-' + (++ideReviewSeq), lineNumbers: false, lang: o.lang,
   }).catch(() => {});
   rcRenderHunkBar(null, doc, true);
-  if (o.path) void rcLoadAnnos(o.path); else { RC.annos = []; RC.annosPath = ''; rcRenderAnnos(); rcHeader(); }
+  rcLoadOpenAnnos(o);
 }
 /* Phase 4：Git 只读 diff 走 DiffDocument（Monaco DiffEditor / hunks / summary / binary 降级），旧响应仍回退合成文档。 */
 async function rcOpenReadOnlyDocument(doc, opts) {
   const o = opts || {};
-  RC.mode = 'git'; RC.summary = null;
-  RC.git = { path: o.path || '', title: o.title || 'Git 改动', stat: o.stat || '', scheme: o.scheme || 'gitdiff' };
-  RC.hunkIdx = 0;
-  rcState(null);
-  rcRenderDiffTools(null);
-  rcOpenSurface('ide');
-  rcHeader();
-  void rcSummaryClear();
+  rcInitGitView(o);
   try {
     await rcShowDiffDocument(doc, o.path || o.title || '', {
       scheme: RC.git.scheme, query: 'git-' + Date.now() + '-' + (++ideReviewSeq),
@@ -1285,7 +1287,7 @@ async function rcOpenReadOnlyDocument(doc, opts) {
     return;
   }
   rcRenderHunkBar(null, RC.doc, true);
-  if (o.path) void rcLoadAnnos(o.path); else { RC.annos = []; RC.annosPath = ''; rcRenderAnnos(); rcHeader(); }
+  rcLoadOpenAnnos(o);
 }
 async function rcOpenReadOnlyPatch(title, patchOrFiles, statText) {
   const structured = Array.isArray(patchOrFiles) || (patchOrFiles && typeof patchOrFiles === 'object');

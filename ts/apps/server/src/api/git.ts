@@ -4,7 +4,7 @@
  * 与 /api/sandbox/* 一样以「会话沙箱」为根；所有路径都是沙箱内相对路径。
  * 读接口不产生副作用；写接口只在用户点击时触发，危险操作由路由层二次确认。
  */
-import { jsonResponse } from "../http.ts";
+import { jsonResponse, type Ctx } from "../http.ts";
 import { route } from "../router.ts";
 import { cleanSandbox } from "../domain/agent.ts";
 import { findSession, loadSessions } from "../domain/sessions.ts";
@@ -29,6 +29,20 @@ function guard(body: Dict): Guard | Response {
   }
   return { session: s as unknown as Dict, sandbox };
 }
+/** 需要「读 body + 会话沙箱」的路由包装：guard 失败直接返回响应。 */
+function guardedRoute(
+  path: string, methods: string[] | ((h: Ctx, body: Dict, g: Guard) => Response | Promise<Response>),
+  fn?: (h: Ctx, body: Dict, g: Guard) => Response | Promise<Response>,
+): void {
+  const handler = typeof methods === "function" ? methods : fn;
+  if (!handler) return;
+  route(path, typeof methods === "function" ? ["POST"] : methods)(async (h) => {
+    const body = await h.body();
+    const g = guard(body);
+    if (g instanceof Response) return g;
+    return handler(h, body, g);
+  });
+}
 function fail(e: unknown): Response {
   return jsonResponse({ ok: false, error: (e as Error).message }, 400);
 }
@@ -38,20 +52,14 @@ function relPaths(body: Dict): unknown[] {
   if (!paths && body["path"]) return [body["path"]];
   return Array.isArray(paths) ? paths : [];
 }
-route("/api/git/status")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/git/status", async (h, _body, g) => {
   try {
     return jsonResponse(await git.status(g.sandbox), 200, h.req);
   } catch (e) {
     return fail(e);
   }
 });
-route("/api/git/diff")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/git/diff", async (h, body, g) => {
   const rel = str(body["path"]).trim();
   if (rel && isSecretPath(rel) && !secretAllowed(g.sandbox, [rel])) {
     return jsonResponse({
@@ -65,30 +73,21 @@ route("/api/git/diff")(async (h) => {
     return fail(e);
   }
 });
-route("/api/git/stage")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/git/stage", async (h, body, g) => {
   try {
     return jsonResponse(await git.stage(g.sandbox, relPaths(body)), 200, h.req);
   } catch (e) {
     return fail(e);
   }
 });
-route("/api/git/unstage")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/git/unstage", async (h, body, g) => {
   try {
     return jsonResponse(await git.unstage(g.sandbox, relPaths(body)), 200, h.req);
   } catch (e) {
     return fail(e);
   }
 });
-route("/api/git/commit")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/git/commit", async (h, body, g) => {
   try {
     return jsonResponse(await git.commit(g.sandbox, body["message"], body["paths"], Boolean(body["all"]),
     ), 200, h.req);
@@ -97,10 +96,7 @@ route("/api/git/commit")(async (h) => {
   }
 });
 /** 根据暂存区（没有就工作区）的改动生成一条提交信息（只读）。 */
-route("/api/git/message")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/git/message", async (h, _body, g) => {
   let d: Dict;
   try {
     d = await git.commitPatch(g.sandbox);
@@ -114,10 +110,7 @@ route("/api/git/message")(async (h) => {
   if (why) return jsonResponse({ ok: false, error: why }, 400, h.req);
   return jsonResponse({ ok: true, message: msg, staged: Boolean(d["staged"]) }, 200, h.req);
 });
-route("/api/git/log")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/git/log", async (h, body, g) => {
   try {
     return jsonResponse(await git.log(g.sandbox, body["limit"]), 200, h.req);
   } catch (e) {
@@ -125,10 +118,7 @@ route("/api/git/log")(async (h) => {
   }
 });
 /** 工作区 / 暂存区的 unified diff 文本（只读）。 */
-route("/api/git/patch")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/git/patch", async (h, body, g) => {
   const rel = str(body["path"]).trim();
   if (rel && isSecretPath(rel) && !secretAllowed(g.sandbox, [rel])) {
     return jsonResponse({
@@ -142,10 +132,7 @@ route("/api/git/patch")(async (h) => {
   }
 });
 /** 单个提交的元信息 + patch（只读）；密钥文件块会被剔除。 */
-route("/api/git/show")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/git/show", async (h, body, g) => {
   try {
     const raw = await git.showCommit(g.sandbox, body["rev"] || body["hash"], body["context"],);
     const cleaned = stripSecretGitDiff(g.sandbox, { text: String(raw["patch"] ?? ""), entries: raw["files"] });
@@ -162,10 +149,7 @@ route("/api/git/show")(async (h) => {
   }
 });
 /** 本会话里 AI 执行过的 git 命令（从工具时间线聚合，只读）。 */
-route("/api/git/ops")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/git/ops", async (h, body, _g) => {
   const s = findSession(loadSessions(false), str(body["session_id"]));
   const items: Dict[] = [];
   const msgs = ((s as unknown as Dict | null)?.["messages"] as Dict[]) ?? [];
@@ -195,30 +179,21 @@ route("/api/git/ops")(async (h) => {
   }
   return jsonResponse({ ok: true, items: items.slice(-30) }, 200, h.req);
 });
-route("/api/git/discard")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/git/discard", async (h, body, g) => {
   try {
     return jsonResponse(await git.discard(g.sandbox, relPaths(body)), 200, h.req);
   } catch (e) {
     return fail(e);
   }
 });
-route("/api/git/rm")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/git/rm", async (h, body, g) => {
   try {
     return jsonResponse(await git.rmFiles(g.sandbox, relPaths(body)), 200, h.req);
   } catch (e) {
     return fail(e);
   }
 });
-route("/api/git/clean")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/git/clean", async (h, body, g) => {
   const confirm = body["confirm"];
   if (confirm !== true && confirm !== "clean" && confirm !== "yes") {
     return jsonResponse({
@@ -231,10 +206,7 @@ route("/api/git/clean")(async (h) => {
     return fail(e);
   }
 });
-route("/api/git/reset")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/git/reset", async (h, body, g) => {
   const mode = str(body["mode"] || "soft").toLowerCase();
   if (mode === "hard" && body["confirm"] !== "hard") {
     return jsonResponse({
@@ -247,40 +219,28 @@ route("/api/git/reset")(async (h) => {
     return fail(e);
   }
 });
-route("/api/git/revert")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/git/revert", async (h, body, g) => {
   try {
     return jsonResponse(await git.revertCommit(g.sandbox, body["rev"] || body["hash"]), 200, h.req);
   } catch (e) {
     return fail(e);
   }
 });
-route("/api/git/amend")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/git/amend", async (h, body, g) => {
   try {
     return jsonResponse(await git.amendCommit(g.sandbox, body["message"]), 200, h.req);
   } catch (e) {
     return fail(e);
   }
 });
-route("/api/git/branches")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/git/branches", async (h, _body, g) => {
   try {
     return jsonResponse(await git.branches(g.sandbox), 200, h.req);
   } catch (e) {
     return fail(e);
   }
 });
-route("/api/git/checkout")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/git/checkout", async (h, body, g) => {
   try {
     return jsonResponse(await git.checkoutBranch(g.sandbox, body["branch"]), 200, h.req);
   } catch (e) {
@@ -288,10 +248,7 @@ route("/api/git/checkout")(async (h) => {
   }
 });
 /** action = create / delete / rename。 */
-route("/api/git/branch")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/git/branch", async (h, body, g) => {
   const action = str(body["action"]).toLowerCase();
   try {
     if (action === "create") {
@@ -311,10 +268,7 @@ route("/api/git/branch")(async (h) => {
     return fail(e);
   }
 });
-route("/api/git/stash")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/git/stash", async (h, body, g) => {
   try {
     return jsonResponse(await git.stash(g.sandbox, body["action"] || "push", body["message"] || "",), 200, h.req);
   } catch (e) {
@@ -322,10 +276,7 @@ route("/api/git/stash")(async (h) => {
   }
 });
 /** fetch / pull / push。远端凭据缺失时 git 会立即失败并回传 stderr。 */
-route("/api/git/sync")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/git/sync", async (h, body, g) => {
   const action = str(body["action"] || "fetch").toLowerCase();
   const confirm = body["confirm"];
   if (action === "pull" && confirm !== true && confirm !== "pull") {
@@ -346,10 +297,7 @@ route("/api/git/sync")(async (h) => {
   }
 });
 /** action = list / create / delete。 */
-route("/api/git/tag")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/git/tag", async (h, body, g) => {
   const action = str(body["action"] || "list").toLowerCase();
   try {
     if (action === "create") {
@@ -361,10 +309,7 @@ route("/api/git/tag")(async (h) => {
     return fail(e);
   }
 });
-route("/api/git/graph")(async (h) => {
-  const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
+guardedRoute("/api/git/graph", async (h, body, g) => {
   try {
     return jsonResponse(await git.graphLog(g.sandbox, body["limit"] || 60), 200, h.req);
   } catch (e) {

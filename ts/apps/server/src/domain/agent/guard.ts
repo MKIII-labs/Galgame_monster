@@ -3,22 +3,10 @@
  *
  * 目的：识别「同一目标连续失败」，避免无限重试同一件事。
  */
-import { isDict } from "@gm/shared/util";
+import { isDict, pyDumps } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 const FAIL_KEYS = ["path", "target", "command", "argv", "pattern", "query", "url", "batch", "token", "id", "cwd", ];
-/** Python json.dumps(v, sort_keys=True, ensure_ascii=False) 的近似。 */
-function sortedDumps(v: unknown): string {
-  if (Array.isArray(v)) return "[" + v.map(sortedDumps).join(", ") + "]";
-  if (isDict(v)) {
-    const keys = Object.keys(v).sort();
-    return "{" + keys.map((k) => JSON.stringify(k) + ": " + sortedDumps(v[k])).join(", ") + "}";
-  }
-  if (typeof v === "string") return JSON.stringify(v);
-  if (v === null || v === undefined) return "null";
-  if (typeof v === "boolean") return v ? "true" : "false";
-  if (typeof v === "number") return Number.isFinite(v) ? String(v) : "null";
-  return JSON.stringify(v);
-}
+const sortedDumps = (v: unknown): string => pyDumps(v, { sortKeys: true, nanNull: true });
 /** 工具调用的稳定指纹：同名 + 同参数（键排序）。 */
 export function callSignature(name: string, args: unknown): string {
   return `${name || ""}|${sortedDumps(isDict(args) ? args : {})}`;

@@ -149,6 +149,16 @@ function removePendingImage(index) {
   state.pendingImage = state.pendingImages[0] || null;
   renderAttach();
 }
+/** chip 右上角的 ✕ 移除按钮；默认阻止冒泡，避免触发 chip 自身的点击。 */
+function attachRemoveBtn(cls, title, onClick, stop) {
+  const x = document.createElement('button');
+  x.type = 'button';
+  x.className = cls;
+  x.title = title;
+  x.textContent = '✕';
+  x.onclick = (e) => { if (stop !== false) e.stopPropagation(); onClick(); };
+  return x;
+}
 function renderAttach() {
   const imgs = (state.pendingImages && state.pendingImages.length)
     ? state.pendingImages
@@ -181,13 +191,7 @@ function renderAttach() {
         ph.title = '原消息里的图片（沿用）';
         wrap.appendChild(ph);
       }
-      const x = document.createElement('button');
-      x.type = 'button';
-      x.className = 'attach-thumb-x';
-      x.title = '移除这张图片';
-      x.textContent = '✕';
-      x.onclick = (e) => { e.stopPropagation(); removePendingImage(i); };
-      wrap.appendChild(x);
+      wrap.appendChild(attachRemoveBtn('attach-thumb-x', '移除这张图片', () => removePendingImage(i)));
       box.appendChild(wrap);
     });
   }
@@ -205,13 +209,7 @@ function renderAttach() {
       const suffix = loading ? ('（读取 ' + (d.progress || 0) + '%）') : docChipSuffix(d);
       chip.innerHTML = icon('attach')
         + '<span class="attach-doc-name">' + escapeHtml(d.name) + suffix + '</span>';
-      const x = document.createElement('button');
-      x.type = 'button';
-      x.className = 'attach-doc-x';
-      x.title = '移除这个附件';
-      x.textContent = '✕';
-      x.onclick = (e) => { e.stopPropagation(); removePendingDoc(d.seq); };
-      chip.appendChild(x);
+      chip.appendChild(attachRemoveBtn('attach-doc-x', '移除这个附件', () => removePendingDoc(d.seq)));
       if (!loading) chip.onclick = () => (d.reuse
         ? docPreviewStored(d, String((state.sessions && state.sessions.current) || ''))
         : docPreviewPending(d));
@@ -229,13 +227,7 @@ function renderAttach() {
       item.innerHTML = icon('attach')
         + '<span class="attach-paste-name">粘贴文本' + (pastes.length > 1 ? ' ' + (i + 1) : '')
         + ' · ' + p.text.length + ' 字</span>';
-      const x = document.createElement('button');
-      x.type = 'button';
-      x.className = 'attach-paste-x';
-      x.title = '移除这段文本';
-      x.textContent = '✕';
-      x.onclick = (e) => { e.stopPropagation(); removePendingPaste(p.id); };
-      item.appendChild(x);
+      item.appendChild(attachRemoveBtn('attach-paste-x', '移除这段文本', () => removePendingPaste(p.id)));
       item.onclick = () => previewPendingPaste(p);
       pbox.appendChild(item);
     });
@@ -358,13 +350,7 @@ function renderQuoteBar() {
     chip.title = q.text.slice(0, 200) + (q.text.length > 200 ? '…' : '');
     const label = q.label || ('选中文本 ' + (i + 1));
     chip.innerHTML = icon('chat') + '<span class="quote-label">' + escapeHtml(label) + '</span>';
-    const x = document.createElement('button');
-    x.type = 'button';
-    x.className = 'quote-x';
-    x.title = '移除这条引用';
-    x.textContent = '✕';
-    x.onclick = () => removeQuote(i);
-    chip.appendChild(x);
+    chip.appendChild(attachRemoveBtn('quote-x', '移除这条引用', () => removeQuote(i), false));
     bar.appendChild(chip);
   });
 }

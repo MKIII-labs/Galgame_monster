@@ -64,6 +64,44 @@ interface Session {
   setBreakpoints(mapping: Dict): Promise<void>;
   stop(): void;
 }
+interface PendingSlot {
+  resolve(v: Dict): void;
+  reject(e: Error): void;
+  timer: ReturnType<typeof setTimeout>;
+}
+/** 拒绝并清空所有挂起中的调试请求。 */
+function failPending(pending: Map<number, PendingSlot>, message: string): void {
+  for (const [id, slot] of Array.from(pending.entries())) {
+    clearTimeout(slot.timer);
+    pending.delete(id);
+    slot.reject(new DebugError(message));
+  }
+}
+/** 按行泵子进程输出流，保留最近 100 行。 */
+function pumpLines(stream: ReadableStream<Uint8Array> | undefined, sink: string[]): void {
+  if (!stream) return;
+  void (async () => {
+    const reader = stream.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      let res: { done: boolean; value?: Uint8Array };
+      try {
+        res = await reader.read();
+      } catch {
+        break;
+      }
+      if (res.done) break;
+      buf += dec.decode(res.value ?? new Uint8Array(), { stream: true });
+      const lines = buf.split(/\r?\n/);
+      buf = lines.pop() ?? "";
+      for (const line of lines) {
+        sink.push(line);
+        if (sink.length > 100) sink.splice(0, sink.length - 100);
+      }
+    }
+  })();
+}
 // ---------------------------------------------------------------- Node / CDP
 class NodeSession implements Session {
   language = "node";
@@ -75,11 +113,7 @@ class NodeSession implements Session {
   private proc: ReturnType<typeof Bun.spawn> | null = null;
   private ws: WebSocket | null = null;
   private seq = 0;
-  private pending = new Map<number, {
-    resolve(v: Dict): void;
-    reject(e: Error): void;
-    timer: ReturnType<typeof setTimeout>;
-  }>();
+  private pending = new Map<number, PendingSlot>();
   private scripts = new Map<string, string>();
   private paused: Dict | null = null;
   private stdout: string[] = [];
@@ -134,6 +168,12 @@ class NodeSession implements Session {
     let buf = "";
     let url = "";
     const deadline = Date.now() + 10_000;
+    const drain = (text: string): string[] => {
+      buf += text;
+      const lines = buf.split(/\r?\n/);
+      buf = lines.pop() ?? "";
+      return lines.map((line) => line.trim()).filter(Boolean);
+    };
     while (!url && Date.now() < deadline) {
       let res: { done: boolean; value?: Uint8Array };
       try {
@@ -142,12 +182,7 @@ class NodeSession implements Session {
         break;
       }
       if (res.done) break;
-      buf += dec.decode(res.value ?? new Uint8Array(), { stream: true });
-      const lines = buf.split(/\r?\n/);
-      buf = lines.pop() ?? "";
-      for (const raw of lines) {
-        const line = raw.trim();
-        if (!line) continue;
+      for (const line of drain(dec.decode(res.value ?? new Uint8Array(), { stream: true }))) {
         this.pushStderr(line);
         const m = /(ws:\/\/\S+)/.exec(line);
         if (m) url = m[1];
@@ -163,10 +198,7 @@ class NodeSession implements Session {
           break;
         }
         if (res.done) break;
-        buf += dec.decode(res.value ?? new Uint8Array(), { stream: true });
-        const lines = buf.split(/\r?\n/);
-        buf = lines.pop() ?? "";
-        for (const line of lines) if (line.trim()) this.pushStderr(line.trim());
+        for (const line of drain(dec.decode(res.value ?? new Uint8Array(), { stream: true }))) this.pushStderr(line);
       }
     })();
     return url;
@@ -176,37 +208,10 @@ class NodeSession implements Session {
     if (this.stderr.length > 100) this.stderr.splice(0, this.stderr.length - 100);
   }
   private readStdout(): void {
-    const proc = this.proc;
-    if (!proc) return;
-    void (async () => {
-      const stream = proc.stdout as ReadableStream<Uint8Array>;
-      const reader = stream.getReader();
-      const dec = new TextDecoder();
-      let buf = "";
-      for (;;) {
-        let res: { done: boolean; value?: Uint8Array };
-        try {
-          res = await reader.read();
-        } catch {
-          break;
-        }
-        if (res.done) break;
-        buf += dec.decode(res.value ?? new Uint8Array(), { stream: true });
-        const lines = buf.split(/\r?\n/);
-        buf = lines.pop() ?? "";
-        for (const line of lines) {
-          this.stdout.push(line);
-          if (this.stdout.length > 100) this.stdout.splice(0, this.stdout.length - 100);
-        }
-      }
-    })();
+    pumpLines(this.proc?.stdout as ReadableStream<Uint8Array> | undefined, this.stdout);
   }
   private failAll(message: string): void {
-    for (const [id, slot] of Array.from(this.pending.entries())) {
-      clearTimeout(slot.timer);
-      this.pending.delete(id);
-      slot.reject(new DebugError(message));
-    }
+    failPending(this.pending, message);
   }
   private onMessage(data: unknown): void {
     let msg: Dict;
@@ -430,11 +435,7 @@ class PySession implements Session {
   private proc: ReturnType<typeof Bun.spawn> | null = null;
   private sock: Socket | null = null;
   private seq = 0;
-  private pending = new Map<number, {
-    resolve(v: Dict): void;
-    reject(e: Error): void;
-    timer: ReturnType<typeof setTimeout>;
-  }>();
+  private pending = new Map<number, PendingSlot>();
   private stopped: Dict | null = null;
   private threadId: number | null = null;
   private output: string[] = [];
@@ -509,56 +510,10 @@ class PySession implements Session {
     return null;
   }
   private readOutput(): void {
-    const proc = this.proc;
-    if (!proc) return;
-    void (async () => {
-      const stream = proc.stdout as ReadableStream<Uint8Array>;
-      const reader = stream.getReader();
-      const dec = new TextDecoder();
-      let buf = "";
-      for (;;) {
-        let res: { done: boolean; value?: Uint8Array };
-        try {
-          res = await reader.read();
-        } catch {
-          break;
-        }
-        if (res.done) break;
-        buf += dec.decode(res.value ?? new Uint8Array(), { stream: true });
-        const lines = buf.split(/\r?\n/);
-        buf = lines.pop() ?? "";
-        for (const line of lines) {
-          this.output.push(line);
-          if (this.output.length > 100) this.output.splice(0, this.output.length - 100);
-        }
-      }
-    })();
+    pumpLines(this.proc?.stdout as ReadableStream<Uint8Array> | undefined, this.output);
   }
   private readStderr(): void {
-    const proc = this.proc;
-    if (!proc) return;
-    void (async () => {
-      const stream = proc.stderr as ReadableStream<Uint8Array>;
-      const reader = stream.getReader();
-      const dec = new TextDecoder();
-      let buf = "";
-      for (;;) {
-        let res: { done: boolean; value?: Uint8Array };
-        try {
-          res = await reader.read();
-        } catch {
-          break;
-        }
-        if (res.done) break;
-        buf += dec.decode(res.value ?? new Uint8Array(), { stream: true });
-        const lines = buf.split(/\r?\n/);
-        buf = lines.pop() ?? "";
-        for (const line of lines) {
-          this.stderr.push(line);
-          if (this.stderr.length > 100) this.stderr.splice(0, this.stderr.length - 100);
-        }
-      }
-    })();
+    pumpLines(this.proc?.stderr as ReadableStream<Uint8Array> | undefined, this.stderr);
   }
   /** DAP：Content-Length 头 + JSON 体。 */
   private readSocket(sock: Socket): void {
@@ -596,11 +551,7 @@ class PySession implements Session {
     });
   }
   private failAll(message: string): void {
-    for (const [seq, slot] of Array.from(this.pending.entries())) {
-      clearTimeout(slot.timer);
-      this.pending.delete(seq);
-      slot.reject(new DebugError(message));
-    }
+    failPending(this.pending, message);
   }
   private onMessage(msg: Dict): void {
     if (msg["type"] === "response") {

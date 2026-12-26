@@ -102,11 +102,8 @@ export function query(days = DEFAULT_DAYS, subject = "", topic = "", limit = 50)
   const rows = recent(days, subject, topic, limit);
   return { days, count: rows.length, items: rows };
 }
-/** 按学科 / 主题聚合成结构化数据（学习观测面板用）。 */
-export function summary(daysIn: unknown = DEFAULT_DAYS, subject: unknown = "", topic: unknown = "",
-  limit: unknown = MAX_ROWS,): Dict {
-  const days = Math.max(1, Math.min(pyInt(daysIn, DEFAULT_DAYS), 365));
-  const rows = recent(daysIn, subject, topic, limit);
+/** 按「学科 + 主题」聚合观测记录；withSources 时附带各来源计数。 */
+function groupRows(rows: Dict[], withSources: boolean): Map<string, Dict> {
   const groups = new Map<string, Dict>();
   for (const r of rows) {
     const sub = String(r["subject"] ?? "");
@@ -115,21 +112,32 @@ export function summary(daysIn: unknown = DEFAULT_DAYS, subject: unknown = "", t
     let g = groups.get(key);
     if (!g) {
       g = {
-        subject: sub, topic: top, attempts: 0, graded: 0, correct: 0, last: 0, sources: {} as Dict,
+        subject: sub, topic: top, attempts: 0, graded: 0, correct: 0, last: 0,
+        ...(withSources ? { sources: {} as Dict } : {}),
       };
       groups.set(key, g);
     }
     g["attempts"] = Number(g["attempts"]) + 1;
     g["last"] = Math.max(Number(g["last"]), Number(r["created_at"] ?? 0) || 0);
-    const src = String(r["source"] ?? "") || "chat";
-    const sources = g["sources"] as Dict;
-    sources[src] = Number(sources[src] ?? 0) + 1;
+    if (withSources) {
+      const src = String(r["source"] ?? "") || "chat";
+      const sources = g["sources"] as Dict;
+      sources[src] = Number(sources[src] ?? 0) + 1;
+    }
     const data = loads(r["value"]);
     if (typeof data["correct"] === "boolean") {
       g["graded"] = Number(g["graded"]) + 1;
       if (data["correct"]) g["correct"] = Number(g["correct"]) + 1;
     }
   }
+  return groups;
+}
+/** 按学科 / 主题聚合成结构化数据（学习观测面板用）。 */
+export function summary(daysIn: unknown = DEFAULT_DAYS, subject: unknown = "", topic: unknown = "",
+  limit: unknown = MAX_ROWS,): Dict {
+  const days = Math.max(1, Math.min(pyInt(daysIn, DEFAULT_DAYS), 365));
+  const rows = recent(daysIn, subject, topic, limit);
+  const groups = groupRows(rows, true);
   const ordered = [...groups.values()].sort((a, b) => {
     const la = Number(a["last"]);
     const lb = Number(b["last"]);
@@ -153,24 +161,7 @@ export function summary(daysIn: unknown = DEFAULT_DAYS, subject: unknown = "", t
 export function brief(queryText = "", days = DEFAULT_DAYS, maxTopics = 3, maxChars = 320,): string {
   const rows = recent(days, "", "", MAX_ROWS);
   if (!rows.length) return "";
-  const groups = new Map<string, Dict>();
-  for (const r of rows) {
-    const sub = String(r["subject"] ?? "");
-    const top = String(r["topic"] ?? "");
-    const key = sub + "\u0000" + top;
-    let g = groups.get(key);
-    if (!g) {
-      g = { subject: sub, topic: top, attempts: 0, graded: 0, correct: 0, last: 0 };
-      groups.set(key, g);
-    }
-    g["attempts"] = Number(g["attempts"]) + 1;
-    g["last"] = Math.max(Number(g["last"]), Number(r["created_at"] ?? 0) || 0);
-    const data = loads(r["value"]);
-    if (typeof data["correct"] === "boolean") {
-      g["graded"] = Number(g["graded"]) + 1;
-      if (data["correct"]) g["correct"] = Number(g["correct"]) + 1;
-    }
-  }
+  const groups = groupRows(rows, false);
   const q = String(queryText ?? "");
   const rank = (g: Dict): [number, number, number] => {
     const hit = q && ((g["subject"] && String(g["subject"]).includes(q))

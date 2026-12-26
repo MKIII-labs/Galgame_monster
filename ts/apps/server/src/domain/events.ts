@@ -7,7 +7,7 @@ import {
 } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { SESSIONS_ROOT, cloneContainers } from "@gm/shared";
-import { isDict, safeSid } from "@gm/shared/util";
+import { isDict, jsonEqual, safeSid } from "@gm/shared/util";
 import { logStorageFailure } from "./logger.ts";
 const MAX_BYTES = 64 * 1024 * 1024;
 const LAST_CAP = 64;
@@ -203,20 +203,6 @@ const LAST = new Map<string, Dict>();
 /** 事件序号：微秒时间戳（< 2^53，可与 Python 的纳秒序号共存并保持单调） */
 const SEQ = new Map<string, number>();
 let seqCounter = 0;
-function jsonEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (Array.isArray(a) || Array.isArray(b)) {
-    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
-    return a.every((v, i) => jsonEqual(v, b[i]));
-  }
-  if (isDict(a) || isDict(b)) {
-    if (!isDict(a) || !isDict(b)) return false;
-    const ka = Object.keys(a);
-    if (ka.length !== Object.keys(b).length) return false;
-    return ka.every((k) => k in b && jsonEqual(a[k], b[k]));
-  }
-  return false;
-}
 function sameField(oldObj: Dict, newObj: Dict, key: string): boolean {
   return jsonEqual(oldObj[key] ?? null, newObj[key] ?? null);
 }

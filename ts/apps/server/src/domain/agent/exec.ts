@@ -8,7 +8,7 @@ import { spawn as cpSpawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { CommandGateAbort, withCommandSlot, withScriptSlot } from "./commandGate.ts";
 import {
-  mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync,
+  mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, extname, isAbsolute, join } from "node:path";
@@ -447,29 +447,6 @@ function stripCmdNoise(text: string, returncode: number | null): string {
   });
   return kept.length === lines.length ? text : kept.join("\n").trim();
 }
-/** 超时后连同子进程一起杀掉（否则 pytest / node 的子进程会残留）。 */
-function killTree(pid: number | undefined): void {
-  if (!pid) return;
-  try {
-    if (process.platform === "win32") {
-      cpSpawn("taskkill", ["/T", "/F", "/PID", String(pid)], {
-        stdio: "ignore", windowsHide: true,
-      });
-    } else {
-      try {
-        process.kill(-pid, "SIGKILL");
-      } catch {
-        process.kill(pid, "SIGKILL");
-      }
-    }
-  } catch {
-    try {
-      process.kill(pid, "SIGKILL");
-    } catch {
-      /* ignore */
-    }
-  }
-}
 /** 清洗模型给的 cwd 伪影（多余引号 / 尾随 ] } , ;）。 */
 export function cleanCwd(raw: unknown): string {
   let s = String(raw ?? ".").trim();
@@ -719,7 +696,7 @@ async function runCommandInner(sandbox: unknown, argsIn: unknown, opts: RunComma
     if (opts.stop?.isSet()) killReason = "stop";
     else if (deadline !== null && Date.now() >= deadline) killReason = "timeout";
     if (killReason) {
-      killTree(child.pid);
+      sandboxWin.killTree(child.pid);
       const until = Date.now() + 5000;
       while (!closed && Date.now() < until) await sleep(100);
       break;
@@ -948,7 +925,7 @@ def pipeline(names, task, goal=""):
     return _agents({"pipeline": [str(x) for x in (names or [])],
                     "task": str(task), "goal": str(goal or "")})
 `;
-import { sleep, isDict, isDir, isFile, toInt } from "@gm/shared/util";
+import { sleep, isDict, isDir, isFile, mapPool, syncTextFile, toInt, writeToolsJson } from "@gm/shared/util";
 const WF_DEFAULT_TIMEOUT = 300;
 const WF_MAX_TIMEOUT = 600;
 const WF_MAX_WORKFLOWS = 16;
@@ -973,26 +950,8 @@ function emptyWorkflowStats(): WorkflowScriptStats {
 /** wf 桥接目录：写 wf.py（内容变化时）与 tools.json。 */
 function ensureWfBridge(catalog: Dict[] | null, dir?: string): string {
   const d = dir || join(tmpdir(), "gm_wf_bridge");
-  try {
-    mkdirSync(d, { recursive: true });
-    const p = join(d, "wf.py");
-    let old = "";
-    try {
-      old = readFileSync(p, "utf8");
-    } catch {
-      old = "";
-    }
-    if (old !== WF_BRIDGE_SRC) writeFileSync(p, WF_BRIDGE_SRC, "utf8");
-  } catch {
-    /* 写不进去时由子进程报 ImportError，父进程仍可继续 */
-  }
-  if (catalog !== null) {
-    try {
-      writeFileSync(join(d, "tools.json"), JSON.stringify({ tools: catalog }), "utf8");
-    } catch {
-      /* ignore */
-    }
-  }
+  syncTextFile(d, "wf.py", WF_BRIDGE_SRC);
+  writeToolsJson(d, catalog);
   return d;
 }
 /** 工作流结果 → 人话摘要（对齐 workflow_script._wf_text）。 */
@@ -1186,19 +1145,7 @@ export async function runWorkflowScript(sandboxIn: unknown, argsIn: unknown, opt
       for (const it of items) out.push(await runOne(it.tool, it.args));
       return out;
     }
-    const limit = Math.min(Math.max(1, workers), items.length, cm.MAX_PARALLEL);
-    const out: Dict[] = new Array(items.length);
-    let next = 0;
-    const worker = async (): Promise<void> => {
-      while (next < items.length) {
-        const idx = next;
-        next += 1;
-        const it = items[idx] as { tool: string; args: Dict };
-        out[idx] = await runOne(it.tool, it.args);
-      }
-    };
-    await Promise.all(Array.from({ length: limit }, () => worker()));
-    return out;
+    return mapPool(items, workers, cm.MAX_PARALLEL, (it) => runOne(it.tool, it.args));
   };
   while (doneStreams < 2) {
     if (opts.stop?.isSet()) {

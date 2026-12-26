@@ -581,38 +581,33 @@
     { re: /^[-*+]\s+/, type: () => 'ul' },
     { re: /^(\d+)[.)]\s+/, type: () => 'ol', meta: (m) => ({ num: Number(m[1]) || 1 }) },
     { re: /^>\s+/, type: () => 'quote' }, ];
+  BlockEditor.prototype._finishMarkdownBlock = function (b, idx, type, text, meta) {
+    this._snapshot(idx);
+    b.type = type;
+    b.text = text;
+    b.meta = Object.assign({}, b.meta, meta || {});
+    const at = this.blocks.indexOf(b);
+    this._closeSlash();
+    this._closeWiki();
+    this.render();
+    this.focusBlock(at, false);
+    this._emit();
+  };
   /* 输入即格式：段落开头的 Markdown 标记转成对应块 */
   BlockEditor.prototype._applyMarkdownRule = function (body) {
     const b = this._blockOf(body);
     if (!b || b.type !== 'p') return false;
     const text = String(b.text || '');
+    const idx = this.blocks.indexOf(b);
     for (const rule of MD_RULES) {
       const m = rule.re.exec(text);
       if (!m) continue;
-      this._snapshot(this.blocks.indexOf(b));
-      b.type = rule.type(m);
-      b.text = text.slice(m[0].length);
-      b.meta = Object.assign({}, b.meta, rule.meta ? rule.meta(m) : {});
-      const idx = this.blocks.indexOf(b);
-      this._closeSlash();
-      this._closeWiki();
-      this.render();
-      this.focusBlock(idx, false);
-      this._emit();
+      this._finishMarkdownBlock(b, idx, rule.type(m), text.slice(m[0].length), rule.meta ? rule.meta(m) : {});
       return true;
     }
     const cm = /^```([\w+-]*)$/.exec(text);
     if (cm) {
-      this._snapshot(this.blocks.indexOf(b));
-      b.type = 'code';
-      b.text = '';
-      b.meta = Object.assign({}, b.meta, { lang: cm[1] || '' });
-      const idx = this.blocks.indexOf(b);
-      this._closeSlash();
-      this._closeWiki();
-      this.render();
-      this.focusBlock(idx, false);
-      this._emit();
+      this._finishMarkdownBlock(b, idx, 'code', '', { lang: cm[1] || '' });
       return true;
     }
     return false;

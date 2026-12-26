@@ -310,6 +310,18 @@ function mathNextDueText() {
   const days = Math.ceil((Math.min.apply(null, times) - now) / MATH_DAY_MS);
   return '下次复习约 ' + Math.max(1, days) + ' 天后';
 }
+function mathResetRoundState() {
+  math.round = null;
+  math.index = 0;
+  math.q = null;
+  math.result = null;
+  math.qResults = [];
+  math.revealed = false;
+  math.aiRows = [];
+  math.hintsShown = 0;
+  math.lastValue = null;
+  math.lastOut = null;
+}
 function mathAddXp(n) {
   if (!(n > 0)) return;
   math.store.xp += n;
@@ -320,20 +332,12 @@ function mathMount(root) {
   const gen = ++math.gen;
   math.el = { root: root };
   math.store = mathLoadStore();
-  math.round = null;
-  math.index = 0;
-  math.q = null;
-  math.result = null;
-  math.qResults = [];
-  math.revealed = false;
+  mathResetRoundState();
   math.busy = false;
   math.no = 0;
   math.aiCount = mathAiCountLoad();
   math.selected = mathSelectedLoad();
   math.mode = 'home';
-  math.hintsShown = 0;
-  math.lastValue = null;
-  math.lastOut = null;
   math.reviewQueue = [];
   math.reviewIndex = 0;
   math.reviewCorrect = 0;
@@ -821,16 +825,7 @@ async function mathNewRound() {
   if (math.el.mode) math.el.mode.classList.add('hidden');
   if (math.el.home) math.el.home.classList.add('hidden');
   math.no += 1;
-  math.round = null;
-  math.index = 0;
-  math.q = null;
-  math.result = null;
-  math.qResults = [];
-  math.revealed = false;
-  math.aiRows = [];
-  math.hintsShown = 0;
-  math.lastValue = null;
-  math.lastOut = null;
+  mathResetRoundState();
   math.el.result.classList.add('hidden');
   math.el.result.innerHTML = '';
   math.el.card.classList.remove('hidden');
@@ -869,16 +864,18 @@ async function mathNewRound() {
   math.round = data.round;
   mathRenderQuestion();
 }
-function mathRenderQuestion() {
-  const q = math.round.questions[math.index];
+/** 开始一道题：重置作答态、切到题卡并渲染公共题面（日常对局 / 错题复习共用）。 */
+function mathStartQuestion(q, opts) {
+  opts = opts || {};
   math.q = q;
   math.revealed = false;
-  math.aiRows = [];
+  if (opts.clearAiRows) math.aiRows = [];
   math.hintsShown = 0;
   math.lastValue = null;
   math.lastOut = null;
-  math.el.result.classList.add('hidden');
   math.el.card.classList.remove('hidden');
+  math.el.result.classList.add('hidden');
+  if (opts.clearResult) math.el.result.innerHTML = '';
   if (math.el.home) math.el.home.classList.add('hidden');
   math.el.reveal.classList.add('hidden');
   math.el.reveal.innerHTML = '';
@@ -888,12 +885,16 @@ function mathRenderQuestion() {
   mathRenderAnswer(q);
   mathRenderHints(q);
   mathRenderActions(q);
+  if (opts.review && math.el.skip) math.el.skip.textContent = '记错并跳过';
   mathRenderSide();
   mathTimerStart();
   if (q.kind === 'calc') {
     const input = math.el.answer.querySelector('input');
     if (input) setTimeout(() => { try { input.focus(); } catch (e) { /* 忽略 */ } }, 0);
   }
+}
+function mathRenderQuestion() {
+  mathStartQuestion(math.round.questions[math.index], { clearAiRows: true });
 }
 function mathRenderHead(q) {
   const box = math.el.head;
@@ -1193,14 +1194,7 @@ function mathRenderReveal(q, out) {
     t.className = 'math-sol-title';
     t.textContent = '完整解';
     sol.appendChild(t);
-    const ol = document.createElement('ol');
-    ol.className = 'math-steps';
-    steps.forEach((s) => {
-      const li = document.createElement('li');
-      mathRichText(li, String(s));
-      ol.appendChild(li);
-    });
-    sol.appendChild(ol);
+    sol.appendChild(mathStepsNode(steps));
     box.appendChild(sol);
   }
   if (out.exam_tip) {
@@ -1590,30 +1584,18 @@ function mathReviewQuestion() {
 function mathRenderReviewQuestion() {
   const q = mathReviewQuestion();
   if (!q) { mathRenderReviewSummary(); return; }
-  math.q = q;
-  math.revealed = false;
-  math.hintsShown = 0;
-  math.lastValue = null;
-  math.lastOut = null;
-  math.el.card.classList.remove('hidden');
-  math.el.result.classList.add('hidden');
-  math.el.result.innerHTML = '';
-  if (math.el.home) math.el.home.classList.add('hidden');
-  math.el.reveal.classList.add('hidden');
-  math.el.reveal.innerHTML = '';
-  mathMsg('');
-  mathRenderHead(q);
-  mathRichText(math.el.prompt, q.prompt);
-  mathRenderAnswer(q);
-  mathRenderHints(q);
-  mathRenderActions(q);
-  if (math.el.skip) math.el.skip.textContent = '记错并跳过';
-  mathRenderSide();
-  mathTimerStart();
-  if (q.kind === 'calc') {
-    const input = math.el.answer.querySelector('input');
-    if (input) setTimeout(() => { try { input.focus(); } catch (e) { /* 忽略 */ } }, 0);
-  }
+  mathStartQuestion(q, { review: true, clearResult: true });
+}
+/** 完整解有序列表（题卡解析 / 错题本共用）。 */
+function mathStepsNode(steps) {
+  const ol = document.createElement('ol');
+  ol.className = 'math-steps';
+  steps.forEach((s) => {
+    const li = document.createElement('li');
+    mathRichText(li, String(s));
+    ol.appendChild(li);
+  });
+  return ol;
 }
 function mathGradeLocal(q, value) {
   if (value == null) return false;
@@ -2013,6 +1995,26 @@ function mathRenderSideHome() {
   }
   side.appendChild(mathReviewInfoPanel());
 }
+function mathMasteryRow(label, s, title) {
+  const row = document.createElement('div');
+  row.className = 'math-mastery';
+  const name = document.createElement('span');
+  name.className = 'math-mastery-name';
+  name.textContent = label;
+  if (title) name.title = title;
+  const bar = document.createElement('span');
+  bar.className = 'math-mastery-bar';
+  const fill = document.createElement('i');
+  fill.style.width = (s.seen ? Math.round((s.correct / s.seen) * 100) : 0) + '%';
+  bar.appendChild(fill);
+  const text = document.createElement('span');
+  text.className = 'math-mastery-text';
+  text.textContent = s.seen ? (s.correct + '/' + s.seen) : '—';
+  row.appendChild(name);
+  row.appendChild(bar);
+  row.appendChild(text);
+  return row;
+}
 function mathRenderSide() {
   const side = math.el.side;
   if (!side) return;
@@ -2073,23 +2075,7 @@ function mathRenderSide() {
   mastery.appendChild(mt);
   Object.keys(MATH_SUBJECTS).forEach((k) => {
     const s = math.store.subjects[k] || { seen: 0, correct: 0 };
-    const row = document.createElement('div');
-    row.className = 'math-mastery';
-    const name = document.createElement('span');
-    name.className = 'math-mastery-name';
-    name.textContent = MATH_SUBJECTS[k];
-    const bar = document.createElement('span');
-    bar.className = 'math-mastery-bar';
-    const fill = document.createElement('i');
-    fill.style.width = (s.seen ? Math.round((s.correct / s.seen) * 100) : 0) + '%';
-    bar.appendChild(fill);
-    const text = document.createElement('span');
-    text.className = 'math-mastery-text';
-    text.textContent = s.seen ? (s.correct + '/' + s.seen) : '—';
-    row.appendChild(name);
-    row.appendChild(bar);
-    row.appendChild(text);
-    mastery.appendChild(row);
+    mastery.appendChild(mathMasteryRow(MATH_SUBJECTS[k], s));
   });
   const termBox = document.createElement('details');
   termBox.className = 'math-term-mastery';
@@ -2098,24 +2084,7 @@ function mathRenderSide() {
   termBox.appendChild(termSum);
   ['analysis1', 'analysis2', 'analysis3', 'algebra1', 'algebra2'].forEach((k) => {
     const s = math.store.courseStats[k] || { seen: 0, correct: 0 };
-    const row = document.createElement('div');
-    row.className = 'math-mastery';
-    const name = document.createElement('span');
-    name.className = 'math-mastery-name';
-    name.textContent = MATH_COURSE_SHORT[k] || MATH_COURSES[k];
-    name.title = MATH_COURSES[k];
-    const bar = document.createElement('span');
-    bar.className = 'math-mastery-bar';
-    const fill = document.createElement('i');
-    fill.style.width = (s.seen ? Math.round((s.correct / s.seen) * 100) : 0) + '%';
-    bar.appendChild(fill);
-    const text = document.createElement('span');
-    text.className = 'math-mastery-text';
-    text.textContent = s.seen ? (s.correct + '/' + s.seen) : '—';
-    row.appendChild(name);
-    row.appendChild(bar);
-    row.appendChild(text);
-    termBox.appendChild(row);
+    termBox.appendChild(mathMasteryRow(MATH_COURSE_SHORT[k] || MATH_COURSES[k], s, MATH_COURSES[k]));
   });
   mastery.appendChild(termBox);
   mastery.appendChild(mathWrongPanel());

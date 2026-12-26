@@ -75,7 +75,9 @@ check('命令面板有 MRU / 任务分组 / 焦点归还 / 禁用原因源码', 
   && /搜索与替换/.test(read('web/ide-palette.js')) && /审阅与 AI/.test(read('web/ide-palette.js'))
   && /终端与运行/.test(read('web/ide-palette.js')) && /预览与导出/.test(read('web/ide-palette.js'))
   && /restoreFocus/.test(read('web/ide-palette.js'))
-  && /aria-disabled/.test(read('web/ide-palette.js')) && /hkLabelList/.test(read('web/ide-palette.js')));
+  && /aria-disabled/.test(read('web/ide-palette.js'))
+  && (/hkLabelList/.test(read('web/ide-palette.js'))
+    || (/ideHkText/.test(read('web/ide-palette.js')) && /hkLabelList/.test(read('web/ide-core.js')))));
 const paletteP2 = read('web/ide-palette.js');
 const phase2Html = read('web/index.html');
 check('Phase 2 C：命令面板任务分组计数 / 当前上下文推荐 / 空结果下一步',

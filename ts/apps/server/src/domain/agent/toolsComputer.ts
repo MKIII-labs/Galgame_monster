@@ -23,6 +23,7 @@ import * as trace from "../computer/trace.ts";
 import { cleanSandbox } from "../agent.ts";
 import { isDict } from "@gm/shared/util";
 import { intOf as intOr } from "@gm/shared/util";
+export { computerCallText as computerToolText } from "./computerText.ts";
 type Dict = Record<string, unknown>;
 /** 工具结果：桌面路径返回 Promise，外部命令桥同步返回。 */
 type ComputerText = string | Promise<string>;
@@ -213,35 +214,7 @@ export function tComputerResize(root: unknown, args: unknown, _allowOutside = fa
 export function tComputerTabs(root: unknown, args: unknown, _allowOutside = false, deps: ComputerDeps = {},): ComputerText {
   return dispatchComputer("computer_tabs", root, args, deps);
 }
-/** Computer Use 的动作摘要（审批卡与工具卡共用）。 */
-export function computerToolText(name: string, args: unknown): string {
-  const a = isDict(args) ? args : {};
-  if (name === "computer_open") return "打开网页：" + (a["url"] || "（未指定）");
-  if (name === "computer_see") return "查看页面元素";
-  if (name === "computer_act") {
-    const act = a["action"] || "?";
-    const ref = a["ref"];
-    const val = a["value"];
-    let pos = "";
-    if (a["x"] !== null && a["x"] !== undefined && a["y"] !== null && a["y"] !== undefined) {
-      pos = ` (${a["x"]},${a["y"]})`;
-    }
-    let tail = "";
-    if (act === "type") tail = ` 输入 ${String(val ?? "").length} 字`;
-    else if (act === "press") tail = " 按键 " + (val || "Enter");
-    else if (act === "scroll") tail = " " + (val || 600) + " 像素";
-    return `操作页面：${act}${ref ? ` [${ref}]` : ""}${pos}${tail}`;
-  }
-  if (name === "computer_read") return "读取页面：" + (a["kind"] || "console");
-  if (name === "computer_shot") return "截图并让视觉模型描述当前页面";
-  if (name === "computer_windows") return "列出可操作的桌面窗口";
-  if (name === "computer_resize") {
-    if (a["reset"]) return "恢复浏览器视口";
-    return `设置浏览器视口：${a["width"] ?? "?"}×${a["height"] ?? "?"}`;
-  }
-  if (name === "computer_tabs") return "浏览器标签页：" + (a["action"] || "list");
-  return name;
-}
+/** Computer Use 的动作摘要（审批卡与工具卡共用，见 ./computerText.ts）。 */
 /**
  * Computer Use 的审批预判：站点授权 / 危险动作。
  *

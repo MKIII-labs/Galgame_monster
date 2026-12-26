@@ -3136,19 +3136,23 @@ function _searchFaviconImg(urls, textEl, host) {
   setSrc(cachedIdx >= 0 ? cachedIdx : 0);
   return img;
 }
-function _searchFaviconNode(box, host) {
+/** 搜索来源 favicon 节点：主框与结果列表共用同一结构，只差 class 前缀与图标 URL。 */
+function _searchFavNode(host, cls, imgUrls) {
   const s = document.createElement('span');
-  s.className = 'search-favicon';
+  s.className = cls;
   s.style.setProperty('--fv', _searchFavColor(host));
   s.title = host;
   const t = document.createElement('span');
-  t.className = 'search-favicon-text';
+  t.className = cls + '-text';
   t.textContent = _searchFavInitial(host);
   s.appendChild(t);
-  const src = (box._favUrlByHost && box._favUrlByHost[host]) || host;
-  const img = _searchFaviconImg(_searchFaviconUrls(src), t, host);
+  const img = _searchFaviconImg(imgUrls, t, host);
   if (img) s.appendChild(img);
   return s;
+}
+function _searchFaviconNode(box, host) {
+  const src = (box._favUrlByHost && box._favUrlByHost[host]) || host;
+  return _searchFavNode(host, 'search-favicon', _searchFaviconUrls(src));
 }
 function searchAddFavicon(box, url) {
   const host = _searchHost(url);
@@ -3373,17 +3377,7 @@ function _searchItemsOf(box) {
 }
 function _searchResultFavicon(it) {
   const host = _searchHost(it && it.url) || String((it && it.site) || '');
-  const s = document.createElement('span');
-  s.className = 'search-result-fav';
-  s.style.setProperty('--fv', _searchFavColor(host));
-  s.title = host;
-  const t = document.createElement('span');
-  t.className = 'search-result-fav-text';
-  t.textContent = _searchFavInitial(host);
-  s.appendChild(t);
-  const img = _searchFaviconImg(_searchFaviconUrls(it && it.url), t, host);
-  if (img) s.appendChild(img);
-  return s;
+  return _searchFavNode(host, 'search-result-fav', _searchFaviconUrls(it && it.url));
 }
 function _searchResultNode(it, i) {
   const url = String((it && it.url) || '');
@@ -4260,6 +4254,19 @@ function planFill(card, plan) {
   card.classList.toggle('all-done', steps.length > 0 && done === steps.length);
 }
 // 流式更新：同一个 row 复用同一张卡，只刷新内容
+/** 卡片优先插到正文上方；没有可用正文节点时退回行尾。 */
+function insertBeforeContent(row, card) {
+  if (row._content && row._content.parentNode === row._wrap) {
+    row._wrap.insertBefore(card, row._content);
+  } else if (row._wrap) {
+    row._wrap.appendChild(card);
+  }
+}
+/** 复核类卡片插到工具区之后；没有工具区就接到行尾。 */
+function insertAfterToolsBox(row, wrap, card) {
+  if (row._toolsBox && row._toolsBox.parentNode === wrap) wrap.insertBefore(card, row._toolsBox.nextSibling);
+  else wrap.appendChild(card);
+}
 function planRender(row, plan, note) {
   if (!row) return;
   const isArr = Array.isArray(plan);
@@ -4269,11 +4276,7 @@ function planRender(row, plan, note) {
   let card = row._planCard;
   if (!card) {
     card = buildPlanCard(full, true);
-    if (row._content && row._content.parentNode === row._wrap) {
-      row._wrap.insertBefore(card, row._content);     // 计划在正文上方
-    } else if (row._wrap) {
-      row._wrap.appendChild(card);
-    }
+    insertBeforeContent(row, card);     // 计划在正文上方
     row._planCard = card;
     row._planNote = note || '';
   }
@@ -4285,9 +4288,7 @@ function planRender(row, plan, note) {
   setSessionPlan(full);            // 右侧检查器的计划面板同步进度
   // 同一会话只留一张「活卡」：续跑接管后旧块的卡自动折叠，避免两张展开的卡同时存在
   planMarkLive(card);
-  if (typeof applyRunEnvelope === 'function') {
-    try { applyRunEnvelope(row, full); } catch (e) { /* 运行头增强失败不影响计划展示 */ }
-  }
+  window.gmCallHook('applyRunEnvelope', row, full);
 }
 /* 继承卡标记：接管 / 续跑新起的行里，计划是从上一轮继承来的，标题旁挂一个「续」徽标 */
 function planMarkCarried(card) {
@@ -4896,9 +4897,7 @@ function acceptanceReviewRender(row, report, replay) {
   renderRowReviewCards(row);
   const idx = replay ? (row._reviewNodes || []).length : list.length - 1;
   appendReviewTimelineNode(row, report, !!flags[idx]);
-  if (!replay && typeof applyRunEnvelope === 'function') {
-    try { applyRunEnvelope(row, row._plan || null, row._runMeta || null); } catch (e) { /* 刷新阶段统计失败不影响展示 */ }
-  }
+  if (!replay) window.gmCallHook('applyRunEnvelope', row, row._plan || null, row._runMeta || null);
 }
 /* ---------- 验收申诉裁决卡（主模型申诉 → 验收代理裁决） ---------- */
 const CHALLENGE_LABEL = {
@@ -4934,11 +4933,7 @@ function acceptanceChallengeRender(row, obj) {
       + '<span class="review-ico">' + icon(arbitrate ? 'alert' : 'check') + '</span><span class="review-verdict">'
       + (arbitrate ? '申诉未被采纳 · 需要你裁决' : '申诉已由验收代理裁决') + '</span></div>'
     + (rows ? '<div class="review-crits">' + rows + '</div>' : '');
-  if (row._toolsBox && row._toolsBox.parentNode === wrap) {
-    wrap.insertBefore(card, row._toolsBox.nextSibling);
-  } else {
-    wrap.appendChild(card);
-  }
+  insertAfterToolsBox(row, wrap, card);
 }
 /* ---------- 计划完成判据修订卡（done_when 中途变更） ---------- */
 function planRevisedRender(row, obj) {
@@ -4957,11 +4952,7 @@ function planRevisedRender(row, obj) {
     + (ch.reason ? '<div class="plan-revised-reason">原因：'
       + escapeHtml(String(ch.reason)) + '</div>' : '')
     + '</div>';
-  if (row._toolsBox && row._toolsBox.parentNode === wrap) {
-    wrap.insertBefore(card, row._toolsBox.nextSibling);
-  } else {
-    wrap.appendChild(card);
-  }
+  insertAfterToolsBox(row, wrap, card);
 }
 /* ---------- 工作流卡（run_workflow）：节点状态 + 暂停 / 继续 / 取消 ---------- */
 const WF_MARK = { done: '✓', failed: '✗', skipped: '⏭', running: '●', pending: '○' };
@@ -4999,11 +4990,7 @@ function workflowRender(row, wf) {
     card = document.createElement('div');
     card.className = 'wf-card';
     card.innerHTML = '<div class="wf-head"><span class="wf-title"></span><span class="wf-meta"></span></div><div class="wf-body"></div><div class="wf-actions"></div>';
-    if (row._content && row._content.parentNode === row._wrap) {
-      row._wrap.insertBefore(card, row._content);      // 工作流在正文上方
-    } else if (row._wrap) {
-      row._wrap.appendChild(card);
-    }
+    insertBeforeContent(row, card);      // 工作流在正文上方
     row._wfCard = card;
   }
   const steps = wf.steps || [];
@@ -5927,6 +5914,57 @@ function askNetFailure(e) {
   const s = String((e && (e.message || e.name)) || e || '');
   return /Failed to fetch|NetworkError|Load failed|network error|ERR_CONNECTION|ECONN|ENOTFOUND|ETIMEDOUT|timeout/i.test(s);
 }
+/** 提问 / 操作卡倒计时：返回 interval id；没有截止时间返回 0。 */
+function askStartCountdown(timerEl, expiresAt, onExpire, urgent) {
+  if (!(expiresAt > 0)) return 0;
+  const tick = () => {
+    const left = expiresAt - Date.now();
+    if (left <= 0) { onExpire(); return; }
+    const s = Math.ceil(left / 1000);
+    if (timerEl) {
+      timerEl.textContent = '剩 ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+      if (urgent) timerEl.classList.toggle('urgent', left <= 60000);
+    }
+  };
+  tick();
+  return setInterval(tick, 1000);
+}
+/** 提问卡 / 操作卡提交或让 AI 决定：统一加载态、慢请求提示、失败恢复与超时切换。
+    返回 'ok' | 'fail' | 'finished'（卡片已失效 / 已收尾）。 */
+async function askRunRequest(card, opts) {
+  const controls = opts.controls();
+  const prevDisabled = controls.map((el) => el.disabled);
+  const slowTimer = setTimeout(() => { askCardSetWait(card, opts.slowText, 'busy'); }, 8000);
+  opts.setSubmitting(true);
+  card.classList.add('is-submitting');
+  card.setAttribute('aria-busy', 'true');
+  controls.forEach((el) => { el.disabled = true; });
+  if (opts.onStart) opts.onStart();
+  askCardSetWait(card, opts.busyText, 'busy');
+  try {
+    await opts.call();
+  } catch (e) {
+    clearTimeout(slowTimer);
+    opts.setSubmitting(false);
+    card.classList.remove('is-submitting');
+    card.removeAttribute('aria-busy');
+    if (opts.isFinished()) return 'finished';
+    controls.forEach((el, i) => { el.disabled = prevDisabled[i]; });
+    if (opts.onRestore) opts.onRestore();
+    if (/超时|取消/.test(String(e.message || ''))) opts.onExpired();
+    else {
+      const net = askNetFailure(e);
+      askCardSetWait(card, net ? opts.netFail : opts.failText, 'error');
+      toast((net ? '网络异常，' : '') + opts.toastFail + '：' + (e.message || e), 'error');
+    }
+    return 'fail';
+  }
+  clearTimeout(slowTimer);
+  opts.setSubmitting(false);
+  card.classList.remove('is-submitting');
+  card.removeAttribute('aria-busy');
+  return opts.isFinished() ? 'finished' : 'ok';
+}
 /* 「等待用户操作」卡：这一步只能由用户在本机亲手完成（登录 / 扫码 / 装依赖 /
    点系统弹窗 / 插设备）。卡片只给「我已完成」「无法完成」两个出口，
    agent 在后台阻塞等待提交结果，点完再继续往下做。 */
@@ -5986,38 +6024,17 @@ function buildActionCard(list, qid, meta) {
   const submit = async (answer) => {
     if (card.dataset.done || submitting) return;
     const arr = list.map((q) => ({ question: q.question, answer: answer }));
-    const btns = Array.from(card.querySelectorAll('.act-actions button'));
-    const prevDisabled = btns.map((b) => b.disabled);
-    const slowTimer = setTimeout(() => { if (submitting) askCardSetWait(card, '网络较慢，仍在提交你的操作…', 'busy'); }, 8000);
     if (qid) {
-      submitting = true;
-      card.classList.add('is-submitting');
-      card.setAttribute('aria-busy', 'true');
-      btns.forEach((b) => { b.disabled = true; });
-      askCardSetWait(card, '正在提交你的操作…', 'busy');
-      try {
-        await api('/api/agent/answer', { qid: qid, answers: arr.map((x) => x.answer) });
-      } catch (e) {
-        // 超时 / qid 失效：切成「已超时」；其它错误恢复可点，允许重试
-        clearTimeout(slowTimer);
-        submitting = false;
-        card.classList.remove('is-submitting');
-        card.removeAttribute('aria-busy');
-        if (card.dataset.done) return;   // 提交期间已超时：保持失效态，不再恢复可点
-        btns.forEach((b, i) => { b.disabled = prevDisabled[i]; });
-        if (/超时|取消/.test(String(e.message || ''))) markExpired();
-        else {
-          const net = askNetFailure(e);
-          askCardSetWait(card, net ? '网络异常，操作尚未送达，请检查连接后重试' : '操作尚未送达，请重试', 'error');
-          toast((net ? '网络异常，' : '') + '提交失败：' + (e.message || e), 'error');
-        }
-        return;
-      }
-      clearTimeout(slowTimer);
-      submitting = false;
-      card.classList.remove('is-submitting');
-      card.removeAttribute('aria-busy');
-      if (card.dataset.done) return;
+      // 超时 / qid 失效：切成「已超时」；其它错误恢复可点，允许重试
+      const res = await askRunRequest(card, {
+        controls: () => Array.from(card.querySelectorAll('.act-actions button')),
+        slowText: '网络较慢，仍在提交你的操作…', busyText: '正在提交你的操作…',
+        call: () => api('/api/agent/answer', { qid: qid, answers: arr.map((x) => x.answer) }),
+        isFinished: () => !!card.dataset.done, setSubmitting: (v) => { submitting = v; },
+        onExpired: markExpired,
+        netFail: '网络异常，操作尚未送达，请检查连接后重试', failText: '操作尚未送达，请重试', toastFail: '提交失败',
+      });
+      if (res !== 'ok') return;
     }
     card.dataset.done = '1';
     releaseAskCard(qid);
@@ -6028,19 +6045,7 @@ function buildActionCard(list, qid, meta) {
     askCardEmit(card, 'gm-ask-answered', { qid: qid || '', kind: 'answer' });
     scrollToBottom(true);
   };
-  if (qid && expiresAt > 0) {
-    const tick = () => {
-      const left = expiresAt - Date.now();
-      if (left <= 0) { markExpired(); return; }
-      const s = Math.ceil(left / 1000);
-      if (timerEl) {
-        timerEl.textContent = '剩 ' + Math.floor(s / 60) + ':'
-          + String(s % 60).padStart(2, '0');
-      }
-    };
-    tick();
-    timer = setInterval(tick, 1000);
-  }
+  if (qid) timer = askStartCountdown(timerEl, expiresAt, markExpired, false);
   card.querySelector('.act-done').onclick = () => submit('已完成');
   card.querySelector('.act-fail').onclick = () => submit('无法完成');
   return card;
@@ -6373,47 +6378,26 @@ function buildAskGroup(qs, qid, meta) {
     const answers2 = list.map((q, i) => ({ question: q.question, answer: ((answers[i] || '').trim() || '（未回答）') }));
     if (qid) {
       // 提交期间锁住卡片控件并给出加载态；失败/超时恢复可操作，避免重复提交
-      const controls = Array.from(card.querySelectorAll('button, textarea, input'));
-      const prevDisabled = controls.map((el) => el.disabled);
       const sendPrev = send.textContent;
       const submitAllPrev = submitAll.textContent;
-      const slowTimer = setTimeout(() => { if (submitting) askCardSetWait(card, '网络较慢，仍在提交你的回答…', 'busy'); }, 8000);
-      submitting = true;
-      card.classList.add('is-submitting');
-      card.setAttribute('aria-busy', 'true');
-      controls.forEach((el) => { el.disabled = true; });
-      if (multi) submitAll.textContent = '提交中…';
-      else send.textContent = '提交中…';
-      askCardSetWait(card, '正在提交你的回答…', 'busy');
-      try {
+      const res = await askRunRequest(card, {
+        controls: () => Array.from(card.querySelectorAll('button, textarea, input')),
+        slowText: '网络较慢，仍在提交你的回答…', busyText: '正在提交你的回答…',
         // 先提交再改 UI：失败时卡片保持可操作，允许重试
-        const att = attPayload();
-        const body = { qid: qid, answers: answers };
-        if (att.images.length) body.images = att.images;
-        if (att.docs.length) body.docs = att.docs;
-        await api('/api/agent/answer', body);
-      } catch (e) {
-        clearTimeout(slowTimer);
-        submitting = false;
-        card.classList.remove('is-submitting');
-        card.removeAttribute('aria-busy');
-        if (card.dataset.done || expired) return;   // 提交期间已超时：保持失效态
-        controls.forEach((el, i) => { el.disabled = prevDisabled[i]; });
-        send.textContent = sendPrev;
-        submitAll.textContent = submitAllPrev;
-        if (/超时|取消/.test(String(e.message || ''))) markExpired();
-        else {
-          const net = askNetFailure(e);
-          askCardSetWait(card, net ? '网络异常，回答尚未送达，请检查连接后重试' : '回答尚未送达，请重试', 'error');
-          toast((net ? '网络异常，' : '') + '回答提交失败：' + (e.message || e), 'error');
-        }
-        return;
-      }
-      clearTimeout(slowTimer);
-      submitting = false;
-      card.classList.remove('is-submitting');
-      card.removeAttribute('aria-busy');
-      if (card.dataset.done || expired) return;
+        call: async () => {
+          const att = attPayload();
+          const body = { qid: qid, answers: answers };
+          if (att.images.length) body.images = att.images;
+          if (att.docs.length) body.docs = att.docs;
+          await api('/api/agent/answer', body);
+        },
+        isFinished: () => !!card.dataset.done || expired, setSubmitting: (v) => { submitting = v; },
+        onStart: () => { if (multi) submitAll.textContent = '提交中…'; else send.textContent = '提交中…'; },
+        onRestore: () => { send.textContent = sendPrev; submitAll.textContent = submitAllPrev; },
+        onExpired: markExpired,
+        netFail: '网络异常，回答尚未送达，请检查连接后重试', failText: '回答尚未送达，请重试', toastFail: '回答提交失败',
+      });
+      if (res !== 'ok') return;
     }
     card.dataset.done = '1';
     releaseAskCard(qid);
@@ -6448,36 +6432,15 @@ function buildAskGroup(qs, qid, meta) {
   if (dismissBtn) {
     dismissBtn.onclick = async () => {
       if (card.dataset.done || expired || submitting) return;
-      const controls = Array.from(card.querySelectorAll('button, textarea, input'));
-      const prevDisabled = controls.map((el) => el.disabled);
-      const slowTimer = setTimeout(() => { if (submitting) askCardSetWait(card, '网络较慢，仍在提交你的选择…', 'busy'); }, 8000);
-      submitting = true;
-      card.classList.add('is-submitting');
-      card.setAttribute('aria-busy', 'true');
-      controls.forEach((el) => { el.disabled = true; });
-      askCardSetWait(card, '正在交给 AI 决定…', 'busy');
-      try {
-        await api('/api/agent/ask/dismiss', { qid: qid });
-      } catch (e) {
-        clearTimeout(slowTimer);
-        submitting = false;
-        card.classList.remove('is-submitting');
-        card.removeAttribute('aria-busy');
-        if (card.dataset.done || expired) return;
-        controls.forEach((el, i) => { el.disabled = prevDisabled[i]; });
-        if (/超时|取消/.test(String(e.message || ''))) markExpired();
-        else {
-          const net = askNetFailure(e);
-          askCardSetWait(card, net ? '网络异常，选择尚未送达，请检查连接后重试' : '操作尚未送达，请重试', 'error');
-          toast((net ? '网络异常，' : '') + '操作失败：' + (e.message || e), 'error');
-        }
-        return;
-      }
-      clearTimeout(slowTimer);
-      submitting = false;
-      card.classList.remove('is-submitting');
-      card.removeAttribute('aria-busy');
-      if (card.dataset.done || expired) return;
+      const res = await askRunRequest(card, {
+        controls: () => Array.from(card.querySelectorAll('button, textarea, input')),
+        slowText: '网络较慢，仍在提交你的选择…', busyText: '正在交给 AI 决定…',
+        call: () => api('/api/agent/ask/dismiss', { qid: qid }),
+        isFinished: () => !!card.dataset.done || expired, setSubmitting: (v) => { submitting = v; },
+        onExpired: markExpired,
+        netFail: '网络异常，选择尚未送达，请检查连接后重试', failText: '操作尚未送达，请重试', toastFail: '操作失败',
+      });
+      if (res !== 'ok') return;
       const arr = list.map((q) => ({ question: q.question, answer: '（由 AI 自行决定）' }));
       card.dataset.done = '1';
       releaseAskCard(qid);
@@ -6536,20 +6499,7 @@ function buildAskGroup(qs, qid, meta) {
   };
   // 等待倒计时：只在「后端还在等回答」的卡片上出现
   const expiresAt = Number(meta.expiresAt || 0);
-  if (qid && expiresAt > 0) {
-    const tick = () => {
-      const left = expiresAt - Date.now();
-      if (left <= 0) { markExpired(); return; }
-      const s = Math.ceil(left / 1000);
-      if (timerEl) {
-        timerEl.textContent = '剩 ' + Math.floor(s / 60) + ':'
-          + String(s % 60).padStart(2, '0');
-        timerEl.classList.toggle('urgent', left <= 60000);
-      }
-    };
-    tick();
-    timer = setInterval(tick, 1000);
-  }
+  if (qid) timer = askStartCountdown(timerEl, expiresAt, markExpired, true);
   render();
   return card;
 }
@@ -7298,12 +7248,8 @@ function buildAiRow(contentHtml, rawText, index, reasoning, sources, usage, memo
     row._usageEl = u;
     setUsage(u, usage);
   }
-  if (typeof applyRunEnvelope === 'function') {
-    try { applyRunEnvelope(row, plan, runMeta || null); } catch (e) { /* 运行头增强失败不影响历史展示 */ }
-  }
-  if (typeof renderAnswerTldr === 'function') {
-    try { renderAnswerTldr(row, runMeta || null, null); } catch (e) { /* 摘要失败不影响正文 */ }
-  }
+  window.gmCallHook('applyRunEnvelope', row, plan, runMeta || null);
+  window.gmCallHook('renderAnswerTldr', row, runMeta || null, null);
   if (typeof placeRunEvidence === 'function') placeRunEvidence(row);
   return row;
 }
@@ -7357,6 +7303,17 @@ function blockRoleTrusted(b) {
   if (!(Number(b.rv) >= BLOCK_ROLE_TRUSTED_RV)) return false;
   const role = String(b.role || '');
   return role === 'answer' || role === 'narration';
+}
+/** 判定文本块是否过程旁白（历史渲染 / 流式原地收尾共用）。 */
+function blockIsNarration(list, i, allTools) {
+  const b = list[i];
+  if (!b || typeof b !== 'object' || b.kind !== 'text') return false;
+  if (!String(b.text || '').trim()) return false;
+  const role = String(b.role || '');
+  if (typeof blockRoleTrusted === 'function' && blockRoleTrusted(b)) return role === 'narration';
+  if (role === 'answer') return false;
+  if (Number(b.rv) >= 2 && role === 'narration') return true;
+  return typeof textIsNarration === 'function' && textIsNarration(list, i, allTools);
 }
 /* 过程旁白紧凑条目：默认两行摘要，点击 / 键盘展开完整内容；历史与流式收尾共用。 */
 function renderProcNoteNode(node, text, ts, opts) {
@@ -7425,17 +7382,7 @@ function buildBlocksView(blocks, timing, endKind, opts) {
   // 先判定每段文本是不是旁白，并记录每个步骤最后一段旁白：
   // 服务端 role（rv>=7）是唯一事实源；旧消息才回退前端位置规则。
   const trustedRole = list.map((b) => blockRoleTrusted(b));
-  const narrationFlags = list.map((b, i) => {
-    if (!b || typeof b !== 'object' || b.kind !== 'text') return false;
-    if (!String(b.text || '').trim()) return false;
-    const role = String(b.role || '');
-    if (trustedRole[i]) return role === 'narration';
-    // 旧规则只写 role、没有 rv：answer 仍然安全，narration 可能是误判，
-    // 交给修正后的前端规则重算；rv >= 2 才信任服务端的 narration。
-    if (role === 'answer') return false;
-    if (Number(b.rv) >= 2 && role === 'narration') return true;
-    return typeof textIsNarration === 'function' && textIsNarration(list, i, allTools);
-  });
+  const narrationFlags = list.map((_, i) => blockIsNarration(list, i, allTools));
   // 兜底（只处理旧消息 / 未带可信 role 的块，不覆盖服务端 rv>=7 结论）：
   // 1) 回答区缺少结构化长文时，把被误判成旁白的最完整长文提升为正文；
   // 2) 已有前一份正文时，后面的「任务已收尾 / 报告已交付 / 验收已通过」等元描述尾段降为旁白。
@@ -7835,20 +7782,9 @@ function buildAiRowFromBlocks(m, index) {
   row._plan = planCard ? m.plan : null;
   row._planSteps = planCard ? m.plan.steps : [];
   row._acceptanceReports = historyReviews;
-  row._flows = view.flows || [];
-  const lastFlow = view.flows && view.flows.length
-    ? view.flows[view.flows.length - 1] : null;
-  row._flowWrap = lastFlow ? lastFlow.wrap : null;
-  row._flow = lastFlow ? lastFlow.body : null;
-  row._flowHead = lastFlow ? lastFlow.wrap.querySelector('.process-fold-head') : null;
-  row._flowLabel = lastFlow ? lastFlow.wrap.querySelector('.process-fold-title') : null;
-  row._flowMeta = lastFlow ? lastFlow.wrap.querySelector('.process-fold-meta') : null;
-  row._flowTime = null;
-  row._flowCaret = lastFlow ? lastFlow.wrap.querySelector('.process-fold-caret') : null;
+  window.gmAttachFlowRefs(row, view);
   row._runMeta = m.run_meta || null;
-  if (typeof applyRunEnvelope === 'function') {
-    try { applyRunEnvelope(row, m.plan || null, m.run_meta || null); } catch (e) { /* 运行头增强失败不影响历史展示 */ }
-  }
+  window.gmCallHook('applyRunEnvelope', row, m.plan || null, m.run_meta || null);
   // L3 证据与产物：答案尾部固定聚合（复核汇总 + 改动文件 + 来源 + 记忆）
   const ev = ensureRunEvidence(row);
   if (searchBox) (ev || wrap).appendChild(searchBox);
@@ -7904,27 +7840,14 @@ function buildLiveRow(sid, live) {
   row._planCard = planCard;
   row._plan = live.plan || null;
   row._planSteps = planCard ? live.plan.steps : [];
-  row._flows = view.flows || [];
-  const lastFlow = view.flows && view.flows.length
-    ? view.flows[view.flows.length - 1] : null;
-  row._flowWrap = lastFlow ? lastFlow.wrap : null;
-  row._flow = lastFlow ? lastFlow.body : null;
-  row._flowHead = lastFlow ? lastFlow.wrap.querySelector('.process-fold-head') : null;
-  row._flowLabel = lastFlow ? lastFlow.wrap.querySelector('.process-fold-title') : null;
-  row._flowMeta = lastFlow ? lastFlow.wrap.querySelector('.process-fold-meta') : null;
-  row._flowTime = null;
-  row._flowCaret = lastFlow ? lastFlow.wrap.querySelector('.process-fold-caret') : null;
+  window.gmAttachFlowRefs(row, view);
   row._runMeta = live.run_meta || null;
   // 实时快照行同样标成流式中：applyRunEnvelope 靠它避免给未成形的过程再建 plan-only 占位卡
   if (row.dataset) row.dataset.live = '1';
   // 实时快照行（刷新 / 重连时重建）同样先隐藏收尾区，避免显示半截状态
   if (row.dataset && row.dataset.live === '1') row._wrap.classList.add('rf-streaming');
-  if (typeof renderAnswerTldr === 'function') {
-    try { renderAnswerTldr(row, live.run_meta || null, live.end_reason || null); } catch (e) { /* 摘要失败不影响实时展示 */ }
-  }
-  if (typeof applyRunEnvelope === 'function') {
-    try { applyRunEnvelope(row, live.plan || null, live.run_meta || null); } catch (e) { /* 运行头增强失败不影响实时展示 */ }
-  }
+  window.gmCallHook('renderAnswerTldr', row, live.run_meta || null, live.end_reason || null);
+  window.gmCallHook('applyRunEnvelope', row, live.plan || null, live.run_meta || null);
   return row;
 }
 function appendAi(contentHtml, rawText, index, reasoning, sources, usage, memory, opts) {
@@ -8096,9 +8019,7 @@ function rowForMsg(msgs, idx) {
     : buildAiRow(safeRenderMarkdown(m.content), m.content, idx, m.reasoning,
                  m.sources, m.usage, m.memory, m.tools, m.plan, m.run_meta, m.done_at);
   // 答案首屏 TL;DR：优先 run_meta.tldr，其次结束原因摘要（旧消息没有就留空）
-  if (typeof renderAnswerTldr === 'function') {
-    try { renderAnswerTldr(row, m.run_meta || null, m.end_reason || null); } catch (e) { /* 摘要失败不影响正文 */ }
-  }
+  window.gmCallHook('renderAnswerTldr', row, m.run_meta || null, m.end_reason || null);
   // 显式引用已经显示在用户气泡上，这里只保留自动检索的条目，避免重复
   const autoRefs = (m.references || []).filter((r) => r && r.auto);
   if (!Array.isArray(row._acceptanceReports) || !row._acceptanceReports.length) {
@@ -8563,7 +8484,7 @@ function applyTldrUpdate(sid, index, tldr) {
   if (!state.sessions || String(state.sessions.current || '') !== key) return;
   const row = document.querySelector('#chat .msg.ai[data-idx="' + idx + '"]');
   if (row && row._content && typeof renderAnswerTldr === 'function') {
-    try { renderAnswerTldr(row, { tldr: list.slice(), tldr_source: 'ai' }, null); } catch (e) { /* 忽略 */ }
+    window.gmCallHook('renderAnswerTldr', row, { tldr: list.slice(), tldr_source: 'ai' }, null);
     return;
   }
   state._pendingTldr = state._pendingTldr || {};

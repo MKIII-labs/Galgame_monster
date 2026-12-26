@@ -12,10 +12,9 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DATA_DIR } from "@gm/shared";
-import { safeSid as safeSidBase } from "@gm/shared/util";
+import { pyDumps, safeSid as safeSidBase } from "@gm/shared/util";
 import { loadConfig } from "./config.ts";
 import { TOOL_MSG_PREFIX } from "./context.ts";
-import { pyDumps } from "./llm/providers.ts";
 import { findSession, loadSessions } from "./sessions.ts";
 import * as toolTrace from "./toolTrace.ts";
 import { logStorageFailure } from "./logger.ts";
@@ -418,18 +417,7 @@ export function diffText(oldIn: unknown, newIn: unknown, maxChars = DIFF_MAX): s
 function sha1(text: string): string {
   return createHash("sha1").update(text, "utf8").digest("hex");
 }
-function sortedDumps(v: unknown): string {
-  if (v === null || v === undefined) return "null";
-  if (typeof v === "boolean") return v ? "true" : "false";
-  if (typeof v === "number") return Number.isFinite(v) ? String(v) : "NaN";
-  if (typeof v === "string") return JSON.stringify(v);
-  if (Array.isArray(v)) return "[" + v.map(sortedDumps).join(", ") + "]";
-  if (v && typeof v === "object") {
-    return "{" + Object.keys(v as Dict).sort()
-      .map((k) => JSON.stringify(k) + ": " + sortedDumps((v as Dict)[k])).join(", ") + "}";
-  }
-  return JSON.stringify(v);
-}
+const sortedDumps = (v: unknown): string => pyDumps(v, { sortKeys: true });
 interface HeaderState {
   key: [string, string, string];
   th: string;
