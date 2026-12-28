@@ -17,7 +17,7 @@ import { META } from "./registry.ts";
 import { agentToolSchemas, capabilityToolSchemas } from "./schemas.ts";
 type Dict = Record<string, unknown>;
 /** 提示词契约版本：静态段结构变化时递增，轨迹里据此定位行为变化。 */
-export const PROMPT_REVISION = "2026-12-25-p01";
+export const PROMPT_REVISION = "2026-12-28-p01";
 interface IntentHint {
   tool: string;
   args: Record<string, unknown>;
@@ -146,6 +146,19 @@ export function hiddenToolNames(text: unknown, unlocked: Iterable<string> = [],)
   return hiddenTools({
     allowGroups: [...new Set([...groupsForText(text), "utility"])], unlocked: [...unlocked],
   });
+}
+/**
+ * 会话级工具解锁合并：保留历史已解锁组，再并入本轮消息关键词命中的组（只增不减）。
+ * 同一会话跨回合保持工具 schema 稳定，避免每轮按新消息关键词重新隐藏/显示打断前缀缓存。
+ */
+export function sessionToolUnlocked(persisted: Iterable<string>, text: unknown, allowText = true): string[] {
+  const out = new Set<string>();
+  for (const g of persisted) {
+    const s = String(g ?? "").trim();
+    if (s) out.add(s);
+  }
+  if (allowText) for (const g of groupsForText(text)) out.add(g);
+  return [...out];
 }
 /** hidden 集合里实际涉及的组名（用于提示词里的「未挂载」清单）。 */
 function groupNamesOf(hidden: Set<string>): string[] {
@@ -646,17 +659,15 @@ const ASK_PROMPT = ["## 提问工具（可随时使用，与文件 Agent 无关�
   + "卡住时按「作业纪律」第 3 条必须问，不能用「再试一次」代替。", "没有要问的就不要输出这个块。", ].join("\n");
 // 联网搜索工具说明：由**主模型自己**决定要不要搜（不再另开一次「盲判」）。
 // 判据写得比旧版更细，并把「不该搜」的具体场景列出来 —— 这是治「乱搜」的关键。
-const PLAN_PROMPT = ["## 执行计划（update_plan / plan_patch）", "1. 需要动手（改文件 / 跑命令 / 多步分析）先 update_plan；纯聊天、单次只读不要用。",
-  "1.1 **先探索再列计划**：第一次 update_plan 之前，先用 read_file / search_files / "
-  + "fetch_url 把关键上下文读清楚；没读过就列计划只是空想（无需读文件时先说明理由）。"
-  + "如果上下文里已经附了「规划者草案」，可直接据此落卡（按需精简），不必重复整段调研。", "2. 大型任务：goal + done_when + 2–6 个里程碑（每个 2–6 步、独立可验证、有可演示产物）；"
-  + "简单任务 1–8 步。每步 = 动词 + 目标 + verify，有依赖写 deps。", "3. 先做最小可运行闭环，再逐块加深；未知点排最前，先做 spike。",
-  "4. 计划是活文档：发现新事实 / 失败 / 里程碑完成时，用 plan_patch 只改受影响步骤，"
-  + "reason 写原因、log 记发现；不要重发整份，也不要每轮重写。", "5. 完成一步立刻标 done；做不了标 blocked 并写清缺什么。",
-  "6. 批量推进：一轮按「一个里程碑的一个切片」推进 —— 互不依赖的步骤**同一轮一起发工具**"
-  + "（并行调用 / explore 子代理），整片做完再 plan_patch 一次标状态；"
-  + "不要一步一轮，也不要跨里程碑来回跳。", "7. 有 acceptance 验收项时，把对应 id 写进步骤的 accept；整份计划做完后用 plan_patch "
-  + "写 retro（实际结果 / 与计划的偏差 / 可复用经验）。", ].join("\n");
+export const PLAN_PROMPT = ["## 执行计划（update_plan / plan_patch）",
+  "计划卡不是待办清单：先定义「什么算完成」，再分解；每一步都要能验证。简单任务可以轻，复杂任务才用完整结构。",
+  "1. 何时用：需要动手（改文件 / 跑命令 / 多步分析）先 update_plan；纯聊天、单次只读不要用。**先探索再列计划**：先用 read_file / search_files / fetch_url 读清关键上下文，只做最小必要探索，不要过度调研（无需读文件时先说明理由）。有「规划者草案」可参考，但要按当前上下文核对、精简后再落卡。",
+  "2. 结果先行：goal 一句话写清交付什么、改变什么（不写活动）；done_when 给 3–5 条**可判定**完成判据，每条带可观察证据（命令 / 测试 / 指标阈值 / 可演示产物 / 评审对象），不写「功能正常 / 体验良好」这类空话。",
+  "3. 粒度适中：复杂任务用 2–6 个里程碑（用户可见、可独立验收的交付物），每个 2–6 步；简单任务直接 1–8 步，不要硬拆里程碑，也不要为凑完整而加步骤。第一步要小到能尽快产出可检查结果；未知最多的点排最前，先 spike。",
+  "4. 每步可验证：text = 动词 + 对象 + 产出（具体到文件 / 接口 / 行为）；**每步都要写 verify**（命令 / 测试 / 文件:行号 / 指标 / 评审等可执行方式，不写「检查一下 / 确保正常」）。有依赖写 deps，有验收项写 accept；互不依赖的步骤同一轮并行做。",
+  "5. 预演失败（30 秒 pre-mortem）：动笔前想 1–3 个最可能失败路径，用短句把对应 if-then 预案 / 停止条件写进 note（放不下就留最可能的一条，并写进相关步骤 verify）；做不了标 blocked 并写清缺什么，不要用同样方法反复试。",
+  "6. 活文档：发现新事实 / 失败 / 里程碑完成 / 用户改需求 → 用 plan_patch 只改受影响步骤，reason 写原因、log 记发现（kind=discovery）；不重发整份，也不每轮重写。一轮按「一个里程碑的一个切片」批量推进，整片做完再 plan_patch 一次标状态；不要一步一轮或跨里程碑来回跳。",
+  "7. 状态与复盘：完成一步立刻标 done（有证据写 ref / accept）；全部完成后用 plan_patch 写 retro：①实际结果与证据 ②与计划的偏差 / 假设 ③可复用经验。不要用步数 / 速度替代质量；质量、安全、成本红线写进 done_when 或 note。", ].join("\n");
 // 显式收尾（对齐 Trae 的 task_done）：只写正文不算完成，必须调用 finish。
 const FINISH_PROMPT = ["## 收尾（finish）",
   "用过工具就必须调 `finish`（summary 写清交付了什么），只写正文会被判未完成并叫回来；"

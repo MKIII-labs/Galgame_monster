@@ -6,7 +6,8 @@
 import { listAgents } from "./agentDefs.ts";
 import * as delegate from "./delegate.ts";
 import type { ExploreCtx } from "./explore.ts";
-import { asStr as str } from "@gm/shared/util";
+import { planBrief } from "./agent/plan.ts";
+import { asStr as str, isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 const READ_TOOLS = new Set(["read_file", "read_files", "list_dir", "search_files", "search_code",
   "repo_map", "code_context", "impact", "find_symbol", "lsp_diagnostics", "lsp_definition", "lsp_references", "lsp_hover",
@@ -75,10 +76,14 @@ export function routeHint(toolLog: unknown): string {
 export function planPrompt(goal: unknown): string {
   return "为用户请求做执行前规划。只读，不要改文件、不要执行命令。\n"
     + `用户请求：\n${str(goal).slice(0, 2000)}\n\n`
-    + "先读必要文件确认现状，再输出**严格 JSON**（不要代码围栏、不要额外解释）：\n"
-    + '{"goal":"一句话目标","done_when":["可验证的完成判据"],"milestones":[{"title":"里程碑","done_when":"该里程碑的判据","steps":[{"text":"做什么","verify":"怎么验证","files":["主要文件"],"risk":"风险或空"}]}],"risks":["整体风险"],"decisions":["需要用户拍板的点"]}\n'
-    + "最多 6 个里程碑、每个里程碑 2–6 步；没有的字段给空数组。"
-    + "不要复述用户请求。";
+    + "先读必要文件确认现状（只做最小必要探索），再输出**严格 JSON**（不要代码围栏、不要额外解释）：\n"
+    + '{"goal":"一句话结果目标（交付什么 / 改变什么）","done_when":["3–5 条可判定的完成判据，每条含可观察证据（测试 / 指标 / 产物）"],'
+    + '"steps":[{"text":"动词+对象+产出（具体到文件 / 接口）","verify":"可执行的验证方式（命令 / 测试 / 行号 / 指标 / 评审）","files":["主要文件"],"risk":"失败路径或空"}],'
+    + '"milestones":[{"title":"用户可见、可独立验收的交付物","done_when":"该里程碑的验收判据（含证据）","steps":[{"text":"...","verify":"...","files":["..."],"risk":"..."}]}],'
+    + '"risks":["事前验尸：前 1–3 个最可能失败路径及 if-then 预案"],"decisions":["需要用户拍板的点"]}\n'
+    + "结构二选一（至少填一个，不能都空）：只有 1–8 步能完成的中小任务用 steps（milestones 留空）；"
+    + "涉及多文件 / 多模块 / 多阶段（如调研→实现→测试→文档）的复杂任务用 milestones（2–6 个，每个 2–6 步，不要只有 1 步的里程碑；steps 留空）。"
+    + "不要为凑结构造步骤，也不复述用户请求；没有的字段给空数组。";
 }
 /** 把 planner 的 JSON 草案解析成 update_plan 的参数；解析失败返回 null。 */
 export function plannerPlanArgs(text: unknown): Dict | null {
@@ -94,6 +99,20 @@ export function plannerPlanArgs(text: unknown): Dict | null {
   } catch {
     return null;
   }
+}
+/** planner 草案 → 注入主上下文的摘要：计划一行 + 风险与待拍板项（不丢原草案里的 risks/decisions）。 */
+export function plannerBrief(args: unknown, plan: unknown): string {
+  const lines: string[] = [];
+  const brief = planBrief(plan);
+  if (brief) lines.push(brief);
+  const a = isDict(args) ? args : {};
+  const list = (v: unknown): string[] => (Array.isArray(v) ? v : [])
+    .map((x) => str(x).trim()).filter(Boolean).slice(0, 3);
+  const risks = list(a["risks"]);
+  const decisions = list(a["decisions"]);
+  if (risks.length) lines.push("事前验尸风险：" + risks.join("；"));
+  if (decisions.length) lines.push("需要用户拍板：" + decisions.join("；"));
+  return lines.join("\n");
 }
 /** 把 planner 的结论包成注入主上下文的提示（草案，不直接落库）。 */
 export function planNote(text: unknown): string {

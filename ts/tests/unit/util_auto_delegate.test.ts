@@ -4,7 +4,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import {
-  firstText, planNote, plannerPlanArgs, planPrompt, planWorthy, readStreak,
+  firstText, planNote, plannerBrief, plannerPlanArgs, planPrompt, planWorthy, readStreak,
   reviewPrompt, routeHint,
 } from "../../apps/server/src/domain/autoDelegate.ts";
 
@@ -38,9 +38,19 @@ describe("auto delegate", () => {
     expect(plannerPlanArgs("")).toBeNull();
   });
 
-  test("planPrompt / planNote / reviewPrompt", () => {
-    expect(planPrompt("实现 X")).toContain("用户请求：\n实现 X");
+  test("planPrompt / planNote / plannerBrief / reviewPrompt", () => {
+    const prompt = planPrompt("实现 X");
+    expect(prompt).toContain("用户请求：\n实现 X");
+    expect(prompt).toContain("可判定的完成判据");
+    expect(prompt).toContain("事前验尸");
     expect(planNote("草案")).toContain("【规划者草案");
+    const brief = plannerBrief(
+      { risks: ["如果依赖服务不可用，则先本地缓存", "第二条"], decisions: ["选方案 A"] },
+      { goal: "交付登录页", steps: [{ id: "S1", text: "实现登录表单", status: "pending" }] },
+    );
+    expect(brief).toContain("【当前计划】0/1");
+    expect(brief).toContain("事前验尸风险：");
+    expect(brief).toContain("需要用户拍板：选方案 A");
     const p = reviewPrompt("目标", "已改 a.ts", [
       { tool: "write_file", write: true, args: { path: "a.ts" } },
       { tool: "read_file", args: { path: "b.ts" } },

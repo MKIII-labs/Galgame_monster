@@ -23,6 +23,7 @@ import {
   PROMPT_REVISION,
   reminderHint,
   searchToolGroups,
+  sessionToolUnlocked,
   stockHint,
   toolDecisionPrompt,
   visualPrompt,
@@ -353,6 +354,20 @@ describe("工具名口径", () => {
     expect(out).not.toContain("卡住的判定");
   });
 
+  test("执行计划提示词：结果先行、可验证、风险预案、活文档", () => {
+    const out = buildAgentPrompt({ agent_enabled: true, sandbox: box }, { nativeTools: true });
+    const start = out.indexOf("## 执行计划");
+    const end = out.indexOf("## 收尾（finish）");
+    const plan = out.slice(start, end > start ? end : undefined);
+    expect(plan).toContain("done_when");
+    expect(plan).toContain("可观察证据");
+    expect(plan).toContain("verify");
+    expect(plan).toContain("pre-mortem");
+    expect(plan).toContain("blocked");
+    expect(plan).toContain("retro");
+    expect(plan).toContain("plan_patch");
+  });
+
   test("提示词契约版本与固定段预算", () => {
     expect(PROMPT_REVISION).toMatch(/^\d{4}-\d{2}-\d{2}/);
     const chat = buildAgentPrompt({});
@@ -386,5 +401,20 @@ describe("工具名口径", () => {
     expect(native).toContain("任务步骤专用");
     expect(native).toContain("llm.generate");
     expect(native).not.toContain("用聊天模型生成一段文本");
+  });
+});
+
+describe("sessionToolUnlocked 会话级工具解锁", () => {
+  test("保留历史已解锁组，只并入本轮关键词命中的组", () => {
+    expect(sessionToolUnlocked(["visual"], "普通文本", true)).toEqual(["visual"]);
+    expect(sessionToolUnlocked(["visual"], "提醒我明早八点", true)).toEqual(["visual", "utility"]);
+  });
+
+  test("allowText=false（工具关闭）时只保留历史已解锁组", () => {
+    expect(sessionToolUnlocked(["visual"], "提醒我", false)).toEqual(["visual"]);
+  });
+
+  test("去重并过滤空值", () => {
+    expect(sessionToolUnlocked(["visual", "visual", " "], "提醒", true)).toEqual(["visual", "utility"]);
   });
 });

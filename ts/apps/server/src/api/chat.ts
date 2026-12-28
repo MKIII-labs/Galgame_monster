@@ -22,10 +22,11 @@ import {
   PLAN_MAX_STEPS, PLAN_MAX_TEXT, PLAN_MAX_VERIFY, PLAN_REVIEW_TIMEOUT, planResultText, planSse, waitPlanReview,
 } from "../domain/agent/plan.ts";
 import {
-  firstText, planNote, plannerPlanArgs, planPrompt, planWorthy, reviewNote, reviewPrompt, routeHint, routingBlock, runAgent,
+  firstText, planNote, plannerBrief, plannerPlanArgs, planPrompt, planWorthy, reviewNote, reviewPrompt, routeHint, routingBlock, runAgent,
 } from "../domain/autoDelegate.ts";
 import {
   buildAgentPrompt, capHint, hiddenToolNames, intentHint, intentHintPrompt, PROMPT_REVISION, protoBlock, searchToolGroups,
+  sessionToolUnlocked,
 } from "../domain/agent/prompt.ts";
 import {
   FORMAT_TOOLS, GIT_READ_TOOLS, GIT_WRITE_TOOLS, PREFETCH_READ_TOOLS, READ_BEFORE_WRITE,
@@ -994,7 +995,16 @@ async function runTurn(args: TurnArgs): Promise<void> {
   }
   // 工具说明与 schema 同口径：否则会出现「提示词提到联网 / 工具名，但清单里没有」。
   // 工具组按本轮用户消息的关键词挂载（utility 常驻），其余靠 tool_search 解锁。
-  const initialHidden = toolsOn ? hiddenToolNames(content, []) : null;
+  // 会话级工具解锁：已解锁组跨回合保留（只增不减），避免每轮按新消息关键词重新隐藏/显示，
+  // 导致工具 schema（请求前缀的一部分）变化、整段前缀缓存失效。
+  const persistedUnlocked = Array.isArray(row["tool_unlocked"])
+    ? [...new Set((row["tool_unlocked"] as unknown[]).map((g) => String(g ?? "").trim()).filter(Boolean))]
+    : [];
+  const mergedUnlocked = sessionToolUnlocked(persistedUnlocked, content, toolsOn);
+  const sessionUnlocked = new Set<string>(mergedUnlocked);
+  let toolUnlockedDirty = mergedUnlocked.length !== persistedUnlocked.length;
+  if (toolUnlockedDirty) row["tool_unlocked"] = mergedUnlocked;
+  const initialHidden = toolsOn ? hiddenToolNames(content, sessionUnlocked) : null;
   let agentPrompt = "";
   // 本地轻量模型也注入最小纪律（buildAgentPrompt 内部会走精简分支）
   if (nativeAllowed || lightChatIsLocal(cfg)) {
@@ -2064,7 +2074,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
       const pargs = plannerPlanArgs(text);
       if (pargs) {
         const [plan, perr] = normalizePlan(pargs);
-        if (plan && !perr) text = planBrief(plan);
+        if (plan && !perr) text = plannerBrief(pargs, plan);
       }
       const note = planNote(text);
       if (note) attachDynTail(messages, note, "");
@@ -2244,7 +2254,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
     const nowSig = [...toolUnlock].sort().join("|");
     if (baseTools.length && nowSig !== unlockSig) {
       unlockSig = nowSig;
-      const hidden = toolsOn ? hiddenToolNames(content, toolUnlock) : new Set<string>();
+      const hidden = toolsOn ? hiddenToolNames(content, [...sessionUnlocked, ...toolUnlock]) : new Set<string>();
       nativeTools = applyHiddenTools(baseTools, hidden);
     }
     // 研究台账 / 缺口提醒：跨轮累积，每轮重拼贴到请求末尾（不写 system，保住前缀缓存）
@@ -3066,7 +3076,10 @@ async function runTurn(args: TurnArgs): Promise<void> {
       // tool_search：匹配工具组并登记解锁，下一轮请求带上对应 schema
       if (name === "tool_search") {
         const hit = searchToolGroups(cargs["query"], cargs["group"]);
-        for (const g of hit.groups) toolUnlock.add(g);
+        for (const g of hit.groups) {
+          toolUnlock.add(g);
+          if (!sessionUnlocked.has(g)) { sessionUnlocked.add(g); toolUnlockedDirty = true; }
+        }
         recordInlineTool(roundNo, name, cargs, hit.text, true, { lines: lineCount(hit.text), resultChars: hit.text.length });
         results.push(`【tool_search】\n${hit.text}`);
         continue;
@@ -3900,6 +3913,14 @@ async function runTurn(args: TurnArgs): Promise<void> {
   // ---- 落库（新消息或续写合并） ----
   let finalSession: Session | null = null;
   let doneMsgIdx: number | null = null;
+  if (toolUnlockedDirty) {
+    const unlockedList = [...sessionUnlocked];
+    mutateSessionSuffix(sid, (sess) => {
+      (sess as Dict)["tool_unlocked"] = unlockedList;
+      return {};
+    });
+    toolUnlockedDirty = false;
+  }
   const shouldPersist = Boolean(text.trim() || thinkParts.join("").trim() || endReason || toolLog.length || memNote,);
   if (shouldPersist) {
     const [, perr] = mutateSessionSuffix(sid, (sess) => {

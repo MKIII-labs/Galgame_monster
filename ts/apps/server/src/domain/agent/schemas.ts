@@ -237,35 +237,34 @@ function gitToolSchemas(): Dict[] {
 function planToolSchemas(): Dict[] {
   const stepProps = {
     id: { type: "string", description: "可选；plan_patch 用 id 定位" },
-    text: { type: "string", description: "这一步要做什么（具体到文件/验证点）" },
-    status: { type: "string", enum: ["pending", "doing", "done", "blocked"] },
-    milestone: { type: "string", description: "可选：归属哪个里程碑 id" }, verify: { type: "string", description: "怎么验证这一步" },
-    deps: { type: "array", items: { type: "string" } }, ref: { type: "string", description: "可选：证据引用（file:line / 验收项 id）" },
+    text: { type: "string", description: "动词 + 对象 + 产出（具体到文件 / 接口 / 行为）" },
+    status: { type: "string", enum: ["pending", "doing", "done", "blocked"], description: "done 前确认 verify 通过；blocked 要写清缺什么" },
+    milestone: { type: "string", description: "可选：归属哪个里程碑 id" },
+    verify: { type: "string", description: "必写：可执行的验证方式（命令 / 测试 / 文件:行号 / 指标 / 评审），不写「检查一下」" },
+    deps: { type: "array", items: { type: "string" }, description: "前置步骤 / 里程碑 id（如 S1、M1S2）" },
+    ref: { type: "string", description: "可选：证据引用（file:line / 验收项 id / 输出摘要）" },
     accept: { type: "array", items: { type: "string" }, description: "可选：关联的验收项 id" },
   };
-  return [fnTool("update_plan", "更新当前任务的执行计划（活文档，不是一次性清单）。需要动手的任务"
-      + "（改文件 / 跑命令 / 多步分析 / 读多个文件）**开工前必须先调用它**。"
-      + "大型任务用 milestones 拆成 2–6 个里程碑（每个里程碑要独立可验证、有可演示产物），"
-      + "每个里程碑 2–6 步；简单任务用 steps 给 1–8 步。"
-      + "每步写清「动词 + 目标 + 验证方式（verify）」；有依赖写 deps。"
-      + "执行中用 status 标 pending / doing / done / blocked。"
-      + "中途发现新事实、某步失败、或里程碑完成时，**不要另起一份新计划**，"
-      + "改用 plan_patch 增删改步骤并写 reason + log。"
-      + "纯聊天或单次只读不要调用。", {
-        goal: { type: "string", description: "这次任务的目标（一句话）" }, done_when: {
-          type: "array", items: { type: "string" }, description: "整体完成判据：可机检 / 可演示的结果，2–6 条",
+  return [fnTool("update_plan", "创建 / 重写执行计划（活文档，不是待办清单）。需要动手（改文件 / 跑命令 / 多步分析 / 读多个文件）开工前先调用它；纯聊天或单次只读不要调用。"
+      + "先写 goal 与可判定的 done_when（3–5 条、带可观察证据），再按交付物分解："
+      + "复杂任务用 milestones 2–6 个（每个 2–6 步、可独立验收），简单任务用 steps 1–8 步，不要凑步骤。"
+      + "每步 text=动词+对象+产出；verify 写可执行的验证方式（命令 / 测试 / 行号 / 指标 / 评审）；有依赖写 deps，有验收项写 accept。"
+      + "动笔前想 1–3 个最可能的失败路径，把 if-then 预案 / 停止条件写进 note 或对应步骤的 verify。"
+      + "执行中用 status 标 pending / doing / done / blocked；发现新事实、失败或里程碑完成时，不要另起一份，改用 plan_patch（reason + log）。", {
+        goal: { type: "string", description: "一句话结果目标：交付什么 / 改变什么（不写活动清单）" }, done_when: {
+          type: "array", items: { type: "string" }, description: "3–5 条可判定的整体完成判据，每条含可观察证据（测试 / 指标阈值 / 可演示产物）；避免空话",
         }, milestones: {
           type: "array", items: {
             type: "object", properties: {
               id: { type: "string", description: "可选，如 M1；不填自动编号" },
-              title: { type: "string", description: "里程碑要交付的能力（用户可见）" },
-              done_when: { type: "string", description: "这个里程碑独立可验证的完成判据" }, steps: {
+              title: { type: "string", description: "用户可见、可独立验收的交付物或能力" },
+              done_when: { type: "string", description: "该里程碑独立可验收的判据（含证据）" }, steps: {
                 type: "array", items: {
                   type: "object", properties: {
-                    id: { type: "string", description: "可选，如 M1S1" }, text: { type: "string" },
-                    status: { type: "string", enum: ["pending", "doing", "done", "blocked"] }, verify: { type: "string" },
-                    deps: { type: "array", items: { type: "string" } }, ref: { type: "string" },
-                    accept: { type: "array", items: { type: "string" } },
+                    id: { type: "string", description: "可选，如 M1S1" }, text: { type: "string", description: "动词 + 对象 + 产出" },
+                    status: { type: "string", enum: ["pending", "doing", "done", "blocked"] }, verify: { type: "string", description: "可执行的验证方式（命令 / 测试 / 文件:行号 / 指标 / 评审）" },
+                    deps: { type: "array", items: { type: "string" }, description: "前置步骤 / 里程碑 id" }, ref: { type: "string", description: "证据引用（file:line / 验收项 id）" },
+                    accept: { type: "array", items: { type: "string" }, description: "关联的验收项 id" },
                   }, required: ["text"],
                 },
               },
@@ -274,29 +273,29 @@ function planToolSchemas(): Dict[] {
         }, steps: {
           type: "array", items: { type: "object", properties: stepProps, required: ["text"] },
         }, retro: {
-          type: "string", description: "可选：收尾复盘（实际结果 / 与计划的偏差 / 可复用经验），整份计划完成后写",
+          type: "string", description: "可选：收尾复盘（①实际结果与证据 ②与计划的偏差 / 假设 ③可复用经验），整份计划完成后写",
         }, log: {
           type: "array", items: {
             type: "object", properties: {
               kind: { type: "string", enum: ["decision", "discovery"] }, text: { type: "string" },
             }, required: ["kind", "text"],
-          }, description: "可选：随计划一起记录决策 / 发现（最多各保留 20 条）",
-        }, note: { type: "string", description: "可选备注" },
-      }, []), fnTool("plan_patch", "在不重发整份计划的前提下调整现有计划（活文档）。用于：发现新事实 / 某步失败 / "
-      + "里程碑完成 / 用户改了要求。可改状态、拆步骤、加里程碑、删步骤，并把"
-      + "「为什么改」写进 reason、把发现写进 log。每次调用都会让计划版本 +1。", {
-        reason: { type: "string", description: "为什么改计划（写进决策日志）" }, goal: { type: "string", description: "可选：更新目标" },
+          }, description: "可选：随计划记录决策 / 发现（最多各保留 20 条）",
+        }, note: { type: "string", description: "可选：风险与 if-then 预案 / 关键假设 / 非目标护栏（≤120 字）" },
+      }, []), fnTool("plan_patch", "增量调整现有计划（活文档，不重发整份）。用于：发现新事实 / 某步失败 / 里程碑完成 / 用户改需求。"
+      + "update_steps 改状态或文字（完成标 done，受阻标 blocked 并写清缺什么）；add_steps / add_milestones / remove_steps 调整范围。"
+      + "reason 写为什么改（进决策日志），log 记发现（kind=discovery）；每次调用计划版本 +1。不要每轮重写整份。", {
+        reason: { type: "string", description: "为什么改计划（一句话，写进决策日志）" }, goal: { type: "string", description: "可选：更新目标" },
         done_when: {
-          type: "array", items: { type: "string" }, description: "可选：更新整体完成判据",
+          type: "array", items: { type: "string" }, description: "可选：修订整体完成判据（仅在用户同意或事实变化时）",
         }, add_milestones: {
           type: "array", items: {
             type: "object", properties: {
-              id: { type: "string" }, title: { type: "string" }, done_when: { type: "string" }, steps: {
+              id: { type: "string" }, title: { type: "string", description: "用户可见、可独立验收的交付物" }, done_when: { type: "string", description: "该里程碑的验收判据（含证据）" }, steps: {
                 type: "array", items: {
                   type: "object", properties: {
-                    text: { type: "string" }, status: { type: "string", enum: ["pending", "doing", "done", "blocked"] },
-                    verify: { type: "string" }, deps: { type: "array", items: { type: "string" } }, ref: { type: "string" },
-                    accept: { type: "array", items: { type: "string" } },
+                    text: { type: "string", description: "动词 + 对象 + 产出" }, status: { type: "string", enum: ["pending", "doing", "done", "blocked"] },
+                    verify: { type: "string", description: "可执行的验证方式" }, deps: { type: "array", items: { type: "string" }, description: "前置步骤 / 里程碑 id" }, ref: { type: "string", description: "证据引用" },
+                    accept: { type: "array", items: { type: "string" }, description: "关联的验收项 id" },
                   }, required: ["text"],
                 },
               },
@@ -305,19 +304,19 @@ function planToolSchemas(): Dict[] {
         }, add_steps: {
           type: "array", items: {
             type: "object", properties: {
-              milestone: { type: "string", description: "归属里程碑 id（默认当前里程碑）" }, text: { type: "string" },
-              status: { type: "string", enum: ["pending", "doing", "done", "blocked"] }, verify: { type: "string" },
-              deps: { type: "array", items: { type: "string" } }, ref: { type: "string" },
-              accept: { type: "array", items: { type: "string" } },
+              milestone: { type: "string", description: "归属里程碑 id（默认当前里程碑）" }, text: { type: "string", description: "动词 + 对象 + 产出" },
+              status: { type: "string", enum: ["pending", "doing", "done", "blocked"] }, verify: { type: "string", description: "可执行的验证方式" },
+              deps: { type: "array", items: { type: "string" }, description: "前置步骤 / 里程碑 id" }, ref: { type: "string", description: "证据引用" },
+              accept: { type: "array", items: { type: "string" }, description: "关联的验收项 id" },
             }, required: ["text"],
           },
         }, update_steps: {
           type: "array", items: {
             type: "object", properties: {
-              id: { type: "string", description: "要改的步骤 id" }, text: { type: "string" },
-              status: { type: "string", enum: ["pending", "doing", "done", "blocked"] }, verify: { type: "string" },
-              deps: { type: "array", items: { type: "string" } }, ref: { type: "string" },
-              accept: { type: "array", items: { type: "string" } },
+              id: { type: "string", description: "要改的步骤 id" }, text: { type: "string", description: "动词 + 对象 + 产出" },
+              status: { type: "string", enum: ["pending", "doing", "done", "blocked"], description: "done 前确认 verify 已通过；blocked 写清缺什么" }, verify: { type: "string", description: "可执行的验证方式" },
+              deps: { type: "array", items: { type: "string" }, description: "前置步骤 / 里程碑 id" }, ref: { type: "string", description: "证据引用" },
+              accept: { type: "array", items: { type: "string" }, description: "关联的验收项 id" },
             },
           },
         }, remove_steps: { type: "array", items: { type: "string" } }, log: {
@@ -325,8 +324,8 @@ function planToolSchemas(): Dict[] {
             type: "object", properties: {
               kind: { type: "string", enum: ["decision", "discovery"] }, text: { type: "string" },
             }, required: ["kind", "text"],
-          },
-        }, retro: { type: "string" }, note: { type: "string" },
+          }, description: "记录发现（kind=discovery）或决策（kind=decision）",
+        }, retro: { type: "string", description: "可选：整份完成后的复盘（①实际结果与证据 ②偏差 / 假设 ③可复用经验）" }, note: { type: "string", description: "可选：风险与 if-then 预案 / 关键假设（≤120 字）" },
       }, []), ];
 }
 function reminderSchema(): Dict {
