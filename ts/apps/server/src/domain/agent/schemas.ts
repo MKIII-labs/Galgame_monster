@@ -372,15 +372,7 @@ export function readOnlyToolSchemas(cfg: Dict = {}, opts: ExtraSchemaOptions = {
   return [...readToolSchemas(), ...readOnlyExtraToolSchemas(cfg, opts),
     ...capabilityToolSchemas(), reminderSchema(), askUserSchema(), finishSchema(true)];
 }
-/** 纯对话（无 Agent、无沙箱）：只给不依赖沙箱的联网检索 / 提问 / 收尾工具。 */
-export function chatSearchToolSchemas(cfg: Dict = {}, opts: ExtraSchemaOptions = {},): Dict[] {
-  const keep = new Set(["web_search", "fetch_url", "research_note"]);
-  const net = extraToolSchemas(cfg, opts).filter((s) => {
-    const fn = (s as Dict)["function"] as Dict | undefined;
-    return keep.has(String(fn?.["name"] ?? ""));
-  });
-  return [...net, ...capabilityToolSchemas(), reminderSchema(), askUserSchema(), finishSchema(true)];
-}
+/** 纯对话（无 Agent、无沙箱）：与「带沙箱无 Agent」等价，统一下发只读工具。 */
 /** Agent 模式：读取 + 写入 + 命令 + 计划 + 验收 + 扩展工具 + finish。 */
 export function agentToolSchemas(cfg: Dict = {}, opts: ExtraSchemaOptions = {},): Dict[] {
   const lspOn = cfg["lsp_enabled"] !== false;

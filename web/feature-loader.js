@@ -19,7 +19,11 @@ window.gmLoadGroup = (function () {
       '/static/css/reader.css', '/static/transpage.js', '/static/reader/state.js', '/static/reader/zoom.js',
       '/static/reader/find.js', '/static/reader/thumbs.js', '/static/reader/glossary.js', '/static/reader/export.js',
       '/static/reader.js', ], trajectory: ['/static/css/trajectory.css', '/static/trajectory.js'], 'notes-css': [
-      '/static/css/notes.css', '/static/notes-diff.js', '/static/notes-blocks.js', ], 'settings-panes': [
+      '/static/css/notes.css', '/static/css/notes-graph.css', '/static/notes-diff.js', '/static/notes-blocks.js',
+      '/static/notes-graph.js', ], ide: [
+      '/static/ide-workspace.js', '/static/ide-preview.js', '/static/ide-tree.js', '/static/ide-search.js',
+      '/static/ide-tabs.js', '/static/ide-layout.js', '/static/ide-palette.js', '/static/ide-term.js',
+      '/static/ide-panels.js', ], 'settings-panes': [
       '/static/css/remind.css', '/static/css/skills.css', '/static/settings/registry.js', '/static/settings/panes-model.js',
       '/static/settings/help.js', '/static/settings/draft.js', '/static/settings/activity.js',
       '/static/settings/observe.js', '/static/settings/history.js', '/static/settings/preview.js', '/static/settings/panes-agent.js',

@@ -2,8 +2,8 @@
 /* ============================================================
    笔记工作区（全屏）
    ------------------------------------------------------------
-   左栏：树 / 置顶 / 最近 / 搜索       中栏：编辑 · 源码 · 阅读 · 分栏（左右各自选）
-   右栏：大纲 / 反向链接 / 批注 / 图谱
+   左栏：树 / 置顶 / 最近 / 搜索       中栏：编辑 · 阅读 · 源码 · 图谱 · 分栏（左右各自选）
+   右栏：大纲 / 反向链接 / 批注 / 图谱预览
    存储仍是 data/notes 下的 Markdown；本文件只负责界面与交互。
    ============================================================ */
 (function () {
@@ -13,12 +13,16 @@
     sel.innerHTML = VIEWS.map((v) => '<option value="' + v + '">' + VIEW_LABELS[v] + '</option>').join('');
   });
   function normalizeView(v) {
+    if (v === 'graph') return 'graph';
     if (v === 'block') return 'edit';
     if (v === 'preview') return 'reading';
     return VIEWS.indexOf(v) >= 0 ? v : 'edit';
   }
+  const savedView = normalizeView(lsGet('gm.notes.view', 'edit'));
   const WS = {
-    tree: [], graph: { nodes: [], edges: [] }, current: '', view: normalizeView(lsGet('gm.notes.view', 'edit')),
+    tree: [], graph: { nodes: [], edges: [] }, current: '', view: savedView,
+    lastContentView: savedView === 'graph' ? 'edit' : savedView,
+    graphInited: false, undockForGraph: false,
     split: !!lsGet('gm.notes.split', false), splitLeft: normalizeView(lsGet('gm.notes.splitLeft', 'edit')),
     splitRight: normalizeView(lsGet('gm.notes.splitRight', 'reading')), tab: 'outline', blocks: [],
     annos: [], openDirs: new Set(), dirty: false, sel: new Set(), lastSel: '', rows: [], info: {},
@@ -943,6 +947,7 @@
     WS.graph = r.graph;
     remapStored({ [path]: r.path });
     renderTree();
+    refreshMainGraphIfActive();
     toast('已重命名');
   }
   function movePaths(paths) {
@@ -977,6 +982,7 @@
     }
     if (r.tree) renderTree();
     clearSelection();
+    refreshMainGraphIfActive();
   }
   async function deletePaths(paths) {
     let list = (paths || []).filter(Boolean);
@@ -1013,6 +1019,8 @@
     WS.sel = new Set(Array.from(WS.sel).filter((p) => !list.some((q) => p === q || p.indexOf(q + '/') === 0)));
     renderTree();
     if (isCurrent) showNoNote();
+    if (window.NoteGraph) window.NoteGraph.setCurrent(WS.current || '');
+    refreshMainGraphIfActive();
     toast(done ? ('已删除 ' + done + ' 项' + (list.length > done ? '，' + (list.length - done) + ' 项失败' : ''))
       : ('删除失败：' + lastErr));
   }
@@ -1108,6 +1116,7 @@
     renderDockFiles();
     updateRefNoteBtn();
     if (WS.graphNet) highlightGraphNode(path);
+    if (window.NoteGraph) window.NoteGraph.setCurrent(path);
   }
   function applyContent(md) {
     clearTimeout(WS.srcSyncTimer); WS.srcSyncTimer = 0;
@@ -1365,6 +1374,20 @@
   };
   function mountPanes() {
     closeSourceSelection();       // 换视图 / 换笔记：旧的源码划词浮层不能留着
+    const graphOn = !WS.split && normalizeView(WS.view) === 'graph';
+    const gv = $0('#nt-graph-view');
+    if (graphOn) {
+      const wrap = $0('#nt-edit-wrap');
+      if (wrap) wrap.classList.add('hidden');
+      if (gv) gv.classList.remove('hidden');
+      applyViewChrome();
+      if (window.NoteGraph) window.NoteGraph.open();
+      return;
+    }
+    if (gv) gv.classList.add('hidden');
+    if (window.NoteGraph) window.NoteGraph.close();
+    const editWrap = $0('#nt-edit-wrap');
+    if (editWrap) editWrap.classList.remove('hidden');
     const panes = paneEls();
     const modes = paneModes();
     const tops = panes.map((p) => {
@@ -1408,18 +1431,22 @@
   }
   function applyViewChrome() {
     const modes = paneModes();
+    const graphOn = !WS.split && normalizeView(WS.view) === 'graph';
     $$0('.nt-view-switch button').forEach((b) => {
       const m = b.id.replace('nt-view-', '');
       if (m === 'split') b.classList.toggle('active', !!WS.split);
-      else b.classList.toggle('active', !WS.split && normalizeView(m) === normalizeView(WS.view));
+      else if (m === 'graph') b.classList.toggle('active', graphOn);
+      else b.classList.toggle('active', !WS.split && !graphOn && normalizeView(m) === normalizeView(WS.view));
     });
+    const main = $0('#notes-modal .notes-main');
+    if (main) main.classList.toggle('nt-graph-mode', graphOn);
     $0('#nt-split-bar').classList.toggle('hidden', !WS.split);
     const sl = $0('#nt-split-left');
     const sr = $0('#nt-split-right');
     if (sl) sl.value = normalizeView(WS.splitLeft);
     if (sr) sr.value = normalizeView(WS.splitRight);
     const tb = $0('#nb-toolbar');
-    if (tb) tb.classList.toggle('hidden', !WS.current || modes.indexOf('edit') < 0);
+    if (tb) tb.classList.toggle('hidden', graphOn || !WS.current || modes.indexOf('edit') < 0);
     $0('#nt-edit-wrap').classList.toggle('split', !!WS.split);
     state.noteMode = (!WS.split && modes[0] === 'reading') ? 'preview' : 'edit';
   }
@@ -1427,8 +1454,23 @@
     const next = normalizeView(mode);
     syncSourceIfVisible();
     WS.split = false;
+    if (next !== 'graph') WS.lastContentView = next;
     WS.view = next;
     saveViewPrefs();
+    if (next === 'graph') {
+      // 停靠态里主区太窄：进入图谱时临时展开为全幅，回到编辑视图再恢复停靠
+      if (!WS.undockForGraph && isDockedOpen()) {
+        WS.undockForGraph = wantDock();
+        applyDock(false);
+        syncDockRoot();
+      }
+      mountPanes();
+      return;
+    }
+    if (WS.undockForGraph) {
+      WS.undockForGraph = false;
+      if (wantDock()) { applyDock(true); syncDockRoot(); }
+    }
     mountPanes();
     if (next === 'source') {
       srcSetValue(editor ? editor.getMarkdown() : srcValue());
@@ -1733,6 +1775,8 @@
       const el = $0('#nt-' + (k === 'outline' ? 'outline' : k));
       if (el) el.classList.toggle('hidden', k !== name);
     });
+    const gbar = $0('#nt-graph-bar');
+    if (gbar) gbar.classList.toggle('hidden', name !== 'graph');
     if (name === 'outline') renderOutline();
     if (name === 'annos') renderAnnos();
     if (name === 'graph') drawGraph();
@@ -2438,6 +2482,7 @@
     WS.graph = r.graph;
     if (baseDir) revealDir(baseDir);
     renderTree();
+    refreshMainGraphIfActive();
     await openNote(r.path);
     if (paneModes().indexOf('edit') < 0) setView('edit');
     if (editor) editor.focusBlock(0, false);
@@ -2455,6 +2500,7 @@
     if (parent) revealDir(parent);
     saveOpenDirs();
     renderTree();
+    refreshMainGraphIfActive();
     toast('已创建文件夹');
   }
   async function renamePath(path) {
@@ -2951,11 +2997,42 @@
     run();
     [80, 240, 600].forEach((d) => setTimeout(run, d));
   }
+  function initNoteGraph() {
+    if (WS.graphInited || !window.NoteGraph) return;
+    WS.graphInited = true;
+    window.NoteGraph.init({
+      root: () => $0('#nt-graph-view'),
+      loadData: async () => {
+        const r = await api('/api/notes/graph', { rich: true, text: true });
+        if (!r || !r.ok) throw new Error((r && r.error) || '图谱加载失败');
+        return r.graph || { nodes: [], edges: [] };
+      },
+      current: () => WS.current || '',
+      openNote: async (path) => {
+        const returnView = WS.lastContentView || 'edit';
+        await openNote(path);
+        if (WS.view === 'graph' && !WS.split) setView(returnView);
+      },
+      createNote: (label) => {
+        const clean = String(label || '').replace(/[\\/:*?"<>|]/g, '').trim() || '新笔记';
+        newNote(/\.md$/i.test(clean) ? clean : clean + '.md');
+      },
+      toast: (msg, kind) => toast(msg, kind),
+      copyText: (text) => {
+        if (typeof copyText === 'function') { copyText(String(text)); return; }
+        try { navigator.clipboard.writeText(String(text)); } catch (e) { /* 忽略 */ }
+      },
+    });
+  }
+  function refreshMainGraphIfActive() {
+    if (window.NoteGraph && window.NoteGraph.isActive()) window.NoteGraph.refresh();
+  }
   async function openNotesModal() {
     // 笔记样式按需加载（首屏不解析 notes.css）；失败不阻塞打开
     if (typeof window.gmLoadGroup === 'function') {
       try { await window.gmLoadGroup('notes-css'); } catch (e) { /* 忽略 */ }
     }
+    initNoteGraph();
     if (!editor) {
       editor = window.NoteBlocks.mount(edNode(), {
         onChange: onEditorChange, onWikiLink: (name) => {
@@ -2983,7 +3060,13 @@
     showWithAnim($0('#notes-modal'));
     // 弹窗从 display:none 恢复后 Monaco 需要一次 layout（automaticLayout 有时要等下一帧）
     if (srcEditor) setTimeout(() => { try { srcEditor.layout(); } catch (e) { /* 忽略 */ } }, 60);
-    applyDock(wantDock());
+    const startGraph = !WS.split && normalizeView(WS.view) === 'graph';
+    if (startGraph) {
+      WS.undockForGraph = wantDock();
+      applyDock(false);
+    } else {
+      applyDock(wantDock());
+    }
     syncDockRoot();
     const docked = $0('#notes-modal').classList.contains('notes-dock');
     if (!docked) {
@@ -3003,7 +3086,10 @@
       const byPath = new Set(files.map((f) => f.path));
       const last = recents().find((p) => byPath.has(p)) || files[0].path;
       await openNote(last);
-    } else showNoNote();
+    } else {
+      showNoNote();
+      if (!WS.split && normalizeView(WS.view) === 'graph') mountPanes();
+    }
     updateRefNoteBtn();
     if (notesViewMem) {
       if (notesViewMem.current === WS.current) restoreNotesView(notesViewMem);
@@ -3041,6 +3127,7 @@
     if (refBtn) refBtn.classList.add('hidden');
     hideWithAnim($0('#notes-modal'), () => {
       if (WS.graphNet) { try { WS.graphNet.destroy(); } catch (e) { /* 忽略 */ } WS.graphNet = null; }
+      if (window.NoteGraph) window.NoteGraph.destroy();
     });
   }
   /* 兼容旧调用：edit → 编辑，其它 → 阅读 */
@@ -3409,6 +3496,8 @@
     if (sl) sl.onchange = () => setSplitSide('left', sl.value);
     if (sr) sr.onchange = () => setSplitSide('right', sr.value);
     $$0('#notes-modal .ntab').forEach((t) => { t.onclick = () => switchTab(t.dataset.ntab); });
+    const gOpenBtn = $0('#nt-graph-open');
+    if (gOpenBtn) gOpenBtn.onclick = () => setView('graph');
     $0('#nt-lint').onclick = () => {
       const next = !lintEnabled();
       try { localStorage.setItem(LINT_KEY, next ? '1' : '0'); } catch (e) { /* 忽略 */ }
@@ -3602,7 +3691,8 @@
       if (mod && !e.shiftKey && e.key.toLowerCase() === 'n') { e.preventDefault(); newNote(); return; }
       if (mod && !e.shiftKey && e.key.toLowerCase() === 'e') {
         e.preventDefault();
-        setView(paneModes().indexOf('source') >= 0 ? 'edit' : 'source');
+        if (!WS.split && normalizeView(WS.view) === 'graph') setView(WS.lastContentView || 'edit');
+        else setView(paneModes().indexOf('source') >= 0 ? 'edit' : 'source');
         return;
       }
       if (e.key === 'Escape' && e.defaultPrevented) return;

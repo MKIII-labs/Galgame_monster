@@ -292,9 +292,9 @@ function buildContextPane() {
              '（窗口填 0 时不按窗口夹），所以这里不需要按回答长度去精确填。调大 → 更早触发同步压缩。',
              '预留 token 回复 默认 16384') +
     labelHtml('单次输出上限 max_tokens（0 = 用服务商默认）', '输出 上限 max_tokens 截断 长度') +
-    '<input id="chat-max-tokens" class="field-input" type="number" min="0" max="65536" step="1024">' +
+    '<input id="chat-max-tokens" class="field-input" type="number" min="0" step="1024">' +
     hintHtml('单次模型调用最多生成多少 token，**硬截断**（思考模式的 reasoning 也计入）。' +
-             '设得太小，长回复会在写工具块之前被截断，表现为「话说到一半停了、没有执行工具」；默认 8192。填 0 表示不传，由服务商决定。实际还会被夹到窗口的 25%，' +
+             '设得太小，长回复会在写工具块之前被截断，表现为「话说到一半停了、没有执行工具」；默认 65536，可填任意非负整数（不设最大值）。填 0 表示不传，由服务商决定。实际还会被夹到窗口的 25%，' +
              '避免「输入 + 输出」越过窗口（窗口填 0 时不受这条限制）。',
              '输出 上限 截断 长度 max_tokens') +
     '<p class="hint" id="ctx-calc" data-search="上下文 可用 80% 压缩 计算 换算"></p><details class="fold"><summary>填写说明与估算口径</summary><div class="fold-body">' +
@@ -402,7 +402,7 @@ function buildContextPane() {
   };
   q('context-limit').value = cfg.chat_context_limit != null ? cfg.chat_context_limit : 0;
   q('context-reserve').value = cfg.chat_reserve_output != null ? cfg.chat_reserve_output : 16384;
-  q('chat-max-tokens').value = cfg.chat_max_tokens != null ? cfg.chat_max_tokens : 8192;
+  q('chat-max-tokens').value = cfg.chat_max_tokens != null ? cfg.chat_max_tokens : 65536;
   q('compress-ratio-pct').value = Math.round((cfg.compress_ratio || 0.8) * 100);
   q('compress-keep-pct').value = Math.round((cfg.compress_keep_ratio || 0.16) * 100);
   q('compress-summary-tokens').value = cfg.compress_summary_tokens != null
@@ -473,8 +473,8 @@ function buildContextPane() {
     // 0 是合法值（按模型自动），不能被 || 兜底吃掉
     chat_context_limit: Math.max(0, intOr(q('context-limit').value, 0)),
     chat_reserve_output: Math.max(0, intOr(q('context-reserve').value, 0)),
-    // 0 是合法值（不传 max_tokens），不能兜底成默认值
-    chat_max_tokens: Math.max(0, Math.min(65536, intOr(q('chat-max-tokens').value, 0))),
+    // 0 是合法值（不传 max_tokens），不能兜底成默认值；不再限制最大值
+    chat_max_tokens: Math.max(0, intOr(q('chat-max-tokens').value, 0)),
     memory_llm_pick: !!q('memory-llm-pick').checked,
     semantic_search: !!q('semantic-search').checked,
     session_memory_enabled: !!q('session-memory-enabled').checked,

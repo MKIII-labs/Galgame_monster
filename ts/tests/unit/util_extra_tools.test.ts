@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  agentToolSchemas, chatSearchToolSchemas, readOnlyToolSchemas,
+  agentToolSchemas, readOnlyToolSchemas,
 } from "../../apps/server/src/domain/agent/schemas.ts";
 import {
   extraWritesFiles, isExtraExecutable, runExtraTool,
@@ -122,16 +122,17 @@ describe("只读 / 对话模式的联网工具", () => {
       .toBe(true);
   });
 
-  test("纯对话模式保留联网检索，但不带依赖沙箱的读取类", () => {
-    const names = namesOf(chatSearchToolSchemas({}, { searchReady: true }));
+  test("纯对话与带沙箱无 Agent 等价：只读 schema 含读取类与 skill_read，不含写入 / 命令", () => {
+    const names = namesOf(readOnlyToolSchemas({}, { searchReady: true }));
+    expect(names.has("list_dir")).toBe(true);
+    expect(names.has("read_file")).toBe(true);
+    expect(names.has("search_files")).toBe(true);
+    expect(names.has("skill_read")).toBe(true);
     expect(names.has("web_search")).toBe(true);
-    expect(names.has("fetch_url")).toBe(true);
-    expect(names.has("research_note")).toBe(true);
     expect(names.has("ask_user")).toBe(true);
     expect(names.has("finish")).toBe(true);
-    expect(names.has("read_file")).toBe(false);
-    expect(namesOf(chatSearchToolSchemas({}, { searchReady: false })).has("web_search"))
-      .toBe(false);
+    expect(names.has("write_file")).toBe(false);
+    expect(names.has("run_command")).toBe(false);
   });
 });
 

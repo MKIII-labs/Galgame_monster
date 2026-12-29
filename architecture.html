@@ -214,14 +214,14 @@ footer .foot-inner{max-width:880px;margin:0 auto}
 
 <header class="hero">
   <div class="hero-inner">
-    <div class="eyebrow">项目说明书 · 复刻版 · 2026-12-24</div>
+    <div class="eyebrow">项目说明书 · 复刻版 · 2026-12-28</div>
     <h1>Galgame Monster：把本地 AI 工作台从零搭起来</h1>
     <p class="lead">写给项目发起者的一份完整手册：不需要会写代码，也能看懂系统怎么运转、有哪些模块、按什么顺序开发、每一步做到什么程度算合格，并把整个项目复刻出来。</p>
     <ul class="hero-meta">
       <li>适用平台：Windows 桌面</li>
       <li>数据位置：只在本机</li>
       <li>模型接口：由使用者自己提供</li>
-      <li>说明书基线：版本 3.13.0</li>
+      <li>说明书基线：版本 3.13.0 + 未发布改动（2026-12-28）</li>
     </ul>
     <div class="hero-actions">
       <a class="btn primary" href="#roadmap">查看复刻路线图</a>
@@ -283,6 +283,13 @@ footer .foot-inner{max-width:880px;margin:0 auto}
 
       <div class="big-idea">
         <p><b>一句话定位：</b>一款只在你自己电脑上运行的 AI 工作台。把聊天、文件助手、代码编辑器、文档阅读、知识记忆、日程任务和扩展能力装进同一个窗口；模型接口由使用者自己填写，数据全部留在本机。</p>
+      </div>
+
+      <div class="callout note">
+        <span class="ic">i</span>
+        <div>
+          <p><b>文档分工：</b>本文件是面向项目发起者的“复刻手册”（阶段、验收与清单）；面向开发者的架构、模块关系、数据流与二次开发指南见根目录 <code>readme.md</code>；版本历史见 <code>CHANGELOG.md</code>；实现踩坑与决策见 <code>NOTES.md</code>。</p>
+        </div>
       </div>
 
       <div class="grid cols-3">
@@ -392,7 +399,7 @@ footer .foot-inner{max-width:880px;margin:0 auto}
             <tr><td>做成网页还是桌面程序？</td><td>桌面程序外壳 + 本机网页界面。</td><td>既能像软件一样双击打开，又能直接复用网页界面技术；后续做手机访问时，界面不用重写。</td></tr>
             <tr><td>模型怎么接？</td><td>使用者自己填写接口地址、密钥、模型名。</td><td>不绑定特定服务商，不替用户保管云端密钥；换模型只改设置。</td></tr>
             <tr><td>文件助手怎么保证安全？</td><td>文件夹沙箱 + 审批 + 撤销三层保护。</td><td>AI 能真的干活，又不会不受控地改整块硬盘；出错可回滚。</td></tr>
-            <tr><td>为什么还保留少量 Python？</td><td>只用于已有插件兼容、启动器、本地向量模型辅助和 Python 调试。</td><td>让既有插件生态与本地模型进程继续可用，而不是把所有业务逻辑留在两套后端里；日常 HTTP 服务只有一个后台。</td></tr>
+            <tr><td>为什么还保留少量 Python？</td><td>只用于已有插件兼容（插件 ABI 子进程）、本地向量模型辅助（<code>embed_host.py</code>）和 Python 调试（<code>debugpy</code>）；启动器与后台服务都不依赖 Python。</td><td>让既有插件生态与本地模型进程继续可用，而不是把所有业务逻辑留在两套后端里；日常 HTTP 服务只有一个常驻后台。</td></tr>
             <tr><td>哪些功能默认关闭？</td><td>插件、外部工具、浏览器 / 桌面操作、手机访问（联网搜索默认开启，可在能力浮层关闭）。</td><td>减少被外部内容影响与额外的设备暴露面；需要时再在设置里手动开。</td></tr>
           </tbody>
         </table>
@@ -401,7 +408,7 @@ footer .foot-inner{max-width:880px;margin:0 auto}
       <details class="fold">
         <summary>给开发者的技术底座说明（你可以跳过）</summary>
         <div class="fold-body">
-          <p>当前成品采用的组合：后台服务用 TypeScript、运行在 Bun 上；界面是原生网页，不引入大型前端框架和构建流程；桌面窗口用 Electron；启动器、插件兼容层与本地向量模型辅助进程用 Python；结构化数据用本机数据库，配置与文档用本地文件；语音识别用本地模型；内置浏览器使用独立用户配置目录。</p>
+          <p>当前成品采用的组合：后台服务用 TypeScript、运行在 Bun 上；界面是原生网页，不引入大型前端框架和构建流程；桌面窗口用 Electron，主进程内的启动器（<code>desktop/main.js</code> + <code>launcher.js</code>）负责拉起 TS 后端与迁移网关；Python 只保留插件 ABI、本地向量模型辅助进程与 Python 调试；结构化数据用本机 SQLite，会话事实源是追加式事件日志（<code>events.jsonl</code>）加线程账本（<code>thread.jsonl</code>），配置与文档用本地文件；语音识别用本地模型；内置浏览器使用独立用户配置目录。</p>
           <p>这些名称只是帮助开发者对齐，不影响每阶段的验收标准。如果你或开发者想换成熟悉的技术，只要保留本说明书的模块边界、操作步骤和验收结果，产品体验可以保持一致。请把这句话原样交给开发者：<b>“具体技术可替换，但阶段顺序、权限红线、数据位置和验收标准不能变。”</b></p>
         </div>
       </details>
@@ -425,7 +432,7 @@ footer .foot-inner{max-width:880px;margin:0 auto}
         <div class="arch-layer">
           <div class="arch-tag">入口层</div>
           <div class="arch-boxes">
-            <div class="arch-box"><b>桌面启动器（负责启动，不是入口）</b><span>双击打开；拉起并监控后台、统一网关与窗口，退出时一并收尾</span></div>
+            <div class="arch-box"><b>桌面启动器（负责启动，不是入口）</b><span>双击打开；Electron 主进程中的 JS（<code>main.js</code> + <code>launcher.js</code>）拉起并监控后台与统一网关，退出时一并收尾</span></div>
             <div class="arch-box"><b>统一网关（本机入口）</b><span>浏览器 / 命令行 → 统一网关（监听 127.0.0.1）→ 后台；/api 请求校验访问凭证后转发</span></div>
             <div class="arch-box"><b>手机访问网关（按需开启）</b><span>手机浏览器 → HTTPS 手机网关（局域网地址）→ 后台；只转发白名单能力，叠加端到端加密</span></div>
             <div class="arch-box"><b>访问端</b><span>本机浏览器与命令行走统一网关，手机浏览器走手机访问网关；最终共用同一套会话与数据</span></div>
@@ -501,8 +508,8 @@ footer .foot-inner{max-width:880px;margin:0 auto}
         <div class="flow-step"><em>4</em><b>请求模型</b><span>把整理好的材料发给使用者配置的模型；支持边生成边显示、停止与断线续接。</span></div>
         <div class="flow-step"><em>5</em><b>需要动手时调用工具</b><span>文件读写、命令、检索、网页、日程等由本机后台执行，不是模型直接碰你的电脑。</span></div>
         <div class="flow-step"><em>6</em><b>先过安全边界</b><span>写文件、删文件、跑命令按审批档位决定是否询问；改动记录快照以便撤销。</span></div>
-        <div class="flow-step"><em>7</em><b>结果保存</b><span>回答、过程、工具记录、用量、结束原因写入本地会话；可刷新、可切换会话。</span></div>
-        <div class="flow-step"><em>8</em><b>沉淀与下一轮</b><span>必要时更新记忆、标题、用量统计和观测记录，回到界面等待下一次输入。</span></div>
+        <div class="flow-step"><em>7</em><b>结果保存</b><span>回答、过程、工具记录、用量、结束原因写入本地会话与结构化回合账本（<code>thread.jsonl</code>）；流式过程按 1.5s 节流写检查点，异常退出后可继续任务；可刷新、可切换会话。</span></div>
+        <div class="flow-step"><em>8</em><b>沉淀与下一轮</b><span>必要时更新记忆、标题、用量统计和观测记录；后台任务独立完成，回到界面等待下一次输入。</span></div>
       </div>
 
       <h3>2.4 四个工作区怎么分工</h3>
@@ -518,7 +525,8 @@ footer .foot-inner{max-width:880px;margin:0 auto}
         <p>所有用户数据都放在项目目录下的一个本地数据文件夹里，主要分为这些类别：</p>
         <ul>
           <li><strong>设置与密钥</strong>：模型接口、外观、搜索、Agent 规则等。密钥只在这里，界面、配置历史与诊断导出会脱敏。</li>
-          <li><strong>会话</strong>：消息、计划、结束原因、工具记录、撤销令牌、逐轮用时与用量。会话列表和当前会话各有一份索引。</li>
+          <li><strong>会话</strong>：事实源是追加式事件日志（<code>sessions/&lt;sid&gt;/events.jsonl</code>，64MB 轮转），<code>session_store/</code> 是可重建的物化缓存，<code>thread.jsonl</code> 是结构化回合账本；消息、计划、结束原因、工具记录、检查点 <code>_progress</code>、撤销令牌、逐轮用时与用量都在此。会话列表和当前会话各有一份索引。</li>
+          <li><strong>本机数据库</strong>：<code>assistant.db</code> 存用量、任务、日程、工作流、记忆索引、观测、变更账本等；<code>stock.db</code> 存模拟股市数据；变更快照内容按 sha256 放在 <code>changes/blobs/</code>。</li>
           <li><strong>记忆与知识</strong>：用户画像、会话记忆、知识库节点与连线。</li>
           <li><strong>笔记与附件</strong>：Markdown 笔记、上传的图片与文档、阅读器的排版 / 译文缓存。</li>
           <li><strong>工作台与状态</strong>：日程、任务、产物、提醒、工作流、专注记录。</li>
@@ -714,8 +722,8 @@ footer .foot-inner{max-width:880px;margin:0 auto}
             <section class="steps">
               <h4>具体操作</h4>
               <ol>
-                <li><strong>定启动顺序：</strong>启动器先拉起内部后台服务，再拉起对外统一入口，最后打开窗口；在日志里写清楚每一步是否成功。</li>
-                <li><strong>做统一入口：</strong>本机对外只暴露一个地址，所有页面和接口请求先到这里，再转给内部后台；内部后台只监听本机，不直接暴露。手机访问留到第 13 阶段，用独立加密入口再接进同一个后台。</li>
+                <li><strong>定启动顺序：</strong>启动器先拉起内部后台服务，再拉起对外统一入口，最后打开窗口；在日志里写清楚每一步是否成功。本项目的启动器是 Electron 主进程里的 <code>desktop/main.js</code> + <code>desktop/launcher.js</code>（JavaScript），不是 Python 进程；它负责分配端口/token、等待进程就绪、存活监控与退出清理。</li>
+                <li><strong>做统一入口：</strong>本机对外只暴露一个地址，所有页面和接口请求先到这里，再转给内部后台；网关只做 token 校验、注入上游凭证与转发，不承载业务；静态资源、分享页与全部 API 都由唯一的 TS 后端处理。内部后台只监听本机，不直接暴露。手机访问留到第 13 阶段，用独立加密入口再接进同一个后台。</li>
                 <li><strong>加访问凭证：</strong>所有接口请求必须带本机生成的访问凭证；首页 / 静态页面校验访问来源（Host），页面里的访问凭证由服务端注入，拒绝外部陌生网页直接读取。</li>
                 <li><strong>稳定端口：</strong>第一次启动选定一个对外端口并记住它，下次重启尽量复用同一个端口，避免浏览器本地设置因地址变化而丢失。</li>
                 <li><strong>异常保护：</strong>后台异常退出时自动尝试重启一次并记录原因；仍失败就明确提示用户，不静默留下一个空窗口。</li>
@@ -758,7 +766,7 @@ footer .foot-inner{max-width:880px;margin:0 auto}
               <ol>
                 <li><strong>划定数据目录：</strong>在项目目录下固定一个数据文件夹，内部分类存放：设置、会话、记忆与知识、笔记、附件、工作台、撤销快照、日志、备份。</li>
                 <li><strong>做设置存储：</strong>保存配置项；密钥类字段在界面与配置历史中脱敏，保留掩码保存不覆盖原值，清空才删除。</li>
-                <li><strong>做会话存储：</strong>保存消息、回复、附件引用和结束原因；每轮过程追加到事件记录，定期做检查点，程序异常退出后能还原到最近状态。</li>
+                <li><strong>做会话存储：</strong>以追加式事件日志（<code>events.jsonl</code>）为事实源，物化缓存（<code>session_store/</code>）可由事件重建；结构化回合账本（<code>thread.jsonl</code>）记录 turn / user / assistant / tool / 审批 / 计划 / 压缩 / 检查点；消息、回复、附件引用、用量与结束原因落库，流式过程按节流写检查点（<code>_progress</code>），程序异常退出后标记为“可继续任务”。</li>
                 <li><strong>做备份与恢复：</strong>支持“一键本地备份”和导出备份包；恢复前确认；备份包含知识、会话、笔记、记忆索引、附件、任务与日程，不包含模型密钥。</li>
                 <li><strong>做配置历史：</strong>每次保存设置前留一份快照（保留最近若干份，密钥脱敏），可看差异、可回滚，回滚本身也留记录再撤销。</li>
                 <li><strong>定重置规则：</strong>“恢复默认设置”保留模型密钥和自定义预设；会话删除至少保留一个；生成中的会话不允许删。</li>
@@ -801,8 +809,8 @@ footer .foot-inner{max-width:880px;margin:0 auto}
               <ol>
                 <li><strong>做模型接入页：</strong>填写接口地址、密钥、模型名；支持保存多套预设切换；协议至少支持「OpenAI 兼容」与「Anthropic 原生（Claude）」；保存后立刻生效。</li>
                 <li><strong>补可选模型：</strong>轻量模型用于摘要、压缩、记忆挑选、语音矫正、代码补全、审批灰区判断等小任务，留空沿用主模型；视觉模型用于看图片，默认直接用聊天模型识图，也可单独配置视觉接口。</li>
-                <li><strong>做一次完整对话：</strong>发送消息 → 调用模型 → 逐字显示 → 结束后保存；支持多行输入、附件、引用和复制。</li>
-                <li><strong>做停止与后台任务：</strong>“停止”只停当前会话；关页面或断线不直接杀掉后台任务，刷新后能重新接管输出。</li>
+                <li><strong>做一次完整对话：</strong>发送消息 → 调用模型 → 逐字显示 → 结束后保存；支持多行输入、附件、引用和复制。实现上拆成显式阶段（准备 → 装配上下文与压缩 → 模型调用 → 工具/审批 → 检查点 → 收尾），用状态机与回合账本约束，不要把全部逻辑塞进一个函数（机制细节见 <code>readme.md</code> §5）。</li>
+                <li><strong>做停止与后台任务：</strong>“停止”只停当前会话；请求与生成任务解耦，SSE 读取任务缓冲；关页面或断线不直接杀掉后台任务，刷新后用 <code>/api/chat/attach</code> 回放事件（带序号 <code>_seq</code>）并重新接管输出；只有 <code>/api/stop</code> 才中止生成。</li>
                 <li><strong>做结束原因与重试：</strong>手动停止、网络中断、API 余额不足、密钥无效、输出被截断、轮数或预算上限都要有明确中文说明；瞬时错误可自动重试并可随时停止，余额与密钥错误不无限重试。</li>
                 <li><strong>做费用保护：</strong>可在配置里设每日用量上限（达到后拒绝新请求）与单回合输入预算（达到后先收尾并保留「继续任务」）；模型返回用量时记账并提示。</li>
                 <li><strong>做上下文管理：</strong>可填模型上下文窗口大小；窗口 80% 左右后台自动把较早对话压成摘要；发送前放不下会再压一次，仍超出只临时省略旧消息，本地原文不删；圆环可手动压缩、可恢复原文。</li>
@@ -935,7 +943,7 @@ footer .foot-inner{max-width:880px;margin:0 auto}
             <section class="steps">
               <h4>具体操作</h4>
               <ol>
-                <li><strong>做执行计划：</strong>多步骤任务先生成计划卡并按步骤推进，显示步骤进度；做不了的步骤标“卡住”，不阻塞后续；第一份计划默认先挂起等用户批准，可批准、提意见或逐条改步骤。</li>
+                <li><strong>做执行计划：</strong>多步骤任务先生成计划卡并按步骤推进，显示步骤进度；做不了的步骤标“卡住”，不阻塞后续；第一份计划默认先挂起等用户批准，可批准、提意见或逐条改步骤。计划提示词按“结果先行”组织：可判定的完成判据（<code>done_when</code>）、每步可执行的验证方式（<code>verify</code>）、动笔前 30 秒预演失败并把 if-then 预案写入备注、完成后按“实际结果 / 偏差 / 经验”复盘；用户确认过的完成判据锁定，不能静默删除。</li>
                 <li><strong>做验收复核：</strong>收尾前另起独立复核，检查交付是否满足验收项；不通过就把问题打回返工；能力浮层可关闭计划和验收，关闭后直接收尾。</li>
                 <li><strong>做提问卡与自主策略：</strong>缺关键信息或需要拍板时弹提问卡，而不是正文里反问；策略分“一律问我 / 智能（只问不可逆与缺信息）/ 自动（可逆自决）”；即使自动也不执行删除、覆盖、发布、付款、改凭据这类不可逆操作。</li>
                 <li><strong>做输出分层（P0–P2）：</strong>正文始终留在过程折叠外并可独立复制；过程折叠默认收起、只装思考与工具，筛选（思考 / 工具 / 异常）与折叠不影响正文；用户手动展开后新步骤不抢滚动，可用右下角“回到底部”恢复跟随；首次正文前显示回答占位与当前动作；服务端角色规则 v7 保证阶段性回答不会因后续工具被降级，流式收尾原地保留正文容器；旁白收成紧凑两行摘要，移动端过程抽屉改为非模态；回答触达指标（点击 / 滚动 / 展开次数）与契约回放纳入回归。</li>
@@ -989,6 +997,7 @@ footer .foot-inner{max-width:880px;margin:0 auto}
                 <li><strong>做按需翻译与学术辅助：</strong>打开不自动整本翻译；可译当前页或整篇；术语表支持用户 / 领域 / 自动三层合并并锁定译名；目录按正文 / 附录 / 参考文献分组；引用角标可打开文献面板；需要时重试失败段落。</li>
                 <li><strong>做扫描页识别：</strong>没有文本层的 PDF 可在阅读器「更多 ⋯ → 识别扫描页」触发逐页 OCR（单次最多 60 页），识别结果生成阅读流块供翻译与批注使用。</li>
                 <li><strong>边读边记：</strong>阅读器右侧可同时保留 AI 对话和停靠笔记；空间不足时文件树和目录自动收起；笔记自动保存，不需要浏览器草稿恢复。</li>
+                <li><strong>做笔记图谱：</strong>笔记主区域提供全幅关系图谱（右栏保留小预览与「放大查看」）：全局 / 局部图（深度 1–5）、搜索语法（<code>-</code> / 引号 / <code>OR</code> / <code>file:</code> / <code>path:</code> / <code>tag:</code> / <code>content:</code>）、标签与附件节点 / 仅现有文件 / 孤立 / 排除、搜索式分组着色、箭头 / 文字淡出 / 节点大小 / 连线粗细、四种力参数、时间流逝、悬停高亮、点击打开 / 缺失创建、右键菜单、键盘导航、专注全屏、PNG 导出；布局与设置记在 localStorage。</li>
               </ol>
             </section>
             <aside class="side">
@@ -1299,7 +1308,7 @@ footer .foot-inner{max-width:880px;margin:0 auto}
                 <li><strong>补自动化检查：</strong>后台核心逻辑单元测试、类型检查、界面脚本语法检查、配色对比度与触控检查、常用接口冒烟、界面冒烟、关键交互回放；语音与跨端涉及外部环境的部分单独检查。</li>
                 <li><strong>设置自动检查：</strong>每次推送到主分支或打开合并请求时自动运行类型检查、单元测试、Web / Python 检查与集成冒烟；失败不准合并。</li>
                 <li><strong>发布前全量验收：</strong>重新跑一遍所有检查并记录真实结果；审查一遍当前基线表，按实际输出更新，不要照抄旧数字。</li>
-                <li><strong>同步四份说明：</strong>用户手册（<code>README</code>）更新当前状态与测试基线；设置内“帮助”页覆盖每个设置项与入口；本说明书更新阶段与限制；应用内提示与错误文案里的设置路径全部核对。</li>
+                <li><strong>同步说明文档：</strong><code>readme.md</code> 是面向开发者的架构、运行机制与二次开发说明并维护当前测试基线；<code>CHANGELOG.md</code> 记录版本变更与升级提示；设置内“帮助”页是面向使用者的功能说明；本说明书更新复刻阶段、基线与限制；应用内提示与错误文案里的设置路径全部核对。</li>
                 <li><strong>版本与变更记录：</strong>只改一个版本号来源，同步到程序、安装包和界面；写清本次变化、影响范围与升级注意事项。</li>
                 <li><strong>打包与冒烟：</strong>准备便携运行时和桌面壳，打出免安装目录与压缩包；在一份干净的数据目录上启动，验证首次引导、模型配置、对话、备份恢复、退出无残留。</li>
                 <li><strong>留好回退与备份：</strong>发布前备份数据；保留上一版安装包与版本号；升级说明里写清备份目录和回滚办法。</li>
@@ -1311,7 +1320,7 @@ footer .foot-inner{max-width:880px;margin:0 auto}
                 <ul>
                   <li>发布包在未装开发工具的环境能启动；首次没有密钥时有清楚引导。</li>
                   <li>所有自动检查通过；手动验收清单逐项打勾；未通过项有人签字豁免或修复。</li>
-                  <li>四份说明与实际功能、设置名称、测试数字一致，没有互相打架。</li>
+                  <li>上述说明文档（README / CHANGELOG / 帮助页 / 本说明书）与实际功能、设置名称、测试数字一致，没有互相打架。</li>
                   <li>版本号全项目一致；变更记录说明升级注意事项和备份办法。</li>
                   <li>旧数据升级后仍能打开；备份与恢复流程验证通过。</li>
                 </ul>
@@ -1319,7 +1328,7 @@ footer .foot-inner{max-width:880px;margin:0 auto}
               <div class="prompt">
                 <button class="copy-btn" type="button">复制</button>
                 <h4>可直接交给开发者的口令</h4>
-                <p>“请做发布收尾：补齐自动化检查并在提交时自动跑；发布前重跑全部测试并按真实结果更新基线；同步 README、设置内帮助、项目说明书和应用内路径文案；统一版本号与变更记录；产出免安装发布包和压缩包，并在干净数据目录上完成首次启动、对话、备份恢复与退出验收。”</p>
+                <p>“请做发布收尾：补齐自动化检查并在提交时自动跑；发布前重跑全部测试并按真实结果更新基线；同步 README（开发者架构说明）、CHANGELOG、设置内帮助、项目说明书和应用内路径文案；统一版本号与变更记录；产出免安装发布包和压缩包，并在干净数据目录上完成首次启动、对话、备份恢复与退出验收。”</p>
               </div>
             </aside>
           </div>
@@ -1375,30 +1384,30 @@ footer .foot-inner{max-width:880px;margin:0 auto}
           <h4>⑤ 交付与维护门</h4>
           <ul>
             <li>自动化检查通过，发布包能在干净环境启动、关闭无残留。</li>
-            <li>用户手册、设置帮助页、本说明书、应用内路径文案与当前功能一致。</li>
+            <li><code>readme.md</code>、<code>CHANGELOG.md</code>、设置帮助页、本说明书、应用内路径文案与当前功能一致。</li>
             <li>版本号单一来源、变更记录写清升级与备份方式；旧数据升级后仍能打开。</li>
           </ul>
         </div>
       </div>
 
-      <h3>5.2 当前参考基线（2026-12-23 实测）</h3>
+      <h3>5.2 当前参考基线（2026-12-28 实测）</h3>
       <div class="table-wrap">
         <table>
           <thead><tr><th style="width:230px">检查项</th><th style="width:190px">本次参考结果</th><th>怎么理解 / 什么时候重跑</th></tr></thead>
           <tbody>
             <tr><td>后台类型检查（严格模式，含未使用检查）</td><td>0 错误</td><td>每次改后台代码必跑快。</td></tr>
-            <tr><td>后台单元测试</td><td>923 项通过 / 0 失败（136 个文件）</td><td>核心逻辑回归；功能或测试数量变化后更新基线，不要照抄旧数字。</td></tr>
-            <tr><td>界面脚本语法检查</td><td>149 个文件通过</td><td>每次改界面脚本必跑快；不含第三方内置库。</td></tr>
-            <tr><td>界面配色 / 对比度 / 触控检查</td><td>48 项对比度 + 触控检查通过</td><td>每次改样式或界面结构必跑快。</td></tr>
-            <tr><td>IDE 自动化门禁</td><td>隔离 parity 120/120（跳过 1）、IDE UX 72/72、IDE 收尾门禁 27/27（LOC 17,116）、快捷键单测 93/93、布局探针 PASS、流式单折叠回放 PASS</td><td>P0–P6 与 VS Code 对齐改动后必跑；历史 LOC / IDE-CI / SUS 目标仍未达成，如实记录。</td></tr>
-            <tr><td>浏览器交互实测</td><td>指令、帮助页、设置、多行输入框与项目说明书等关键场景通过，未见脚本异常</td><td>发布前按关键流程重跑；界面冒烟与移动端检查一并执行（本机界面冒烟脚本有 3 项与样例 PDF 缺失、沙箱图片请求相关的环境失败，以当次实跑为准）。</td></tr>
-            <tr><td>后台集成冒烟与 Python 侧检查</td><td>集成冒烟 32 项全过（全量 89 个脚本发布前重跑）；Python pytest 9 项通过；译页版式单测 29/29</td><td>覆盖插件兼容、版本一致、启动器监控与常用接口；结果以当次运行输出为准。</td></tr>
+            <tr><td>后台单元测试</td><td>1021 项通过 / 0 失败（148 个文件）</td><td>核心逻辑回归；功能或测试数量变化后更新基线，不要照抄旧数字。</td></tr>
+            <tr><td>界面脚本语法检查</td><td>155 个文件通过</td><td>每次改界面脚本必跑快；不含第三方内置库。</td></tr>
+            <tr><td>界面配色 / 对比度 / 触控检查</td><td>64 项对比度 + 触控 + 字面量棘轮检查通过</td><td>每次改样式或界面结构必跑快。</td></tr>
+            <tr><td>IDE 自动化门禁</td><td>隔离 parity 126/126（跳过 1）、IDE UX 74/74、IDE 收尾门禁 21/21（含 diff 性能预算）、快捷键单测 93/93、布局探针 PASS、流式单折叠回放 PASS</td><td>P0–P6 与 VS Code 对齐改动后必跑；历史 LOC / IDE-CI / SUS 目标仍未达成，如实记录。</td></tr>
+            <tr><td>浏览器交互实测</td><td>指令、帮助页、设置、多行输入框与项目说明书等关键场景按脚本回放验证</td><td>发布前按关键流程重跑 <code>ui_smoke.mjs</code> / <code>ui_probe.mjs</code> 与移动端检查；具体结果以当次实跑为准。</td></tr>
+            <tr><td>后台集成与 Python 侧检查</td><td>集成全量 91/91 通过（CI 运行 <code>--smoke</code> 子集）；Python pytest 4 项通过；桌面桥 / 启动器 / 检查点恢复回归纳入 CI</td><td>覆盖插件兼容、版本一致、启动器监控、常用接口与断点恢复；结果以当次运行输出为准。</td></tr>
           </tbody>
         </table>
       </div>
       <div class="callout warn">
         <span class="ic">!</span>
-        <div><p><b>为什么强调“参考基线”：</b>项目一改功能，测试数量和文件数量就会变。说明书、用户手册里写死的数字很容易过期。正确做法是只保留一份“当前真实基线”，并在发布前按检查输出更新；历史变更记录里的旧数字只当历史，不要当成现状。</p></div>
+        <div><p><b>为什么强调“参考基线”：</b>项目一改功能，测试数量和文件数量就会变。说明书、README 里写死的数字很容易过期。正确做法是只保留一份“当前真实基线”，并在发布前按检查输出更新；历史变更记录里的旧数字只当历史，不要当成现状。</p></div>
       </div>
 
       <h3>5.3 发布前检查顺序</h3>
@@ -1407,7 +1416,7 @@ footer .foot-inner{max-width:880px;margin:0 auto}
           <li><strong>备份数据目录</strong>：至少确认备份文件能打开，恢复过一次。</li>
           <li><strong>跑自动化检查</strong>：类型检查、单元测试、界面语法与样式检查、集成冒烟、界面冒烟。</li>
           <li><strong>走一遍人工主流程</strong>：首次配置模型 → 对话 → 停止 / 继续 → 选目录 → 改文件并撤销 → 阅读并翻译 → 记笔记 → 排日程 → 手机配对 → 备份恢复。</li>
-          <li><strong>检查文档同步</strong>：用户手册、设置帮助、本说明书、应用内路径文案与当前功能一致。</li>
+          <li><strong>检查文档同步</strong>：README / CHANGELOG、设置帮助、本说明书、应用内路径文案与当前功能一致。</li>
           <li><strong>确认版本与变更记录</strong>：版本号统一、变更记录写清升级与备份提示。</li>
           <li><strong>打包冒烟</strong>：干净目录启动、关闭无残留、升级不覆盖数据目录。</li>
         </ol>
@@ -1427,11 +1436,11 @@ footer .foot-inner{max-width:880px;margin:0 auto}
         <table>
           <thead><tr><th style="width:220px">你改了什么</th><th>必须同步检查</th></tr></thead>
           <tbody>
-            <tr><td>新增或改名一个功能</td><td>界面入口、设置项名称、设置内帮助页、用户手册、本说明书、测试与验收清单。</td></tr>
-            <tr><td>调整设置页结构或名称</td><td>全应用搜索旧页面名 / 旧入口提示（错误提示、提示条、按钮说明、注释、帮助页、用户手册）；设置跳转目标仍然有效。</td></tr>
-            <tr><td>新增或删除输入指令 / 工具 / 子代理</td><td>输入菜单、能力浮层、设置项、帮助页、用户手册、本说明书的附录速查、相关提示词。</td></tr>
+            <tr><td>新增或改名一个功能</td><td>界面入口、设置项名称、设置内帮助页、README（架构与测试基线）、本说明书、测试与验收清单。</td></tr>
+            <tr><td>调整设置页结构或名称</td><td>全应用搜索旧页面名 / 旧入口提示（错误提示、提示条、按钮说明、注释、帮助页、README）；设置跳转目标仍然有效。</td></tr>
+            <tr><td>新增或删除输入指令 / 工具 / 子代理</td><td>输入菜单、能力浮层、设置项、帮助页、README、本说明书的附录速查、相关提示词。</td></tr>
             <tr><td>新增文件格式或权限类型</td><td>沙箱允许 / 禁止规则、审批档位、安全说明、备份 / 诊断包含范围。</td></tr>
-            <tr><td>改测试或发布流程</td><td>当前基线数字、用户手册测试矩阵、本说明书质量章节；只写真实跑出的结果。</td></tr>
+            <tr><td>改测试或发布流程</td><td>当前基线数字、README 测试基线、本说明书质量章节；只写真实跑出的结果。</td></tr>
             <tr><td>删掉一个功能或数据</td><td>是否还有旧入口、旧数据迁移、旧说明；确认用户知道数据怎么处理。</td></tr>
           </tbody>
         </table>
@@ -1590,7 +1599,7 @@ footer .foot-inner{max-width:880px;margin:0 auto}
         <label><input type="checkbox" data-final="19">手机手动开启、配对、加密、关闭正常</label>
         <label><input type="checkbox" data-final="20">观测、统计、诊断、存储清理可用</label>
         <label><input type="checkbox" data-final="21">自动检查通过，发布包在干净环境可运行</label>
-        <label><input type="checkbox" data-final="22">用户手册 / 帮助页 / 本说明书 / 应用文案一致</label>
+        <label><input type="checkbox" data-final="22">README / CHANGELOG / 帮助页 / 本说明书 / 应用文案一致</label>
         <label><input type="checkbox" data-final="23">版本号统一，变更记录与备份提示齐全</label>
       </div>
 
@@ -1598,7 +1607,7 @@ footer .foot-inner{max-width:880px;margin:0 auto}
       <div class="card">
         <p class="mini">以下命令是给开发执行者用的，不需要你亲自输入；它们对应“启动、自检、检查界面、打包”等动作。</p>
         <ul>
-          <li><strong>源码启动：</strong>在项目根目录运行 <code>.\.venv\Scripts\python.exe main.py</code>（需要先按环境说明准备好虚拟环境、Bun 与 Electron 依赖）。</li>
+          <li><strong>源码启动：</strong>在项目根目录运行 <code>runtime\bun\bun.exe desktop\main.js</code>（或双击 <code>Galgame_monster.bat</code>）；需先准备好 Python 虚拟环境（仅插件/调试用）、在 <code>ts/</code> 执行 <code>bun install</code>、在 <code>desktop/</code> 执行 <code>npm install</code>。</li>
           <li><strong>发布版启动：</strong>双击 <code>Galgame_monster.bat</code>。</li>
           <li><strong>后台自检：</strong><code>cd ts</code> 后运行 <code>bunx tsc --noEmit --noUnusedLocals --noUnusedParameters</code>、<code>bun test tests/unit</code>。</li>
           <li><strong>界面静态检查：</strong>在项目根目录运行 <code>node scripts/check_web_syntax.mjs</code>、<code>node scripts/check_ui_tokens.mjs</code>。</li>
@@ -1608,7 +1617,7 @@ footer .foot-inner{max-width:880px;margin:0 auto}
         </ul>
       </div>
 
-      <h3 id="limits">G. 当前已知限制（截至 2026-12-23）</h3>
+      <h3 id="limits">G. 当前已知限制（截至 2026-12-28）</h3>
       <div class="grid cols-2">
         <div class="card">
           <h4>平台与运行</h4>
@@ -1636,7 +1645,7 @@ footer .foot-inner{max-width:880px;margin:0 auto}
 
     <footer>
       <div class="foot-inner">
-        <p><strong>Galgame Monster · 项目说明书（复刻版）</strong>　更新于 2026-12-26，对应版本 3.13.0。</p>
+        <p><strong>Galgame Monster · 项目说明书（复刻版）</strong>　更新于 2026-12-28，对应版本 3.13.0 + 未发布改动；开发者向架构与机制说明见 <code>readme.md</code>，版本变更见 <code>CHANGELOG.md</code>。</p>
         <p>使用建议：先读全局蓝图与路线图，再按 00–15 逐阶段推进；遇到说法冲突，以实际运行结果和当前功能为准，并顺手修正文档。需要打印时可直接使用浏览器打印功能。</p>
       </div>
     </footer>

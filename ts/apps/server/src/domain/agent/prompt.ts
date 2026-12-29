@@ -579,12 +579,15 @@ const DISCIPLINE_PROMPT = ["## 作业纪律（每轮适用）", "1. **说要做�
 const TOOL_NAME_RULE = "调用工具时**必须使用清单里的名字原文**：原生 function calling 下能力工具是"
   + "下划线形式（如 calendar_list / memory_apply / task_list）；文本协议下以能力清单为准"
   + "（如 calendar.list）。两种形式执行端都认，但不要自创名字或混写。";
-// 非 Agent 模式：模型确实没有文件 / 命令工具，但不能只说「我没有能力」就收尾。
+// 纯对话（无 Agent、无沙箱）：仍然挂只读工具，读取用绝对路径；不能写 / 不能跑命令。
 // 真实踩过：模型用「没有写文件能力 / 不能执行命令」结束，用户不知道下一步该点什么。
-const NO_AGENT_CAPABILITY = ["## 当前模式：对话（没有文件 / 命令工具）", "本轮没有文件读写、命令执行、IDE 改动这类能力，只有提问 / 联网搜索 / 记忆。",
-  "当用户的请求需要动文件或跑命令时：不要用「我没有能力」一句话收尾，"
-  + "直接告诉他「在左侧模式里切到 Agent，并点 📁 选择工作目录」就能继续，"
-  + "并把第一步要做什么说清楚；不要假装执行过，也不要编造产物路径。", ].join("\n");
+const READ_ONLY_NO_SANDBOX = ["## 文件读取（对话模式，仅只读，未选择工作目录）",
+  "当前没有选择沙箱目录：仍然可以用只读工具读取文件（list_dir / read_file / read_files / "
+  + "search_files / search_code / repo_map / skill_read / see_image 等），"
+  + "路径请用**绝对路径**（相对路径没有基准目录）。",
+  "- 不能写入 / 删除 / 移动文件，也不能执行命令；需要这些能力时，"
+  + "请用户先在左侧切到 Agent 并点「📁」选择工作目录，再把第一步要做什么说清楚。",
+  "- 不要声称「完全没有文件能力」，也不要假装写入或执行过；读不到的路径先让用户确认绝对路径。", ].join("\n");
 // Agent 关闭但沙箱目录还在：这是「选了目录但没开 Agent」的常见状态，
 // 仍然允许只读，否则模型会误以为完全没有文件能力。
 const READ_ONLY_WITH_SANDBOX = ["## 文件读取（未开启 Agent，仅只读）", "当前是对话模式，但保留了一个沙箱目录：%SANDBOX%",
@@ -1126,8 +1129,8 @@ export function buildAgentPrompt(s: Dict, opts: BuildAgentPromptOptions = {}): s
   const acceptanceOn = opts.acceptanceOn !== false;
   const agentOn = Boolean(s["agent_enabled"]);
   const sandbox = cleanSandbox(s["sandbox"]);
-  // 只读：Agent 与沙箱恰好有一个（Agent 开 + 未选目录 / Agent 关 + 已选目录）
-  const readOnly = agentOn !== Boolean(sandbox);
+  // 只读：没有同时开启 Agent + 沙箱的其余状态（Agent 开 + 未选目录 / Agent 关 + 已选目录 / 纯对话）
+  const readOnly = !(agentOn && sandbox);
   // 协议说明只有一处出处：原生 tools 已下发时不再给任何示例 / 标签名
   const proto = protoBlock(nativeTools);
   let parts: string[];
@@ -1148,7 +1151,7 @@ export function buildAgentPrompt(s: Dict, opts: BuildAgentPromptOptions = {}): s
     parts = [ASK_PROMPT + "\n\n"
       + READ_ONLY_WITH_SANDBOX.replace("%SANDBOX%", sandbox)];
   } else {
-    parts = [ASK_PROMPT];
+    parts = [ASK_PROMPT + "\n\n" + READ_ONLY_NO_SANDBOX];
   }
   // base 层永远排最前：先立通用纪律，再讲这一轮具体有哪些能力
   parts.unshift(BASE_PRINCIPLES, DISCIPLINE_PROMPT);
@@ -1181,8 +1184,6 @@ export function buildAgentPrompt(s: Dict, opts: BuildAgentPromptOptions = {}): s
       .split("%READ%").join(nativeTools ? "note_read" : "note.read"));
   }
   parts.push(capabilityBoundary(Boolean(hidden && hidden.size), Boolean(getCapability("calendar.create"))));
-  // 纯对话模式再补一段收尾口径（放在能力边界之后：最后读到的是「怎么开启」，而不是「不可用」）
-  if (!agentOn && !sandbox) parts.push(NO_AGENT_CAPABILITY);
   parts.push(toolDecisionPrompt({
     fileReady: Boolean(agentOn && sandbox), readOnly, sandbox: Boolean(sandbox), searchReady, native: nativeTools,
     computerOn: compOn, hall,

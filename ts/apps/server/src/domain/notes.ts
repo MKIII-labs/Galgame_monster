@@ -15,6 +15,8 @@ import {
 } from "./anno.ts";
 import { escapeRegExp as escapeRe, isDir, pad2 } from "@gm/shared/util";
 const WIKILINK_RE = /\[\[([^\[\]\n]+?)\]\]/g;
+/** 正文标签：必须由空白或中文标点分隔，避免标题 # / URL 锚点 / 颜色值误判。 */
+const TAG_RE = /(?:^|[\s，。；：、])#([\p{L}\p{N}_][\p{L}\p{N}_/-]*)/gu;
 const INVALID_RE = /[\\/:*?"<>|\x00-\x1f]/;
 const INVALID_RE_G = /[\\/:*?"<>|\x00-\x1f]/g;
 const LINK_FILE = resolve(DATA_DIR, "note_links.json");
@@ -26,11 +28,13 @@ const VERSION_GAP_MS = 60_000;
 const VERSION_MAX_BYTES = 512 * 1024;
 interface NoteMeta {
   mtimeMs: number;
+  createdMs: number;
   size: number;
   text: string;
   title: string;
   stem: string;
   links: string[];
+  tags: string[];
 }
 /** rel -> meta（只读缓存；本进程不写笔记，失效靠 mtime+size） */
 const INDEX = new Map<string, NoteMeta>();
@@ -103,6 +107,112 @@ function linkTargets(text: unknown): string[] {
     if (raw) out.push(raw);
   }
   return out;
+}
+function normalizeTag(raw: unknown): string {
+  return String(raw ?? "").replace(/^#+/, "").replace(/^\/+|\/+$/g, "").trim().toLowerCase();
+}
+function addTag(out: Set<string>, raw: unknown): void {
+  const t = normalizeTag(raw);
+  if (!t || t.length > 64 || /^\d+$/.test(t)) return;
+  if (!/^[\p{L}\p{N}_/-]+$/u.test(t)) return;
+  out.add(t);
+}
+/** 提取笔记标签：YAML frontmatter（tags / tag）+ 正文 #标签；忽略标题、代码块与行内代码。 */
+export function tagsOf(text: unknown): string[] {
+  const src = String(text ?? "").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  if (!src) return [];
+  const out = new Set<string>();
+  let body = src;
+  const fm = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(src);
+  if (fm) {
+    body = src.slice(fm[0].length);
+    const lines = fm[1].split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      const m = /^(?:tags|tag)\s*:\s*(.*)$/i.exec(lines[i].trim());
+      if (!m) continue;
+      const inline = m[1].trim();
+      if (inline) {
+        const raw = inline.replace(/^\[|\]$/g, "").trim();
+        for (const part of raw.split(/[,\s]+/)) addTag(out, part.replace(/^["']|["']$/g, ""));
+      } else {
+        for (let j = i + 1; j < lines.length; j++) {
+          const sub = lines[j];
+          if (!/^\s+/.test(sub)) break;
+          const li = /^\s*-\s*(.+?)\s*$/.exec(sub);
+          if (li) addTag(out, li[1].replace(/^["']|["']$/g, ""));
+        }
+      }
+    }
+  }
+  const clean = body
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/~~~[\s\S]*?~~~/g, " ")
+    .replace(/`[^`\n]*`/g, " ");
+  for (const m of clean.matchAll(TAG_RE)) addTag(out, m[1]);
+  return [...out];
+}
+function richNameIndex(notes: Map<string, NoteMeta>): Map<string, string> {
+  const idx = nameIndex(notes);
+  for (const rel of notes.keys()) {
+    const lowRel = rel.toLowerCase();
+    if (!idx.has(lowRel)) idx.set(lowRel, rel);
+    const base = lowRel.split("/").pop() ?? lowRel;
+    if (!idx.has(base)) idx.set(base, rel);
+  }
+  return idx;
+}
+interface AttachmentFile {
+  rel: string;
+  name: string;
+  folder: string;
+  createdMs: number;
+  updatedMs: number;
+}
+/** 仅 rich 图谱使用：扫描笔记目录里的非 .md 附件（跳过隐藏文件），按完整路径与文件名建索引。 */
+function attachmentFiles(): Map<string, AttachmentFile> {
+  const out = new Map<string, AttachmentFile>();
+  const root = resolve(NOTES_DIR);
+  if (!existsSync(root)) return out;
+  const walk = (dir: string): void => {
+    let names: string[] = [];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      if (name.startsWith(".")) continue;
+      const abs = join(dir, name);
+      let st;
+      try {
+        st = statSync(abs);
+      } catch {
+        continue;
+      }
+      if (st.isDirectory()) {
+        walk(abs);
+        continue;
+      }
+      if (name.toLowerCase().endsWith(".md")) continue;
+      const rel = abs.slice(root.length + 1).replace(/\\/g, "/");
+      const folder = dirname(rel).replace(/\\/g, "/");
+      const info: AttachmentFile = {
+        rel, name, folder: folder === "." ? "/" : folder,
+        createdMs: st.birthtimeMs || st.mtimeMs, updatedMs: st.mtimeMs,
+      };
+      out.set(rel.toLowerCase(), info);
+      const base = name.toLowerCase();
+      if (!out.has(base)) out.set(base, info);
+    }
+  };
+  walk(root);
+  return out;
+}
+function resolveAttachment(map: Map<string, AttachmentFile>, target: string): AttachmentFile | null {
+  const raw = String(target ?? "").trim().replace(/\\/g, "/").replace(/^\/+/, "");
+  if (!raw) return null;
+  const low = raw.toLowerCase();
+  return map.get(low) ?? map.get(low.split("/").pop() ?? low) ?? null;
 }
 export function listTree(): NoteNode[] {
   const walk = (dir: string): NoteNode[] => {
@@ -262,7 +372,8 @@ function refreshIndex(): Map<string, NoteMeta> {
       }
       const stem = rel.toLowerCase().endsWith(".md") ? rel.slice(0, -3) : rel;
       INDEX.set(rel, {
-        mtimeMs: st.mtimeMs, size: st.size, text, title: noteTitle(rel), stem, links: linkTargets(text),
+        mtimeMs: st.mtimeMs, createdMs: st.birthtimeMs || st.mtimeMs, size: st.size, text,
+        title: noteTitle(rel), stem, links: linkTargets(text), tags: tagsOf(text),
       });
     }
     for (const p of subdirs) walk(p);
@@ -299,44 +410,123 @@ function nameIndex(notes: Map<string, NoteMeta>): Map<string, string> {
   }
   return idx;
 }
-interface NoteGraph {
-  nodes: Array<{ id: string; label: string; folder: string; missing: boolean }>;
-  edges: Array<{ id: string; from: string; to: string }>;
+interface NoteGraphNode {
+  id: string;
+  label: string;
+  folder: string;
+  missing: boolean;
+  kind?: "note" | "missing" | "tag" | "attachment";
+  tags?: string[];
+  created?: number;
+  updated?: number;
+  text?: string;
 }
-export function graph(): NoteGraph {
+interface NoteGraphEdge {
+  id: string;
+  from: string;
+  to: string;
+  kind?: "link" | "tag" | "attachment";
+}
+interface NoteGraph {
+  nodes: NoteGraphNode[];
+  edges: NoteGraphEdge[];
+}
+interface GraphOptions {
+  rich?: boolean;
+  text?: boolean;
+}
+export function graph(opts: GraphOptions = {}): NoteGraph {
+  const rich = opts.rich === true;
   const notes = notesMeta();
-  const byName = nameIndex(notes);
-  const nodes: NoteGraph["nodes"] = [];
-  const edges: NoteGraph["edges"] = [];
+  const byName = rich ? richNameIndex(notes) : nameIndex(notes);
+  const nodes: NoteGraphNode[] = [];
+  const edges: NoteGraphEdge[] = [];
   const seen = new Set<string>();
-  const ghosts = new Map<string, NoteGraph["nodes"][number]>();
+  const ghosts = new Map<string, NoteGraphNode>();
+  const attachments = rich ? attachmentFiles() : null;
+  const attachNodes = new Map<string, NoteGraphNode>();
+  const tagNodes = new Map<string, NoteGraphNode>();
   for (const [rel, meta] of notes) {
-    nodes.push({
-      id: rel, label: meta.title, folder: dirname(rel).replace(/\\/g, "/") === "." ? "/" : dirname(rel).replace(/\\/g, "/"),
-      missing: false,
-    });
+    const folder = dirname(rel).replace(/\\/g, "/");
+    const base: NoteGraphNode = {
+      id: rel, label: meta.title, folder: folder === "." ? "/" : folder, missing: false,
+    };
+    if (rich) {
+      base.kind = "note";
+      base.tags = meta.tags;
+      base.created = meta.createdMs;
+      base.updated = meta.mtimeMs;
+      if (opts.text === true) base.text = meta.text;
+    }
+    nodes.push(base);
   }
   const sorted = [...notes.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   for (const [rel, meta] of sorted) {
     for (const t of meta.links) {
-      const tgt = byName.get(t.toLowerCase()) ?? byName.get((t.split("/").pop() ?? t).toLowerCase());
+      const lowT = t.toLowerCase();
+      const tgt = byName.get(lowT) ?? byName.get((t.split("/").pop() ?? lowT).toLowerCase());
       if (tgt) {
         if (tgt === rel) continue;
         const key = `${rel}\u0000${tgt}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        edges.push({ id: `e${edges.length}`, from: rel, to: tgt });
-      } else {
-        const gid = "missing:" + t;
-        if (!ghosts.has(gid)) {
-          const node = { id: gid, label: t, folder: "", missing: true };
-          ghosts.set(gid, node);
-          nodes.push(node);
+        edges.push(rich ? { id: `e${edges.length}`, from: rel, to: tgt, kind: "link" } : { id: `e${edges.length}`, from: rel, to: tgt });
+        continue;
+      }
+      if (rich && attachments) {
+        const att = resolveAttachment(attachments, t);
+        if (att) {
+          let anode = attachNodes.get(att.rel);
+          if (!anode) {
+            anode = {
+              id: att.rel, label: att.name, folder: att.folder, missing: false,
+              kind: "attachment", created: att.createdMs, updated: att.updatedMs,
+            };
+            attachNodes.set(att.rel, anode);
+            nodes.push(anode);
+          }
+          const key = `${rel}\u0000${att.rel}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            edges.push({ id: `e${edges.length}`, from: rel, to: att.rel, kind: "attachment" });
+          }
+          continue;
+        }
+      }
+      const gid = "missing:" + t;
+      let ghost = ghosts.get(gid);
+      if (!ghost) {
+        ghost = rich
+          ? { id: gid, label: t, folder: "", missing: true, kind: "missing", created: meta.createdMs }
+          : { id: gid, label: t, folder: "", missing: true };
+        ghosts.set(gid, ghost);
+        nodes.push(ghost);
+      } else if (rich && ghost.created != null && meta.createdMs < ghost.created) {
+        ghost.created = meta.createdMs;
+      }
+      const key = `${rel}\u0000${gid}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      edges.push(rich ? { id: `e${edges.length}`, from: rel, to: gid, kind: "link" } : { id: `e${edges.length}`, from: rel, to: gid });
+    }
+    if (rich) {
+      for (const tag of meta.tags) {
+        const gid = `tag:#${tag}`;
+        let tnode = tagNodes.get(gid);
+        if (!tnode) {
+          tnode = {
+            id: gid, label: `#${tag}`, folder: "", missing: false, kind: "tag",
+            created: meta.createdMs, updated: meta.mtimeMs,
+          };
+          tagNodes.set(gid, tnode);
+          nodes.push(tnode);
+        } else if (meta.createdMs < (tnode.created ?? Infinity)) {
+          tnode.created = meta.createdMs;
         }
         const key = `${rel}\u0000${gid}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        edges.push({ id: `e${edges.length}`, from: rel, to: gid });
+        edges.push({ id: `e${edges.length}`, from: rel, to: gid, kind: "tag" });
       }
     }
   }

@@ -3542,6 +3542,7 @@
             <button type="button" id="nt-view-edit" class="active" title="编辑（输入即格式）"><svg class="ic"><use href="#i-pencil"/></svg><span>编辑</span></button>
             <button type="button" id="nt-view-reading" title="只读阅读"><svg class="ic"><use href="#i-book"/></svg><span>阅读</span></button>
             <button type="button" id="nt-view-source" title="Markdown 源码（Ctrl+E）"><svg class="ic"><use href="#i-code"/></svg><span>源码</span></button>
+            <button type="button" id="nt-view-graph" title="关系图谱：全幅画布与筛选"><svg class="ic"><use href="#i-graph"/></svg><span>图谱</span></button>
             <button type="button" id="nt-view-split" class="nt-split-toggle" title="分栏：左右各自选择视图"><svg class="ic"><use href="#i-sidebar"/></svg><span>分栏</span></button>
           </div>
         </div>
@@ -3554,6 +3555,7 @@
           </label>
           <span class="nt-split-hint">同一编辑类型只能出现在一栏；重复时另一栏自动改为阅读</span>
         </div>
+        <section id="nt-graph-view" class="nt-graph-view hidden" aria-label="笔记关系图谱"></section>
         <div class="notes-edit-wrap" id="nt-edit-wrap">
           <div class="nt-pane" id="nt-pane-left">
             <div id="nb-editor" class="nb-editor" aria-label="块编辑器"></div>
@@ -3599,6 +3601,10 @@
         <div id="nt-outline" class="nt-outline"></div>
         <div id="nt-backlinks" class="notes-backlinks hidden"></div>
         <div id="nt-annos" class="notes-annos hidden"></div>
+        <div id="nt-graph-bar" class="nt-graph-bar hidden">
+          <span class="nt-graph-bar-label">关系预览</span>
+          <button id="nt-graph-open" type="button" class="nt-graph-open-btn" title="在主区域打开完整图谱"><svg class="ic"><use href="#i-external"/></svg>放大查看</button>
+        </div>
         <div id="nt-graph" class="notes-graph hidden"></div>
       </aside>
     </div>
@@ -3817,21 +3823,13 @@
 <!-- 阅读器（PDF / 文档）与 xterm 终端内核按需加载：见 web/feature-loader.js -->
 <script defer src="/static/ide-kernel.js"></script>
 <script defer src="/static/ide-probe.js"></script>
-<script defer src="/static/ide-workspace.js"></script>
 <script defer src="/static/ide-tasks.js"></script>
 <script defer src="/static/ide-diff.js"></script>
 <script defer src="/static/ide-review-store.js"></script>
 <script defer src="/static/ide-diff-viewer.js"></script>
 <script defer src="/static/ide-review.js"></script>
-<script defer src="/static/ide-preview.js"></script>
 <script defer src="/static/ide-core.js"></script>
-<script defer src="/static/ide-tree.js"></script>
-<script defer src="/static/ide-search.js"></script>
-<script defer src="/static/ide-tabs.js"></script>
-<script defer src="/static/ide-layout.js"></script>
-<script defer src="/static/ide-palette.js"></script>
-<script defer src="/static/ide-term.js"></script>
-<script defer src="/static/ide-panels.js"></script>
+<!-- IDE 工作区 / 预览 / 文件树 / 标签 / 布局 / 终端等重脚本随 ide 组首次进入 IDE 时加载：见 web/feature-loader.js -->
 <script defer src="/static/git.js"></script>
 <script defer src="/static/knowledge.js"></script>
 <script defer src="/static/branch.js"></script>

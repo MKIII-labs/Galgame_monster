@@ -132,8 +132,16 @@ route("/api/notes/folder/delete")(async (h) => {
   }
   return jsonResponse(notesState(), 200, h.req);
 });
-route("/api/notes/graph")((h) => {
-  return jsonResponse({ ok: true, graph: notes.graph() }, 200, h.req);
+route("/api/notes/graph")(async (h) => {
+  let body: Record<string, unknown> = {};
+  try {
+    body = await h.body();
+  } catch {
+    body = {};
+  }
+  const text = body["text"] === true || body["withContent"] === true;
+  const rich = body["rich"] === true || text;
+  return jsonResponse({ ok: true, graph: notes.graph({ rich, text }) }, 200, h.req);
 });
 route("/api/notes/backlinks")(async (h) => {
   const body = await h.body();

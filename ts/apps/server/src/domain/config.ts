@@ -8,6 +8,8 @@ import { CONFIG_FILE } from "@gm/shared";
 import legacy from "../../../../packages/shared/src/generated/legacy-static.json";
 type Dict = Record<string, unknown>;
 export const DEFAULT_CONFIG = Object.assign({}, legacy.default_config, {
+  // 单次输出上限默认放宽到 65536（原 8192 对长回复/思考模型偏小）；设置页不再限制最大值。
+  chat_max_tokens: 65536,
   // 验收子代理默认关闭：仍可定义验收项，需要 finish 前独立复核时在设置里开启。
   agent_acceptance_review: false,
   backup_auto_enabled: true,

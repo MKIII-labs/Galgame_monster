@@ -1839,7 +1839,7 @@
       const t = raw.trim();
       return /^\$\$/.test(t) || /^\\\[/.test(t);
     };
-    let i = 0, h1Seen = false;
+    let i = 0;
     while (i < lines.length) {
       const raw = lines[i];
       if (isBlank(raw)) { i += 1; continue; }
@@ -1898,13 +1898,8 @@
       const hm = HEAD_RE.exec(raw);
       if (hm) {
         const title = hm[2] || '';
-        const plain = title.replace(/[*_`~\s]/g, '').replace(/[。.!！:：]+$/g, '');
-        // 渲染器会丢弃「完成 / 已完成」这类空标题，映射时同步跳过
-        if (!/^(?:完成|已完成|任务完成|本轮完成|全部完成|done|completed|finished)$/i.test(plain)) {
-          let lv = Math.min(hm[1].length, 6);
-          if (lv === 1) { if (h1Seen) lv = 2; else h1Seen = true; }
-          heads.push({ line: i + 1, level: lv, text: ideMdCleanHeadingText(title) });
-        }
+        const lv = Math.min(hm[1].length, 6);
+        heads.push({ line: i + 1, level: lv, text: ideMdCleanHeadingText(title) });
         i += 1;
         continue;
       }

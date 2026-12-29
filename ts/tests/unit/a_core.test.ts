@@ -91,6 +91,29 @@ test("notes: tree 目录优先 / graph 幽灵节点 / backlinks / search", async
 
   expect(notes.readNote("../a.md")).toBeNull();
   expect(notes.readNote("a.md")).toBe("hello [[b]] [[ghost]]\n");
+
+  // 标签与附件（rich 图谱）：frontmatter + 正文标签；忽略代码/标题/纯数字；.md 之外文件仅被引用时成节点
+  const md = "---\ntags: [alpha, beta]\n---\n正文 #gamma #中文标签 `#code` #123\n```\n#fence\n```\n# 标题\n";
+  expect(notes.tagsOf(md)).toEqual(["alpha", "beta", "gamma", "中文标签"]);
+  expect(notes.tagsOf("\uFEFF---\ntags: [bom-tag]\n---\n正文\n")).toEqual(["bom-tag"]);
+  writeFileSync(join(notesDir, "tagged.md"), md);
+  writeFileSync(join(notesDir, "links.md"), "![[pic.png]] [[tagged]]\n");
+  writeFileSync(join(notesDir, "pic.png"), "png");
+  const rich = notes.graph({ rich: true, text: true });
+  const byId = new Map(rich.nodes.map((n) => [n.id, n]));
+  expect(byId.get("tagged.md")?.["kind"]).toBe("note");
+  expect(byId.get("tagged.md")?.["tags"]).toEqual(["alpha", "beta", "gamma", "中文标签"]);
+  expect(String(byId.get("tagged.md")?.["text"])).toContain("#gamma");
+  expect(byId.get("tag:#gamma")?.["kind"]).toBe("tag");
+  expect(byId.get("pic.png")?.["kind"]).toBe("attachment");
+  expect(rich.edges.some((e) => e.from === "links.md" && e.to === "pic.png" && e.kind === "attachment")).toBe(true);
+  expect(rich.edges.some((e) => e.from === "tagged.md" && e.to === "tag:#gamma" && e.kind === "tag")).toBe(true);
+  expect(Number(byId.get("tagged.md")?.["created"])).toBeGreaterThan(0);
+  expect(notes.graph({ rich: true }).nodes.find((n) => n.id === "tagged.md")?.["text"]).toBeUndefined();
+  // 非 rich 默认图谱保持旧的轻量结构（不混入标签/附件节点）
+  const lean = notes.graph();
+  expect(lean.nodes.find((n) => n.id === "pic.png")).toBeUndefined();
+  expect(lean.edges.some((e) => e["kind"] !== undefined)).toBe(false);
 });
 
 // ---------------- sessions ----------------

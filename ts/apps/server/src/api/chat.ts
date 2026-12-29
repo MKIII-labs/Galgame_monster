@@ -43,7 +43,7 @@ import * as explore from "../domain/explore.ts";
 import * as delegate from "../domain/delegate.ts";
 import * as orchestrator from "../domain/orchestrator.ts";
 import {
-  applyHiddenTools, agentToolSchemasAsync, chatSearchToolSchemas, dedupeToolSchemas,
+  applyHiddenTools, agentToolSchemasAsync, dedupeToolSchemas,
   readOnlyToolSchemasAsync, toolNameMounted,
 } from "../domain/agent/schemas.ts";
 import { buildSearchContext, fetchDoc, getSearchConf } from "../domain/search.ts";
@@ -936,7 +936,8 @@ async function runTurn(args: TurnArgs): Promise<void> {
   const sandbox = cleanSandbox(row["sandbox"]);
   const agentFlag = Boolean(row["agent_enabled"]);
   const agentOn = agentFlag && Boolean(sandbox) && !lightChatIsLocal(cfg);
-  const toolsOn = !lightChatIsLocal(cfg) && (agentFlag || Boolean(sandbox));
+  // 纯对话与「带沙箱无 Agent」等价：统一下发只读工具（路径用绝对路径），写入 / 命令仍需 Agent + 沙箱
+  const toolsOn = !lightChatIsLocal(cfg);
   const nativeAllowed = !lightChatIsLocal(cfg) && cfg["chat_native_tools"] !== false;
   // 联网搜索：本轮请求的开关优先，其次配置；有可用的服务商 / 密钥才把 web_search 交给模型。
   // `#web` / `#web <url>` 由客户端传 body 字段（对齐 Python 的 web_search_force / web_fetch_url）。
@@ -1060,11 +1061,10 @@ async function runTurn(args: TurnArgs): Promise<void> {
   // 动态段（记忆 / 检索 / 任务状态 / 时钟）只贴本轮 user 尾部，避免 system 每轮变化
   // 导致其后历史无法命中前缀缓存；这里只保留稳定段与 hook 上下文。
   const sysFull = [sysFixed, hookAll].filter(Boolean).join("\n\n");
-  // 规则化意图路由：web_search 只要检索就绪就给（纯对话模式也适用），其余需 Agent / 沙箱
+  // 规则化意图路由：web_search 只要检索就绪就给；其余工具在非本地模型下（含纯对话的只读模式）即可给
   let routeHintText = "";
   try {
-    const toolsAvailable = !lightChatIsLocal(cfg)
-      && (Boolean(row["agent_enabled"]) || Boolean(cleanSandbox(row["sandbox"])));
+    const toolsAvailable = !lightChatIsLocal(cfg);
     const hint = content ? intentHint(content, row) : null;
     const ok = hint && (hint.tool === "web_search" ? searchReady : toolsAvailable);
     if (ok) routeHintText = intentHintPrompt(hint, nativeAllowed);
@@ -1354,11 +1354,9 @@ async function runTurn(args: TurnArgs): Promise<void> {
   const toolUnlock = new Set<string>();
   let unlockSig = "";
   if (nativeAllowed) {
-    const base = toolsOn
-      ? await (agentOn
-        ? agentToolSchemasAsync(cfg, { searchReady })
-        : readOnlyToolSchemasAsync(cfg, { searchReady }))
-      : chatSearchToolSchemas(cfg, { searchReady });
+    const base = agentOn
+      ? await agentToolSchemasAsync(cfg, { searchReady })
+      : await readOnlyToolSchemasAsync(cfg, { searchReady });
     const withMem = memoryToolOn && toolStatic ? [...base, memoryToolSchema()] : base;
     baseTools = dedupeToolSchemas(withMem);
     nativeTools = baseTools.length

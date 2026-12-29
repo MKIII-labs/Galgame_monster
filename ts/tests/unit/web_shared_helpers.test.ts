@@ -87,23 +87,30 @@ test("markdown.js：共享 Markdown 渲染（移动端复用同一份）", () =>
   expect(html).toContain("<li>");
 });
 
-test("markdown.js：加粗预算 / 中文行内代码 / 长文件链接缩短", () => {
+test("markdown.js：加粗 / 中文行内代码 / 文件链接按 Markdown 原样渲染（无排版限制）", () => {
   const ctx = makeContext();
   loadScript(ctx, "common.js");
   loadScript(ctx, "markdown.js");
   const inline = String(ctx.safeRenderMarkdown("**粗体** 和 `代码` 以及 `calc.py`"));
   expect(inline).toContain("<strong>粗体</strong>");
-  expect(inline).not.toContain('<code class="inline">代码</code>');
+  expect(inline).toContain('<code class="inline">代码</code>');
   expect(inline).toContain('<code class="inline">calc.py</code>');
   const diluted = String(ctx.safeRenderMarkdown(
     "**一** **二** 普通文字很多很多很多很多很多很多很多很多很多很多很多很多很多很多很多很多很多很多很多很多很多",
   ));
-  expect((diluted.match(/<strong>/g) || []).length).toBe(1);
+  expect((diluted.match(/<strong>/g) || []).length).toBe(2);
+  const multi = String(ctx.safeRenderMarkdown(
+    "- 正式名称为 **Traceable Formal Derivation** —— **可追溯形式推演**",
+  ));
+  expect((multi.match(/<strong>/g) || []).length).toBe(2);
+  expect(multi).toContain("<strong>可追溯形式推演</strong>");
+  expect(String(ctx.safeRenderMarkdown("**这是一个超过二十八个字的很长的加粗标题文本用来测试渲染**")))
+    .toContain("<strong>这是一个超过二十八个字的很长的加粗标题文本用来测试渲染</strong>");
   const longLink = String(ctx.safeRenderMarkdown(
     "[D:/very/long/path/to/project/src/calculator.py](file:///D:/very/long/path/to/project/src/calculator.py#L12-L18)",
   ));
-  expect(longLink).toContain("calculator.py:12-18</a>");
-  expect(longLink).not.toContain(">D:/very/long");
+  expect(longLink).toContain('data-file="D:/very/long/path/to/project/src/calculator.py"');
+  expect(longLink).toContain(">D:/very/long/path/to/project/src/calculator.py</a>");
 });
 
 test("markdown.js：html 围栏只有完整文档才当交互页面，片段仍按代码块", () => {
@@ -137,18 +144,18 @@ test("markdown.js：html 围栏只有完整文档才当交互页面，片段仍�
   expect(String(ctx.safeRenderMarkdown(svgFence))).toContain('data-rich="svg"');
 });
 
-test("markdown.js：过滤空标题，多余 H1 降为 H2", () => {
+test("markdown.js：标题按原文渲染，不过滤空标题、不降级多个 H1", () => {
   const ctx = makeContext();
   loadScript(ctx, "common.js");
   loadScript(ctx, "markdown.js");
   const html = String(ctx.safeRenderMarkdown(
     "## 完成\n\n# 第一标题\n\n# 完成\n\n### 已完成\n\n# 第二标题\n\n## 小节",
   ));
-  expect(html).not.toContain(">完成</h");
-  expect(html).not.toContain(">已完成</h");
+  expect((html.match(/<h2[^>]*>完成<\/h2>/g) || []).length).toBe(1);
+  expect(html).toMatch(/<h3[^>]*>已完成<\/h3>/);
   expect(html).toMatch(/<h1[^>]*>第一标题<\/h1>/);
-  expect(html).toMatch(/<h2[^>]*>第二标题<\/h2>/);
-  expect((html.match(/<h1/g) || []).length).toBe(1);
+  expect(html).toMatch(/<h1[^>]*>第二标题<\/h1>/);
+  expect((html.match(/<h1/g) || []).length).toBe(3);
   expect(html).toMatch(/<h2[^>]*>小节<\/h2>/);
 });
 

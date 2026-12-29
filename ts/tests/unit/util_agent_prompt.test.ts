@@ -192,11 +192,14 @@ describe("visualPrompt", () => {
 });
 
 describe("buildAgentPrompt", () => {
-  test("纯对话模式：基本原则在最前，能力边界在决策表之前", () => {
+  test("纯对话模式：只读工具可用（绝对路径），基本原则在最前，能力边界在决策表之前", () => {
     const out = buildAgentPrompt({});
     expect(out.startsWith("## 基本原则（所有任务都适用）")).toBe(true);
     expect(out).toContain("## 提问工具");
-    expect(out).toContain("## 当前模式：对话（没有文件 / 命令工具）");
+    expect(out).toContain("## 文件读取（对话模式，仅只读，未选择工作目录）");
+    expect(out).toContain("read_file");
+    expect(out).toContain("绝对路径");
+    expect(out).not.toContain("没有文件 / 命令工具");
     expect(out).toContain("联网检索");
     expect(out.indexOf("## 能力边界（重要）"))
       .toBeLessThan(out.indexOf("## 工具选择决策表"));
