@@ -266,6 +266,10 @@ async function api(path, body, opts) {
                 '/api/reader/export', '/api/reader/open', '/api/backup/', '/api/work/assist', '/api/kb/'];
   const slow = SLOW.some((p) => String(path).indexOf(p) === 0);
   const timeout = (opts && opts.timeout != null) ? Number(opts.timeout) : (slow ? 0 : 30000);
+  // 开发者模式「记录 API 调用」开关：只在解锁且打开 flag 时由 dev.js 注入钩子
+  const devLog = (typeof window !== 'undefined' && typeof window.gmDevLogApi === 'function') ? window.gmDevLogApi : null;
+  const devNow = () => ((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now());
+  const devT0 = devLog ? devNow() : 0;
   const caller = opts && opts.signal;
   let ctrl = null;
   let timer = 0;
@@ -288,7 +292,11 @@ async function api(path, body, opts) {
       method, headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: method === 'GET' ? undefined : JSON.stringify(body || {}), signal: signal,
     });
-    if (res.ok) return await res.json();
+    if (res.ok) {
+      const data = await res.json();
+      if (devLog) devLog(path, method, res.status, devNow() - devT0);
+      return data;
+    }
     let msg = '';
     let payload = null;
     try {
@@ -321,6 +329,7 @@ async function api(path, body, opts) {
     } catch (e) { /* 冻结对象等极端情况忽略 */ }
     throw err;
   } catch (e) {
+    if (devLog) devLog(path, method, (e && e.status) || 0, devNow() - devT0, (e && e.message) || String(e));
     if (e && e.name === 'AbortError') {
       if (caller && caller.aborted) throw e;          // 调用方主动取消
       throw new Error('请求超时：服务端 ' + Math.round(timeout / 1000) + ' 秒内没有响应');
@@ -533,7 +542,8 @@ function gmObsLog(tag, data) {
   try {
     const arr = (window.__gmStreamObs = window.__gmStreamObs || []);
     arr.push({ t: Date.now(), tag: String(tag || ""), data: data || null });
-    if (arr.length > 200) arr.splice(0, arr.length - 200);
+    const limit = (typeof window.gmDevFlag === 'function' && window.gmDevFlag('stream_obs_verbose')) ? 2000 : 200;
+    if (arr.length > limit) arr.splice(0, arr.length - limit);
   } catch (e) { /* 忽略 */ }
   try { console.log("[stream] " + tag, data || ""); } catch (e) { /* 忽略 */ }
 }

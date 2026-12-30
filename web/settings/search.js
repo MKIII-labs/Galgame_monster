@@ -245,6 +245,8 @@ function setSettingsTab(name) {
   });
   const show = settingsVisiblePanes(name, paneHint);
   show.forEach(attachPane);                 // 目标页的面板可能还在 detached 存储里
+  // 隐藏开发者页：首次进入时才创建面板，并在每次显示时刷新数据
+  if (show.indexOf('dev') >= 0 && typeof window.gmDevOnPageShow === 'function') window.gmDevOnPageShow();
   // 子代理面板要先挂回 DOM 再加载；否则 loadAgents 找不到 #agents-list 会空列表
   if (show.indexOf('agents') >= 0 && typeof loadAgents === 'function') loadAgents();
   $$('#modal .pane').forEach((pn) => pn.classList.toggle('hidden', show.indexOf(pn.dataset.pane) < 0));
