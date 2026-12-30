@@ -29,28 +29,19 @@ describe("compose 输出校验", () => {
     expect(r.violations.join("；")).toContain("3–5 段");
   });
 
-  test("Trae 激进扩写：总述 + 编号清单通过，压成一段判违规", () => {
-    const ok = run({
-      aggressive: true,
-      original: "帮我写个登录功能",
-      text: "开发完整登录功能，覆盖前端、后端与安全。具体要求如下：\n"
-        + "1. 前端交互：用户名/邮箱与密码输入、实时校验与错误提示。\n"
-        + "2. 后端逻辑：凭证校验、会话与登录状态保持。\n"
-        + "3. 测试要求：覆盖正常、错误密码、空表单与超长输入。",
-    });
-    expect(ok.violations).toHaveLength(0);
-    const bad = run({ aggressive: true, original: "帮我写个登录功能", text: "帮我写个完整登录功能" });
-    expect(bad.violations.join("；")).toContain("编号要求清单");
-  });
-
-  test("Trae 激进扩写允许比普通深改更长，不提示扩写成新需求", () => {
-    const long = "开发完整登录功能，覆盖前端交互、后端验证与安全防护。具体要求如下：\n"
-      + Array.from({ length: 6 }, (_, i) => `${i + 1}. 维度${i + 1}：` + "写清具体行为、错误处理与可观察结果；".repeat(8)).join("\n");
-    expect(long.length).toBeGreaterThan(700);
-    const r = run({ aggressive: true, original: "帮我写个登录功能", text: long });
-    expect(r.violations).toHaveLength(0);
-    expect(r.warnings.join("；")).not.toContain("长于原文");
-    expect(r.warnings.join("；")).not.toContain("输出过长");
+  test("第二遍再具体一点允许比首遍更完整，但过长仍会提示", () => {
+    const original = "帮我写个登录功能";
+    const seg = "目标：开发完整登录功能，包含前端交互校验、后端验证、异常处理、安全防护与测试验收。";
+    const long = Array.from({ length: 15 }, () => seg).join("\n\n");
+    expect(long.length).toBeGreaterThan(600);
+    const first = run({ original, text: long });
+    expect(first.warnings.join("；")).toContain("长于原文");
+    const refined = run({ original, text: long, refine: true });
+    expect(refined.violations).toHaveLength(0);
+    expect(refined.warnings.join("；")).not.toContain("长于原文");
+    expect(refined.warnings.join("；")).not.toContain("输出过长");
+    const tooLong = run({ original, text: long + "\n\n" + seg.repeat(30), refine: true });
+    expect(tooLong.warnings.join("；")).toContain("第二遍输出过长");
   });
 
   test("分成三段则通过", () => {

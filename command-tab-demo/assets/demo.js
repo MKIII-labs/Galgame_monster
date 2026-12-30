@@ -4,7 +4,7 @@
 
   var COMMANDS = [
     { cmd: '/polish', desc: '轻改输入：补指代与产出，保留原话' },
-    { cmd: '/deep', desc: '深度具体化：/deep [trae] 内容（trae 为激进扩写）' },
+    { cmd: '/deep', desc: '深度具体化：/deep 内容（先预览再应用）' },
     { cmd: '/translate', desc: 'AI 翻译：/translate [目标语言] 文本' },
     { cmd: '/skill', desc: '调用 Skill：/skill <skill-id 或名称> [补充说明]' },
     { cmd: '/clear', desc: '清空当前会话对话（需确认）' },

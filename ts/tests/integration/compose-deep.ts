@@ -56,9 +56,8 @@ const mock = Bun.serve({
     }
     const userPart = prompt.includes("用户的指令：")
       ? String(prompt.split("用户的指令：").pop() ?? "").trim() : "";
-    const agg = prompt.includes("激进扩写");
     const style = prompt.includes("本次固定使用 task 风格") ? "task"
-      : (userPart === "帮我看看这个" && !agg ? "clarify" : "trae");
+      : (userPart === "帮我看看这个" ? "clarify" : "trae");
     // 双候选：高温度那版故意写得不可执行，用评审验证确实选了另一版
     const weak = Number(body["temperature"]) >= 0.5;
     const bad = prompt.includes("坏JSON失败")
@@ -77,14 +76,10 @@ const mock = Bun.serve({
     const weakTaskText = "1. 我要完成什么：修改登录页面\n2. 给谁用：登录用户\n"
       + "3. 结果里必须包含什么：可用\n4. 有什么限制：不要改后端\n"
       + "5. 希望输出成什么形式：补丁";
-    const aggressiveText = "实现完整的数据导出功能，覆盖导出入口、格式选择与结果反馈。具体要求如下：\n"
-      + "1. 导出入口：在列表页提供导出按钮，点击后弹出导出格式选择。\n"
-      + "2. 结果反馈：导出中显示加载状态并禁用重复点击，完成提示成功并支持下载。\n"
-      + "3. 测试要求：覆盖正常导出、空数据、导出失败与重复点击场景。";
     const content = JSON.stringify({
       style, intent: "提问",
       text: style === "clarify" ? "请补充：\n1. 要查看的内容是什么？\n2. 希望我做什么（解释 / 修改 / 给方案）？"
-        : (style === "task" ? (weak ? weakTaskText : taskText) : (agg ? aggressiveText : traeText)),
+        : (style === "task" ? (weak ? weakTaskText : taskText) : traeText),
       assumptions: [], gaps: style === "clarify" ? ["缺少具体内容", "缺少操作方向"] : [],
       rubric: {
         goal_preserved: 4, factual_grounding: 4, actionability: 4,
@@ -216,28 +211,24 @@ async function main(): Promise<void> {
     vague["ok"] === true && vague["style"] === "clarify"
     && String(vague["text"]).includes("请补充"), JSON.stringify(vague));
 
-  // 用户在澄清预览里点「跳过补充，直接扩写」：模型第一版仍给问题时，服务端强制重写。
+  // 用户在澄清预览里点「跳过补充，直接具体化」：模型第一版仍给问题时，服务端强制重写。
   const forced = await compose(url, {
     text: "帮我看看这个", action: "deep", style: "trae", force_rewrite: true,
   });
-  check("跳过澄清：模型先给问题也会被强制改为 Trae",
+  check("跳过澄清：模型先给问题也会被强制改为分段具体化",
     forced["ok"] === true && forced["style"] === "trae"
     && forced["force_attempted"] === true && forced["force_rewrite"] === true
     && forced["force_failed"] === false,
     JSON.stringify(forced));
 
-  // Trae 扩写按钮：short 输入也直接走激进扩写，不澄清，返回「总述 + 编号要求清单」。
-  const aggressive = await compose(url, {
+  // 原 Trae 激进扩写入口已删除：旧 aggressive 参数不再生效。
+  const oldAgg = await compose(url, {
     text: "帮我写个登录功能", action: "deep", style: "trae", aggressive: true,
   });
-  check("Trae 激进扩写：不澄清、返回编号需求清单",
-    aggressive["ok"] === true && aggressive["style"] === "trae"
-    && aggressive["aggressive"] === true
-    && last().prompt.includes("激进扩写")
-    && last().prompt.includes("具体要求如下")
-    && String(aggressive["text"]).includes("具体要求如下")
-    && String(aggressive["text"]).includes("测试要求："),
-    JSON.stringify(aggressive));
+  check("Trae 激进扩写已移除：aggressive 参数不生效",
+    oldAgg["ok"] === true && !("aggressive" in oldAgg)
+    && !last().prompt.includes("激进扩写") && !last().prompt.includes("具体要求如下"),
+    JSON.stringify(oldAgg));
 
   const structure = await compose(url, {
     text: "这次针对这个显示结构研究后做一次更新和优化，主要目的是让信息结构更清晰，"
@@ -287,12 +278,15 @@ async function main(): Promise<void> {
   const refine = await compose(url, {
     text: "第一版", action: "deep", style: "trae", refine: true,
   });
-  check("第二遍保留风格并标记第二遍",
+  check("第二遍保留结构并主动补全维度",
     refine["style"] === "trae"
     && last().prompt.includes("第二遍")
-    && last().prompt.includes("本次固定使用 trae 风格"),
+    && last().prompt.includes("本次固定使用 trae 风格")
+    && last().prompt.includes("主动具体化")
+    && last().prompt.includes("测试与边界场景"),
     `style=${String(refine["style"])} second=${last().prompt.includes("第二遍")} `
-    + `trae=${last().prompt.includes("本次固定使用 trae 风格")} resp=${JSON.stringify(refine)}`);
+    + `trae=${last().prompt.includes("本次固定使用 trae 风格")} `
+    + `dims=${last().prompt.includes("测试与边界场景")} resp=${JSON.stringify(refine)}`);
 
   check("deep 返回 rubric 而不是自评分",
     Boolean(trae["rubric"]) && typeof trae["rubric"] === "object"
@@ -300,7 +294,7 @@ async function main(): Promise<void> {
     JSON.stringify({ rubric: trae["rubric"], score: trae["score_after"] }));
 
   check("deep 返回变更摘要与提示词版本",
-    trae["prompt_version"] === "compose-2026-12-21-p11"
+    trae["prompt_version"] === "compose-2026-12-30-p12"
     && Boolean(trae["changes"]) && Number((trae["changes"] as Dict)["added"]) > 0,
     JSON.stringify({ v: trae["prompt_version"], c: trae["changes"] }));
 
@@ -309,7 +303,7 @@ async function main(): Promise<void> {
     headers: { "Content-Type": "application/json", "X-Auth-Token": TOKEN },
     body: JSON.stringify({
       event: "apply", action: "deep", style: "trae", pass: 1,
-      prompt_version: "compose-2026-12-21-p11",
+      prompt_version: "compose-2026-12-30-p12",
     }),
   });
   const fbJson = await fb.json() as Dict;

@@ -853,10 +853,10 @@ footer .foot-inner{max-width:880px;margin:0 auto}
               <h4>具体操作</h4>
               <ol>
                 <li><strong>做好输入框基础：</strong>多行自动增高；回形针 / 粘贴 / 拖入图片和文档；长文本粘贴收成上方文本块；支持历史输入回溯和快捷键发送。</li>
-                <li><strong>实现 12 条斜杠指令：</strong>只认输入框最开头的命令名；AI 指令写“命令 + 内容”回车执行，菜单选中只插模板；<code>/deep [trae] 内容</code> 合并原 Trae 激进扩写；Skill 组合指令 <code>/skill &lt;skill-id 或名称&gt; [补充说明]</code> 输入后按前缀补全全部启用 Skill，Enter 发送并锁定对应 Skill；本地指令立即执行并清空输入，其中 <code>/help</code> 打开设置 → 帮助（功能说明）。完整清单见附录 B。输入框对 <code>/</code> 开头的指令启用语法增强：灰色内联后缀预览、<kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> 循环补全（蓝色选中）、<kbd>↑</kbd> / <kbd>↓</kbd> 移动候选、<kbd>Esc</kbd> 关闭、任意其它键折叠后输入；指令名 / 参数 / 未知项实时分色，IME 组词时暂停。普通文本命中发送历史时同样显示灰色后缀与历史候选（最多 20 条，列表可滚动）：<kbd>Tab</kbd> / 鼠标点击补全、<kbd>↑</kbd> / <kbd>↓</kbd> 选择并滚动跟随。指令与历史两种语境下补全候选都不由 <kbd>Enter</kbd> 选择，<kbd>Enter</kbd> 始终发送 / 执行当前输入，补全统一交给 <kbd>Tab</kbd> 或鼠标点击。</li>
+                <li><strong>实现 12 条斜杠指令：</strong>只认输入框最开头的命令名；AI 指令写“命令 + 内容”回车执行，菜单选中只插模板；<code>/deep 内容</code> 深度具体化（预览里可点「再具体一点」补全缺失维度与验收）；Skill 组合指令 <code>/skill &lt;skill-id 或名称&gt; [补充说明]</code> 输入后按前缀补全全部启用 Skill，Enter 发送并锁定对应 Skill；本地指令立即执行并清空输入，其中 <code>/help</code> 打开设置 → 帮助（功能说明）。完整清单见附录 B。输入框对 <code>/</code> 开头的指令启用语法增强：灰色内联后缀预览、<kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> 循环补全（蓝色选中）、<kbd>↑</kbd> / <kbd>↓</kbd> 移动候选、<kbd>Esc</kbd> 关闭、任意其它键折叠后输入；指令名 / 参数 / 未知项实时分色，IME 组词时暂停。普通文本命中发送历史时同样显示灰色后缀与历史候选（最多 20 条，列表可滚动）：<kbd>Tab</kbd> / 鼠标点击补全、<kbd>↑</kbd> / <kbd>↓</kbd> 选择并滚动跟随。指令与历史两种语境下补全候选都不由 <kbd>Enter</kbd> 选择，<kbd>Enter</kbd> 始终发送 / 执行当前输入，补全统一交给 <kbd>Tab</kbd> 或鼠标点击。</li>
                 <li><strong>实现 <code>#</code> 引用与 <code>#web</code>：</strong>在输入框打 <code>#</code> 可选当前文件 / 选区 / 终端输出 / 未提交改动 / 诊断问题 / 规则文件 / 沙箱文件与文件夹 / 按问题召回代码 / 知识库 / 笔记 / 记忆 / 历史对话；<code>#web 问题</code> 本轮强制联网，<code>#web &lt;URL&gt; 问题</code> 直接读该页；<code># 标题</code> 当普通标题不弹菜单。</li>
                 <li><strong>做“能力”浮层：</strong>集中放四类控制——深度思考（关 / 低 / 中 / 高 / 最高）、联网搜索开关、Agent 沙箱开关与设置入口、执行策略（自动续跑 / Agent 计划 / Agent 验收）；底部放输入优化。</li>
-                <li><strong>做输入优化：</strong>轻改保留原话、直接替换可撤销；深度具体化先给预览再应用；预览里可切换 Trae 激进扩写；翻译支持指定目标语言，默认英文。</li>
+                <li><strong>做输入优化：</strong>轻改保留原话、直接替换可撤销；深度具体化先给预览再应用，预览里「再具体一点」保留结构并补齐缺失维度、异常边界与验收；翻译支持指定目标语言，默认英文。</li>
                 <li><strong>做深度思考与参数：</strong>开关之外有低 / 中 / 高 / 最高四档强度；思考参数发送模式可选自动 / 不发送 / OpenAI 兼容 / DeepSeek，接口不支持时能选「不发送」避免报错。</li>
                 <li><strong>做联网搜索：</strong>默认开启，可在能力浮层一键关闭；关闭时不发起搜索 / 抓页请求；打开后模型按需搜索；自动模式提供免注册引擎链和云端抓页，也可配置博查 / 豆包 / Tavily；搜索有来源展示；可设抓取条数、字数、超时、缓存和引用校验。</li>
                 <li><strong>做轻量模型与本地混合模式：</strong>轻量任务可改用小模型；混合模式可选「开启（轻量任务走小模型）」或「仅轻量模型（主对话也只走轻量模型）」；当主对话走本地小模型时，因上下文通常只有 8–12k，会自动停用文件 / 命令工具与联网搜索。</li>
@@ -867,10 +867,10 @@ footer .foot-inner{max-width:880px;margin:0 auto}
               <div class="check">
                 <h4>做完后确认</h4>
                 <ul>
-                  <li>输入 <code>/</code> 弹出 12 条指令且分组正确；AI 指令、<code>/deep trae</code> 子模式、<code>/skill</code> 组合指令（补全 + 校验）、本地指令（含 <code>/help</code> 打开功能说明）、带参数提示都符合附录 B；<code>/</code> 输入显示灰色内联后缀，<kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> 循环补全并蓝色选中，未知指令 / Skill 标红并在提示行警告。</li>
+                  <li>输入 <code>/</code> 弹出 12 条指令且分组正确；AI 指令、<code>/skill</code> 组合指令（补全 + 校验）、本地指令（含 <code>/help</code> 打开功能说明）、带参数提示都符合附录 B；<code>/</code> 输入显示灰色内联后缀，<kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> 循环补全并蓝色选中，未知指令 / Skill 标红并在提示行警告。</li>
                   <li><code>/continue</code> 回车后聊天里出现用户消息 <code>Continue</code> 并触发正常回复。</li>
                   <li><code>#</code> 菜单能插入引用；<code>#web</code> 两种写法生效；打字到输入框中间出现的斜杠不会被误判成指令。</li>
-                  <li>轻改可撤销、深度具体化有预览、<code>/deep trae</code> 与预览里的 Trae 扩写可切换；能力浮层各开关能正确保存并影响下一轮。</li>
+                  <li>轻改可撤销、深度具体化有预览、预览里的「再具体一点」可补全缺失维度与验收；能力浮层各开关能正确保存并影响下一轮。</li>
                   <li>未配置搜索 / 视觉时有明确的设置入口提示，不假装能用。</li>
                 </ul>
               </div>
@@ -1517,7 +1517,7 @@ footer .foot-inner{max-width:880px;margin:0 auto}
           <thead><tr><th style="width:130px">指令</th><th style="width:150px">类型</th><th>作用与规则</th></tr></thead>
           <tbody>
             <tr><td><code>/polish</code></td><td>AI · 需要内容</td><td>轻改输入：补指代与产出，保留原话；直接替换输入，可撤销。</td></tr>
-            <tr><td><code>/deep</code></td><td>AI · 需要内容</td><td>深度具体化：写法 <code>/deep [trae] 内容</code>；先给预览，确认后再应用，预览里可切换 Trae 扩写。带 <code>trae</code> / <code>--trae</code> 前缀直接走 Trae 激进扩写（完整规格 + 编号需求清单，先预览确认）；旧 <code>/trae 内容</code> 作为静默别名兼容。</td></tr>
+            <tr><td><code>/deep</code></td><td>AI · 需要内容</td><td>深度具体化：写法 <code>/deep 内容</code>；先给预览，确认后再应用；预览里可点「再具体一点」保留上一版结构，补齐缺失的功能维度、异常边界与测试/验收（最多两遍）。</td></tr>
             <tr><td><code>/translate</code></td><td>AI · 需要内容</td><td>翻译：写法 <code>/translate [目标语言] 文本</code>；不写语言默认英文。</td></tr>
             <tr><td><code>/skill</code></td><td>Skill · 组合指令</td><td>写法 <code>/skill &lt;skill-id 或名称&gt; [补充说明]</code>：输入 <code>/skill </code> 弹出全部启用 Skill 并可按前缀补全；选中后接着写补充说明，或单独调用不带说明。后端按 id / 名称锁定对应 Skill 并要求先 <code>skill_read</code>，覆盖全部 Skill 且不增加单条指令。</td></tr>
             <tr><td><code>/clear</code></td><td>本地 · 无参数</td><td>清空当前会话对话，保留会话条目与标题；弹危险确认框；生成中 / 空会话 / 带参数不执行。</td></tr>
