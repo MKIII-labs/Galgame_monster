@@ -1,7 +1,38 @@
 # 变更记录
 
-> 本文件保存版本变更记录（3.6.0 – 3.14.0），供版本追溯；当前架构与开发说明见 [readme.md](readme.md)。
+> 本文件保存版本变更记录（3.6.0 – 3.15.0），供版本追溯；项目介绍与快速开始见 [readme.md](readme.md)。
 > 规则：每次 push 前全量核对 README 与实际实现；未发布改动也先记在这里，发版后归入对应版本。
+
+## 3.15.0（2026-12-30）
+
+**对话缓存与大纲**
+
+- 稳定 Prompt 缓存命中率：5M 窗口下自动抬升 `tool_result_trim_tokens` 折叠阈值（约 2.19M），避免工具循环中途改写历史；搜索复用不再改写 `searchReady`；项目规则 / 画像 / 目录树改走动态尾段，system 前缀保持稳定。
+- 对话大纲支持全会话索引与任意旧提问跳转：新增 `POST /api/session/outline`，服务端压缩生成全量提问索引；前端合并远端索引与本地预览、支持任意旧提问定位与缺页补齐；修复面板被拉成整屏高及 Electron 顶栏遮挡标题栏（高度上限 60vh、从顶栏下沿起排）。
+
+**联网搜索与抓取**
+
+- 搜索正文抓取增强：失败原因透出（超时 / 403 / 空白 / 429 等）、失败 URL 5 分钟负缓存、HTML 内嵌状态数据兜底提取（meta / JSON-LD / `__NEXT_DATA__` 等）；界面提示「正文抓取失败，改用摘要：原因」。
+
+**系统通知升级**
+
+- 新增顶栏通知中心：最近 100 条历史、今天 / 昨天 / 更早分组、全部 / 未读筛选、全部已读、单条删除与清空、点击跳回会话 / 任务、同事件 60 秒内合并计数。
+- 通知设置升级为事件（输出完成 / 等你回答·审批 / 失败·出错 / 定时提醒）× 通道（桌面横幅 / 提示音 / 通知中心）矩阵；新增一键免打扰与静默时段（支持跨午夜），静默期间仅记录到通知中心；旧 `notify_banner` / `notify_done` 等开关自动迁移；新增试听与音量百分比显示。
+- 新增 `notifyCfg` / `notifyCell` / 静默时段等单测，`util_config` 增加通知默认配置校验。
+
+**内部调试能力**
+
+- 新增隐藏入口的内部调试与诊断能力（入口不面向普通用户，细节记录在本地 `NOTES.md`）：原始配置 JSON 编辑、运行诊断与排障、实验开关 / Feature flags、调试控制台 / API 调用。
+
+**版本与文档**
+
+- 版本单一源升至 3.15.0：`version.json`、`desktop/package.json`、`desktop/package-lock.json`、`scripts/exe_meta.py`、`app/store.py`、`ts/packages/shared/src/paths.ts` 同步。
+- `readme.md` 重写为面向 GitHub 的简洁项目主页：功能亮点、架构图、快速开始、开发测试、数据配置、文档索引与已知限制。
+- `architecture.html` 重写为正式「使用与技术说明书」：面向普通用户与开发者双读者，含阅读路线、五分钟上手、按任务功能说明、数据隐私安全、FAQ、技术架构与核心机制、数据存储、安全模型、开发发布与术语/指令/配对/限制附录；支持阅读范围切换（全部 / 只看使用 / 只看技术）、深浅色、打印与移动端折叠目录。
+- 清理过期的历史报告 / 设计方案 / 演示与重复代码：移除根目录 6 份阶段性报告与设计稿、`ide-ux-optimization-plan/`、`command-tab-demo/`（均已归档到本地忽略目录 `docs/archive/2026-12-repo-cleanup/`）以及 `planning-effectiveness-research-2026-12-28.html`、未引用的重复实现 `ts/apps/server/src/domain/mcpTest.ts`（`api/mcp.ts` 实际使用 `domain/mcp.ts` 中的 `testServer`）。
+- 验证：`tsc --noEmit --noUnusedLocals --noUnusedParameters` 0 error；`bun test tests/unit` **1048 pass / 0 fail**（149 文件）；集成冒烟 **38/38**；`check_web_syntax.mjs` 156 文件、`check_ui_tokens.mjs` 64 项 + 字面量棘轮通过；`pytest -q` 4 项通过。
+
+---
 
 ## 3.14.0（2026-12-30）
 

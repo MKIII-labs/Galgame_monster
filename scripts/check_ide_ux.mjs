@@ -1,7 +1,7 @@
 /**
  * IDE UX-A 轻量验收与基线（零依赖）。
  *
- * 验收范围（对应 ide-ux-optimization-plan §5 UX-A）：
+ * 验收范围（IDE UX-A 静态不变量）：
  *   1) 命令面板命令注册表：分组 / MRU / 快捷键与 HK_DEFS 同源 / 不可用原因（when）
  *   2) 面板可访问性：combobox / listbox / live region / min-height ≥24px
  *   3) 反馈闭环：toast 带「下一步」动作按钮、IDE 操作失败可重试

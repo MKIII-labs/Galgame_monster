@@ -1,1542 +1,738 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light" data-scope="all">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Galgame Monster · 项目说明书（复刻版）</title>
+<title>Galgame Monster 说明书 · 使用与技术指南</title>
 <style>
 :root{
-  --bg:#f5f4ef; --paper:#ffffff; --paper-2:#fbfaf6; --ink:#1b2430; --ink-2:#3e4a5a; --ink-3:#697586;
-  --line:#deddd4; --line-2:#ecebe3; --accent:#16695f; --accent-2:#0e4f47; --accent-soft:#e4f1ee;
-  --gold:#a96414; --gold-soft:#fbf0df; --danger:#a33d36; --danger-soft:#fbeceb; --blue:#2c5fa8; --blue-soft:#eaf1fb;
-  --radius:16px; --shadow:0 10px 30px rgba(27,36,48,.06); --mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
-  --sans:"Microsoft YaHei","PingFang SC","Noto Sans SC",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --bg:#f5f7fa; --paper:#ffffff; --paper-2:#fafbfd;
+  --ink:#0f172a; --ink-2:#334155; --ink-3:#64748b;
+  --line:#e2e8f0; --line-2:#edf1f6;
+  --accent:#2563eb; --accent-2:#1d4ed8; --accent-soft:#eef4ff;
+  --ok:#15803d; --ok-soft:#ecfdf3; --ok-line:#bbf7d0;
+  --warn:#b45309; --warn-soft:#fff7e8; --warn-line:#fde4b3;
+  --danger:#b91c1c; --danger-soft:#fef2f2; --danger-line:#fecaca;
+  --info:#0e7490; --info-soft:#ecfeff; --info-line:#a5f3fc;
+  --radius:14px; --shadow:0 1px 2px rgba(15,23,42,.04), 0 8px 24px rgba(15,23,42,.05);
+  --mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
+  --sans:"MiSans","PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,-apple-system,"Segoe UI",sans-serif;
 }
 html[data-theme="dark"]{
-  --bg:#12171d; --paper:#1a2129; --paper-2:#161c23; --ink:#e9edf2; --ink-2:#c2ccd8; --ink-3:#8d9bab;
-  --line:#2d3743; --line-2:#232c36; --accent:#5cc7b6; --accent-2:#8fe0d3; --accent-soft:#173b37;
-  --gold:#e0a55b; --gold-soft:#3b2c17; --danger:#f08a82; --danger-soft:#3d2321; --blue:#8cb7f5; --blue-soft:#1e2f47;
-  --shadow:0 10px 30px rgba(0,0,0,.25);
+  --bg:#0c1118; --paper:#151b24; --paper-2:#111720;
+  --ink:#eef3f9; --ink-2:#c7d2e0; --ink-3:#8c9aac;
+  --line:#283240; --line-2:#1e2733;
+  --accent:#7aa2ff; --accent-2:#a8c2ff; --accent-soft:#18243d;
+  --ok:#6ee7a8; --ok-soft:#12291e; --ok-line:#1f5138;
+  --warn:#f3c06b; --warn-soft:#2b2112; --warn-line:#5b4218;
+  --danger:#ff9b94; --danger-soft:#2e1717; --danger-line:#5c2828;
+  --info:#7dd3fc; --info-soft:#112733; --info-line:#1c4a5e;
+  --shadow:0 1px 2px rgba(0,0,0,.3), 0 12px 30px rgba(0,0,0,.25);
 }
 *{box-sizing:border-box}
-html{scroll-behavior:smooth;scroll-padding-top:24px}
-body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);line-height:1.8;font-size:16px;-webkit-font-smoothing:antialiased}
-a{color:var(--accent);text-decoration-thickness:1px;text-underline-offset:3px}
-a:hover{color:var(--accent-2)}
+html{scroll-behavior:smooth;scroll-padding-top:78px}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15.5px;line-height:1.8;-webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-decoration:none;text-underline-offset:3px}
+a:hover{text-decoration:underline}
 a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
-.progress{position:fixed;top:0;left:0;right:0;height:3px;background:transparent;z-index:99}
-.progress i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent),#58b7a9)}
-.hero{background:linear-gradient(135deg,#122a2a 0%,#174b46 52%,#1e5c6d 100%);color:#f2f7f6;padding:54px 28px 46px;position:relative;overflow:hidden}
-.hero::after{content:"";position:absolute;right:-120px;top:-140px;width:420px;height:420px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.16),transparent 68%);pointer-events:none}
+strong{font-weight:700}
+code{font-family:var(--mono);font-size:.88em;background:var(--paper-2);border:1px solid var(--line-2);padding:1px 5px;border-radius:5px;word-break:break-word}
+kbd{font-family:var(--mono);font-size:.8em;padding:1px 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:var(--paper);color:var(--ink-2)}
+.progress{position:fixed;inset:0 0 auto 0;height:3px;z-index:99;background:transparent;pointer-events:none}
+.progress i{display:block;height:100%;width:0;background:var(--accent)}
+/* 顶栏 */
+.topbar{position:sticky;top:0;z-index:60;display:flex;align-items:center;gap:12px;height:58px;padding:0 20px;background:color-mix(in srgb,var(--paper) 86%,transparent);border-bottom:1px solid var(--line);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.brand{display:flex;align-items:center;gap:9px;min-width:0;font-weight:700;font-size:14px;color:var(--ink);white-space:nowrap}
+.brand img{width:26px;height:26px;border-radius:7px}
+.brand em{font-style:normal;font-weight:400;color:var(--ink-3);font-size:12px}
+.topbar-spacer{flex:1}
+.scope-switch{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--paper-2)}
+.scope-switch button{border:0;background:transparent;color:var(--ink-3);font:inherit;font-size:12.5px;padding:5px 10px;border-radius:7px;cursor:pointer;white-space:nowrap}
+.scope-switch button:hover{color:var(--ink);background:var(--paper)}
+.scope-switch button[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent);font-weight:700}
+.top-btn{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:var(--paper);color:var(--ink-2);font:inherit;font-size:12.5px;padding:7px 11px;border-radius:9px;cursor:pointer;white-space:nowrap}
+.top-btn:hover{border-color:var(--accent);color:var(--accent)}
+/* 封面 */
+.hero{background:linear-gradient(140deg,#0d1b2a 0%,#142d4e 52%,#1d3f63 100%);color:#eef5ff;padding:52px 24px 46px;position:relative;overflow:hidden}
+.hero::after{content:"";position:absolute;right:-140px;top:-160px;width:440px;height:440px;border-radius:50%;background:radial-gradient(circle,rgba(122,162,255,.28),transparent 68%);pointer-events:none}
 .hero-inner{max-width:1120px;margin:0 auto;position:relative}
-.eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:#a9ded6;border:1px solid rgba(169,222,214,.35);padding:5px 11px;border-radius:999px;margin-bottom:18px}
-.hero h1{font-size:clamp(28px,4.4vw,46px);line-height:1.25;margin:0 0 14px;letter-spacing:-.01em;font-weight:800}
-.hero p.lead{font-size:clamp(15px,1.6vw,18px);max-width:860px;margin:0 0 24px;color:#d9ece8}
-.hero-meta{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 24px;padding:0;list-style:none}
-.hero-meta li{font-size:12.5px;padding:5px 11px;border-radius:999px;background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.14);color:#e5f4f1}
-.hero-actions{display:flex;flex-wrap:wrap;gap:10px}
-.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.1);color:#f2f7f6;padding:9px 15px;border-radius:10px;font:inherit;font-size:14px;cursor:pointer;text-decoration:none;transition:.15s}
-.btn:hover{background:rgba(255,255,255,.18);color:#fff}
-.btn.primary{background:#f2f7f6;color:#113c37;border-color:#f2f7f6;font-weight:700}
-.btn.primary:hover{background:#fff;color:#0c2d29}
-.layout{max-width:1200px;margin:0 auto;display:grid;grid-template-columns:250px minmax(0,1fr);gap:34px;padding:34px 24px 80px}
-.toc{position:sticky;top:22px;align-self:start;max-height:calc(100vh - 44px);overflow:auto;padding:16px 14px;background:var(--paper);border:1px solid var(--line);border-radius:14px;font-size:13px;box-shadow:var(--shadow)}
-.toc-title{font-size:11px;letter-spacing:.14em;color:var(--ink-3);text-transform:uppercase;margin:0 8px 8px}
-.toc a{display:block;padding:5px 8px;border-radius:7px;color:var(--ink-2);text-decoration:none;line-height:1.55}
-.toc a:hover{background:var(--bg);color:var(--ink)}
+.eyebrow{display:inline-flex;align-items:center;gap:6px;font-size:12px;letter-spacing:.12em;color:#a9c8ff;border:1px solid rgba(169,200,255,.35);padding:4px 11px;border-radius:999px;margin-bottom:16px}
+.hero h1{font-size:clamp(28px,4.4vw,44px);line-height:1.25;margin:0 0 12px;letter-spacing:-.02em;font-weight:750}
+.hero .lead{font-size:clamp(15px,1.6vw,17.5px);color:#cfdff5;max-width:840px;margin:0 0 20px}
+.hero-meta{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 22px;padding:0;list-style:none}
+.hero-meta li{font-size:12.5px;padding:4px 11px;border-radius:999px;background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.14);color:#e2edff}
+.hero-actions{display:flex;flex-wrap:wrap;gap:9px}
+.hero-actions .btn{display:inline-flex;align-items:center;gap:6px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.09);color:#eef5ff;font:inherit;font-size:13.5px;padding:8px 14px;border-radius:10px;cursor:pointer;text-decoration:none;transition:background .15s,border-color .15s}
+.hero-actions .btn:hover{background:rgba(255,255,255,.17);text-decoration:none}
+.hero-actions .btn.primary{background:#eef5ff;color:#0f2744;border-color:#eef5ff;font-weight:700}
+.hero-actions .btn.primary:hover{background:#fff}
+/* 布局与目录 */
+.layout{max-width:1240px;margin:0 auto;display:grid;grid-template-columns:252px minmax(0,1fr);gap:34px;padding:30px 24px 72px}
+.toc{position:sticky;top:74px;align-self:start;max-height:calc(100vh - 92px);overflow:auto;padding:14px 10px;background:var(--paper);border:1px solid var(--line);border-radius:12px;font-size:12.8px;box-shadow:var(--shadow)}
+.toc-title{margin:4px 8px 8px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-3);font-weight:700}
+.toc-toggle{display:none;width:100%;align-items:center;justify-content:space-between;padding:2px 4px;border:0;background:transparent;font:inherit;font-size:13.5px;font-weight:700;color:var(--ink);cursor:pointer}
+.toc-toggle i{font-style:normal;font-weight:400;font-size:12px;color:var(--ink-3)}
+.toc-label{margin:10px 8px 4px;font-size:11px;letter-spacing:.08em;color:var(--ink-3);font-weight:700}
+.toc a{display:block;padding:4px 8px;border-radius:7px;color:var(--ink-2);line-height:1.5}
+.toc a:hover{background:var(--bg);color:var(--ink);text-decoration:none}
 .toc a.active{background:var(--accent-soft);color:var(--accent);font-weight:700}
-.toc .toc-sub{padding-left:14px;font-size:12.5px;color:var(--ink-3)}
-.toc .toc-sep{height:1px;background:var(--line-2);margin:9px 4px}
+.toc a.toc-sub{padding-left:18px;font-size:12px;color:var(--ink-3)}
+.toc a.toc-sub.active{color:var(--accent)}
+.toc-sep{height:1px;background:var(--line-2);margin:8px 6px}
+html[data-scope="user"] .toc a[data-scope="tech"],
+html[data-scope="tech"] .toc a[data-scope="user"]{display:none}
+html[data-scope="user"] [data-scope="tech"],
+html[data-scope="tech"] [data-scope="user"]{display:none !important}
 main{min-width:0}
-section.block{margin:0 0 46px}
-.sec-head{margin:0 0 18px}
-.sec-kicker{font-size:12px;letter-spacing:.16em;color:var(--accent);font-weight:700;text-transform:uppercase;margin:0 0 5px}
-h2{font-size:clamp(23px,2.8vw,31px);line-height:1.35;margin:0 0 8px;letter-spacing:-.01em}
-h3{font-size:20px;line-height:1.45;margin:26px 0 10px}
-section.block > h3{padding-left:11px;border-left:3px solid color-mix(in srgb,var(--accent) 65%,var(--line))}
-h4{font-size:16px;margin:0 0 8px}
-.sec-sub{color:var(--ink-3);margin:0;max-width:820px}
-p{margin:0 0 12px}
-.lead2{font-size:17px;color:var(--ink-2)}
-.card{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:20px 22px;box-shadow:var(--shadow)}
-.card + .card{margin-top:16px}
-.card-wide{grid-column:1/-1}
-.grid{display:grid;gap:14px}
+section.block{margin:0 0 42px}
+.sec-head{margin:0 0 16px}
+.kicker{margin:0 0 5px;font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);font-weight:700}
+h2{font-size:clamp(22px,2.7vw,29px);line-height:1.35;margin:0 0 7px;letter-spacing:-.015em}
+h3{font-size:19px;line-height:1.45;margin:26px 0 9px;letter-spacing:-.01em}
+section.block > h3{padding-left:11px;border-left:3px solid var(--accent)}
+h4{font-size:15.5px;margin:0 0 6px}
+.sec-sub{margin:0;color:var(--ink-3);max-width:820px}
+p{margin:0 0 11px}
+ul,ol{margin:0 0 11px;padding-left:1.35em}
+li{margin:4px 0}
+li > ul,li > ol{margin-top:4px;margin-bottom:4px}
+.big-idea{padding:16px 20px;border-radius:12px;background:var(--accent-soft);border:1px solid color-mix(in srgb,var(--accent) 22%,var(--line));margin:14px 0}
+.big-idea p:last-child{margin:0}
+.big-idea b{color:var(--accent-2)}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;box-shadow:var(--shadow)}
+.card + .card{margin-top:14px}
+.grid{display:grid;gap:13px}
 .cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}
 .cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}
 .cols-4{grid-template-columns:repeat(4,minmax(0,1fr))}
-.mini{font-size:13.5px;color:var(--ink-3);line-height:1.7}
-.big-idea{background:var(--accent-soft);border:1px solid color-mix(in srgb,var(--accent) 25%,var(--line));border-radius:var(--radius);padding:18px 22px;margin:16px 0}
-.big-idea b{color:var(--accent-2)}
-html[data-theme="dark"] .big-idea b{color:var(--accent-2)}
-.callout{display:flex;gap:12px;border-radius:12px;padding:14px 16px;margin:14px 0;font-size:14.5px;border:1px solid var(--line);background:var(--paper-2)}
-.callout .ic{flex:none;width:26px;height:26px;border-radius:8px;display:grid;place-items:center;font-size:14px;font-weight:800;background:var(--accent-soft);color:var(--accent)}
-.callout.warn{background:var(--gold-soft);border-color:color-mix(in srgb,var(--gold) 30%,var(--line))}
-.callout.warn .ic{background:color-mix(in srgb,var(--gold) 18%,transparent);color:var(--gold)}
-.callout.danger{background:var(--danger-soft);border-color:color-mix(in srgb,var(--danger) 28%,var(--line))}
-.callout.danger .ic{background:color-mix(in srgb,var(--danger) 16%,transparent);color:var(--danger)}
-.callout.note{background:var(--blue-soft);border-color:color-mix(in srgb,var(--blue) 25%,var(--line))}
-.callout.note .ic{background:color-mix(in srgb,var(--blue) 15%,transparent);color:var(--blue)}
+.mini{font-size:13px;color:var(--ink-3);line-height:1.72}
+.callout{display:flex;gap:11px;border-radius:11px;padding:12px 15px;margin:13px 0;font-size:14px;border:1px solid var(--line);background:var(--paper-2)}
+.callout .ic{flex:none;width:24px;height:24px;border-radius:8px;display:grid;place-items:center;font-size:13px;font-weight:800;background:var(--accent-soft);color:var(--accent)}
 .callout p:last-child{margin-bottom:0}
-.pills{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0}
-.pill{font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--line);background:var(--paper-2);color:var(--ink-2)}
-.pill.ok{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 25%,var(--line));color:var(--accent)}
-.pill.warn{background:var(--gold-soft);border-color:color-mix(in srgb,var(--gold) 28%,var(--line));color:var(--gold)}
-.pill.blue{background:var(--blue-soft);border-color:color-mix(in srgb,var(--blue) 25%,var(--line));color:var(--blue)}
-.pill.off{background:var(--paper-2);color:var(--ink-3)}
-ul,ol{margin:0 0 12px;padding-left:1.35em}
-li{margin:5px 0}
-li > ul,li > ol{margin-top:5px;margin-bottom:5px}
-strong{font-weight:750}
-code{font-family:var(--mono);font-size:.9em;background:var(--paper-2);border:1px solid var(--line-2);padding:1px 5px;border-radius:5px}
-.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:var(--paper);box-shadow:var(--shadow);margin:12px 0}
-table{border-collapse:collapse;width:100%;font-size:14px;min-width:620px}
-th,td{text-align:left;vertical-align:top;padding:10px 13px;border-bottom:1px solid var(--line-2)}
-th{background:var(--paper-2);font-size:12.5px;color:var(--ink-3);font-weight:700;letter-spacing:.02em;white-space:nowrap}
+.callout.warn{background:var(--warn-soft);border-color:var(--warn-line)}
+.callout.warn .ic{background:color-mix(in srgb,var(--warn) 15%,transparent);color:var(--warn)}
+.callout.danger{background:var(--danger-soft);border-color:var(--danger-line)}
+.callout.danger .ic{background:color-mix(in srgb,var(--danger) 14%,transparent);color:var(--danger)}
+.callout.ok{background:var(--ok-soft);border-color:var(--ok-line)}
+.callout.ok .ic{background:color-mix(in srgb,var(--ok) 15%,transparent);color:var(--ok)}
+.callout.info{background:var(--info-soft);border-color:var(--info-line)}
+.callout.info .ic{background:color-mix(in srgb,var(--info) 15%,transparent);color:var(--info)}
+.pills{display:flex;flex-wrap:wrap;gap:6px;margin:9px 0}
+.pill{font-size:11.8px;padding:2px 9px;border-radius:999px;border:1px solid var(--line);background:var(--paper-2);color:var(--ink-2)}
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--paper);box-shadow:var(--shadow);margin:11px 0}
+table{border-collapse:collapse;width:100%;font-size:13.6px;min-width:560px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--line-2);line-height:1.68}
+th{background:var(--paper-2);font-size:12px;letter-spacing:.03em;color:var(--ink-3);font-weight:700;white-space:nowrap}
 tr:last-child td{border-bottom:none}
-tbody tr:hover td{background:color-mix(in srgb,var(--accent-soft) 40%,transparent)}
+tbody tr:hover td{background:color-mix(in srgb,var(--accent-soft) 45%,transparent)}
 td strong{color:var(--ink)}
 .small-table table{min-width:0}
-.small-table th,.small-table td{padding:8px 10px;font-size:13.5px}
-/* 架构分层图 */
-.arch-map{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:18px;box-shadow:var(--shadow);margin:16px 0}
-.arch-layer{display:grid;grid-template-columns:112px minmax(0,1fr);gap:12px;align-items:stretch}
-.arch-tag{display:flex;align-items:center;justify-content:center;border-radius:10px;background:var(--paper-2);border:1px solid var(--line);font-size:12.5px;font-weight:700;color:var(--ink-2);text-align:center;padding:8px 6px}
-.arch-boxes{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:8px}
-.arch-box{border:1px solid var(--line);border-radius:10px;padding:9px 11px;background:var(--paper);font-size:13px;line-height:1.55}
-.arch-box b{display:block;font-size:13.5px;margin-bottom:2px;color:var(--ink)}
+.steps{counter-reset:step;list-style:none;padding:0;margin:10px 0}
+.steps > li{position:relative;padding:0 0 13px 38px;margin:0}
+.steps > li::before{counter-increment:step;content:counter(step);position:absolute;left:0;top:1px;width:25px;height:25px;border-radius:50%;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent);font-size:12.5px;font-weight:800}
+.steps > li:not(:last-child)::after{content:"";position:absolute;left:12px;top:28px;bottom:1px;width:1px;background:var(--line)}
+.steps b{display:block}
+.steps .mini{margin-top:1px}
+.path-card{display:flex;flex-direction:column;gap:8px}
+.path-card .path-tag{display:inline-flex;align-self:flex-start;font-size:11.5px;font-weight:700;padding:2px 9px;border-radius:999px;background:var(--accent-soft);color:var(--accent)}
+.path-card .path-tag.tech{background:var(--info-soft);color:var(--info)}
+.path-card .path-steps{font-size:13px;color:var(--ink-2);margin:0}
+/* 架构图 */
+.arch-map{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:16px;box-shadow:var(--shadow);margin:14px 0}
+.arch-layer{display:grid;grid-template-columns:118px minmax(0,1fr);gap:10px;align-items:stretch}
+.arch-tag{display:flex;align-items:center;justify-content:center;border-radius:10px;background:var(--paper-2);border:1px solid var(--line);font-size:12.2px;font-weight:700;color:var(--ink-2);text-align:center;padding:8px 6px}
+.arch-boxes{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.arch-box{border:1px solid var(--line);border-radius:10px;padding:9px 11px;background:var(--paper);font-size:12.6px;line-height:1.58}
+.arch-box b{display:block;font-size:13px;margin-bottom:2px;color:var(--ink)}
 .arch-box span{color:var(--ink-3);font-size:12px}
-.arch-box.core{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 25%,var(--line))}
+.arch-box.core{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 24%,var(--line))}
 .arch-box.core span{color:var(--ink-2)}
-.arch-arrow{text-align:center;color:var(--ink-3);font-size:12px;padding:4px 0;letter-spacing:.35em}
-.arch-side{display:grid;grid-template-columns:104px minmax(0,1fr);gap:12px;margin-top:10px}
-.arch-side .arch-tag{background:var(--gold-soft);border-color:color-mix(in srgb,var(--gold) 25%,var(--line));color:var(--gold)}
-.flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0}
-.flow-step{border:1px solid var(--line);background:var(--paper);border-radius:12px;padding:11px 12px;position:relative}
-.flow-step b{display:block;font-size:13.5px;margin-bottom:3px}
-.flow-step span{font-size:12.5px;color:var(--ink-3);line-height:1.6;display:block}
-.flow-step em{font-style:normal;display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;font-size:12px;font-weight:800;margin-bottom:6px}
-/* 路线图 */
-.roadmap{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:14px 0}
-.road-col{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:14px;box-shadow:var(--shadow)}
-.road-col h4{display:flex;align-items:center;gap:7px;margin-bottom:5px;font-size:15px}
-.road-col h4 i{font-style:normal;width:22px;height:22px;border-radius:7px;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent);font-size:12px}
-.road-col .mini{margin-bottom:9px}
-.road-col ol{padding-left:1.15em;font-size:13px;color:var(--ink-2);margin-bottom:0}
-.road-col li{margin:4px 0}
-/* 阶段卡片 */
-.phase{background:var(--paper);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);margin:18px 0;overflow:hidden;scroll-margin-top:18px}
-.phase-head{display:flex;align-items:flex-start;gap:14px;padding:18px 22px 13px;border-bottom:1px solid var(--line-2);background:var(--paper-2)}
-.phase-num{flex:none;width:48px;height:48px;border-radius:14px;display:grid;place-items:center;background:var(--accent);color:#fff;font-weight:800;font-size:17px;letter-spacing:-.02em}
-.phase-head h3{margin:0;font-size:20px;line-height:1.35}
-.phase-kicker{margin:2px 0 0;font-size:12px;letter-spacing:.1em;color:var(--ink-3);text-transform:uppercase}
-.phase-done{margin-left:auto;flex:none;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-3);cursor:pointer;padding:5px 9px;border:1px solid var(--line);border-radius:999px;background:var(--paper);user-select:none}
-.phase-done input{accent-color:var(--accent);width:14px;height:14px;margin:0}
-.phase-body{padding:17px 22px 20px}
-.mission{font-size:15.5px;color:var(--ink-2);margin:0 0 13px}
-.phase-grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:20px}
-.steps h4,.side h4{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);margin:0 0 7px}
-.steps ol{padding-left:1.35em;margin:0}
-.steps li{margin:6px 0;font-size:14.5px;line-height:1.75}
-.side{display:flex;flex-direction:column;gap:12px}
-.check{background:var(--accent-soft);border:1px solid color-mix(in srgb,var(--accent) 22%,var(--line));border-radius:12px;padding:12px 14px}
-.check h4{color:var(--accent);margin-bottom:5px}
-.check ul{margin:0;padding-left:1.15em;font-size:13.5px}
-.check li{margin:3px 0}
-.pitfall{font-size:13.5px;background:var(--gold-soft);border:1px solid color-mix(in srgb,var(--gold) 25%,var(--line));border-radius:10px;padding:10px 13px;margin:14px 0 0;color:var(--ink-2)}
-.pitfall b{color:var(--gold)}
-.prompt{background:var(--paper-2);border:1px dashed var(--line);border-radius:12px;padding:12px 14px;position:relative}
-.prompt h4{margin-bottom:5px}
-.prompt p{font-size:13px;margin:0;color:var(--ink-2);line-height:1.7}
-.copy-btn{position:absolute;top:9px;right:9px;font:inherit;font-size:11.5px;padding:3px 8px;border:1px solid var(--line);border-radius:7px;background:var(--paper);color:var(--ink-2);cursor:pointer}
-.copy-btn:hover{border-color:var(--accent);color:var(--accent)}
-details.fold{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin:12px 0}
-details.fold summary{cursor:pointer;font-weight:700;font-size:14.5px;color:var(--ink)}
-details.fold[open] summary{margin-bottom:8px}
-details.fold .fold-body{font-size:14px;color:var(--ink-2)}
-.stage-tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:10px 0 0}
-.progress-chip{font-size:13px;color:var(--ink-3);background:var(--paper);border:1px solid var(--line);padding:4px 10px;border-radius:999px}
-.checklist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px;margin:10px 0}
-.checklist label{display:flex;gap:8px;align-items:flex-start;font-size:13.5px;line-height:1.55;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--paper)}
-.checklist input{accent-color:var(--accent);margin-top:4px;flex:none}
-.big-list{display:grid;gap:10px;margin:12px 0}
-.item-card{display:flex;gap:11px;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:11px 13px;font-size:14px;line-height:1.65}
-.item-card .dot{flex:none;width:24px;height:24px;border-radius:8px;display:grid;place-items:center;font-size:12px;font-weight:800;background:var(--accent-soft);color:var(--accent)}
-.item-card b{display:block;margin-bottom:2px}
-.item-card span{color:var(--ink-3);font-size:13px}
-footer{border-top:1px solid var(--line);padding:26px 24px 42px;color:var(--ink-3);font-size:13px;text-align:center}
-footer .foot-inner{max-width:880px;margin:0 auto}
-.to-top{position:fixed;right:20px;bottom:20px;z-index:40;width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:var(--paper);color:var(--ink-2);box-shadow:var(--shadow);cursor:pointer;font-size:16px;display:none}
-.to-top.show{display:block}
-@media (max-width:1080px){
-  .layout{grid-template-columns:1fr;padding-top:22px}
-  .toc{position:static;max-height:min(46vh,360px);overflow:auto;order:-1}
-  .phase-grid{grid-template-columns:1fr}
+.arch-box.warnbox{background:var(--warn-soft);border-color:var(--warn-line)}
+.arch-arrow{text-align:center;color:var(--ink-3);font-size:12px;padding:3px 0;letter-spacing:.3em}
+.arch-side{display:grid;grid-template-columns:118px minmax(0,1fr);gap:10px;margin-top:9px}
+.arch-side .arch-tag{background:var(--warn-soft);border-color:var(--warn-line);color:var(--warn)}
+/* 流程 */
+.flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:12px 0}
+.flow-step{border:1px solid var(--line);background:var(--paper);border-radius:11px;padding:10px 11px}
+.flow-step b{display:block;font-size:13px;margin-bottom:2px}
+.flow-step span{display:block;font-size:12.3px;color:var(--ink-3);line-height:1.6}
+.flow-step em{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--accent);color:#fff;font-style:normal;font-size:11.5px;font-weight:800;margin-bottom:5px}
+/* 折叠与代码 */
+details.fold{border:1px solid var(--line);border-radius:11px;background:var(--paper);padding:0;margin:11px 0;overflow:hidden}
+details.fold > summary{cursor:pointer;padding:10px 14px;font-size:13.5px;font-weight:600;color:var(--ink-2);background:var(--paper-2);list-style:none;display:flex;align-items:center;gap:7px}
+details.fold > summary::-webkit-details-marker{display:none}
+details.fold > summary::before{content:"▸";color:var(--ink-3);font-size:12px;transition:transform .15s}
+details.fold[open] > summary::before{transform:rotate(90deg)}
+details.fold .fold-body{padding:12px 15px 14px;border-top:1px solid var(--line-2);font-size:13.6px}
+pre{overflow:auto;margin:10px 0;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--paper-2);color:var(--ink-2);font-family:var(--mono);font-size:12.5px;line-height:1.65}
+pre code{background:none;border:0;padding:0;font-size:inherit}
+/* 分隔与附录 */
+.divider{margin:40px 0 34px;padding:20px 22px;border-radius:var(--radius);background:linear-gradient(120deg,var(--accent-soft),var(--paper));border:1px solid var(--line)}
+.divider .kicker{margin-bottom:4px}
+.divider h2{margin:0 0 5px}
+.divider p{margin:0;color:var(--ink-2);font-size:14px}
+.faq-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
+.faq-item{background:var(--paper);border:1px solid var(--line);border-radius:11px;padding:13px 15px}
+.faq-item h4{font-size:14px;margin:0 0 4px}
+.faq-item p{margin:0;font-size:13.3px;color:var(--ink-2)}
+.scope-hint{display:none;margin:0 0 14px;padding:9px 13px;border-radius:10px;background:var(--info-soft);border:1px solid var(--info-line);font-size:13px;color:var(--info)}
+html[data-scope="user"] .scope-hint.user,
+html[data-scope="tech"] .scope-hint.tech{display:block}
+footer.foot{border-top:1px solid var(--line);padding:22px 0 8px;color:var(--ink-3);font-size:12.6px;line-height:1.8}
+.to-top{position:fixed;right:18px;bottom:18px;width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--paper);color:var(--ink-2);box-shadow:var(--shadow);cursor:pointer;font-size:16px;opacity:0;visibility:hidden;transition:opacity .18s,visibility .18s;z-index:50}
+.to-top.show{opacity:1;visibility:visible}
+.to-top:hover{border-color:var(--accent);color:var(--accent)}
+@media (max-width:1000px){
+  .layout{grid-template-columns:1fr;gap:18px;padding:20px 16px 60px}
+  .toc{position:static;max-height:none;padding:10px 12px}
+  .toc-toggle{display:flex}
+  .toc:not(.open) > :not(.toc-toggle){display:none}
+  .toc.open{max-height:380px;overflow:auto}
+  .cols-4{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cols-3{grid-template-columns:repeat(2,minmax(0,1fr))}
   .flow{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .roadmap{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
-@media (max-width:680px){
-  body{font-size:15px}
-  .hero{padding:36px 18px 30px}
-  .layout{padding:18px 14px 56px}
-  .grid.cols-2,.grid.cols-3,.grid.cols-4{grid-template-columns:1fr}
-  .flow,.roadmap{grid-template-columns:1fr}
+@media (max-width:720px){
+  .topbar{padding:0 12px;gap:8px}
+  .brand em{display:none}
+  #themeBtn{display:none}
+  .scope-switch{margin-left:auto;flex:none}
+  .top-btn.print-btn{display:none}
+  .hero{padding:38px 18px 34px}
+  .cols-2,.cols-3,.cols-4,.faq-grid{grid-template-columns:1fr}
+  .flow{grid-template-columns:1fr}
   .arch-layer,.arch-side{grid-template-columns:1fr;gap:6px}
-  .arch-tag{justify-content:flex-start;padding:6px 10px}
-  .phase-head{padding:15px 15px 11px;gap:10px;flex-wrap:wrap}
-  .phase-body{padding:14px 15px 16px}
-  .phase-num{width:40px;height:40px;border-radius:12px;font-size:15px}
-  .checklist{grid-template-columns:1fr}
-  .card{padding:16px}
-  .hero-actions .btn{padding:8px 12px;font-size:13px}
+  .arch-tag{justify-content:flex-start;padding:7px 10px}
+  .arch-arrow{padding:0}
+  h2{font-size:22px}
+  h3{font-size:17.5px}
+}
+@media (max-width:480px){
+  .brand span{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *{transition:none !important;animation:none !important}
 }
 @media print{
-  body{background:#fff;color:#111;font-size:11.5pt}
-  .progress,.toc,.hero-actions,.to-top,.copy-btn,.phase-done,.theme-btn{display:none!important}
-  .hero{background:#fff;color:#111;padding:0 0 16px;border-bottom:2px solid #111}
-  .hero p.lead,.hero-meta li{color:#333}
-  .hero-meta li{border-color:#bbb;background:#f4f4f4}
-  .eyebrow{color:#333;border-color:#999}
-  .layout{display:block;padding:0;max-width:none}
-  .card,.phase,.table-wrap,.arch-map,.callout,.big-idea{box-shadow:none;break-inside:avoid}
-  .phase{break-before:auto}
-  .phase-grid{grid-template-columns:1fr}
-  h2,h3,h4,.phase-head{break-after:avoid}
-  table{min-width:0}
-  a{color:#111;text-decoration:none}
-  details.fold{break-inside:avoid}
-  details.fold:not([open]) .fold-body{display:block}
+  body{background:#fff;color:#000;font-size:11pt}
+  .progress,.topbar,.toc,.to-top,.hero-actions,.scope-hint{display:none !important}
+  .hero{background:#fff !important;color:#000 !important;padding:0 0 16px;border-bottom:1px solid #999}
+  .hero::after{display:none}
+  .hero .lead,.hero-meta li{color:#333}
+  .hero-meta li{background:#fff;border-color:#999;color:#000}
+  .layout{display:block;max-width:none;padding:16px 0}
+  section.block{margin-bottom:24px}
+  .card,.table-wrap,.arch-map,.faq-item{box-shadow:none;break-inside:avoid}
+  .table-wrap,pre{overflow:visible}
+  a{color:#000;text-decoration:underline}
+  html[data-scope] [data-scope]{display:block !important}
 }
 </style>
 </head>
 <body>
-<div class="progress"><i id="bar"></i></div>
+<div class="progress" aria-hidden="true"><i id="bar"></i></div>
 
-<header class="hero">
-  <div class="hero-inner">
-    <div class="eyebrow">项目说明书 · 复刻版 · 2026-12-30</div>
-    <h1>Galgame Monster：把本地 AI 工作台从零搭起来</h1>
-    <p class="lead">写给项目发起者的一份完整手册：不需要会写代码，也能看懂系统怎么运转、有哪些模块、按什么顺序开发、每一步做到什么程度算合格，并把整个项目复刻出来。</p>
-    <ul class="hero-meta">
-      <li>适用平台：Windows 桌面</li>
-      <li>数据位置：只在本机</li>
-      <li>模型接口：由使用者自己提供</li>
-      <li>说明书基线：版本 3.14.0（2026-12-30）</li>
-    </ul>
-    <div class="hero-actions">
-      <a class="btn primary" href="#roadmap">查看复刻路线图</a>
-      <a class="btn" href="#stages">直接看每一步怎么做</a>
-      <button class="btn theme-btn" type="button" id="themeBtn">切换深浅色</button>
-      <button class="btn" type="button" onclick="window.print()">打印 / 存为 PDF</button>
-    </div>
+<header class="topbar">
+  <div class="brand">
+    <img src="app-512.png" alt="">
+    <span>Galgame Monster</span>
+    <em>说明书</em>
   </div>
+  <div class="topbar-spacer"></div>
+  <div class="scope-switch" role="group" aria-label="选择阅读内容">
+    <button type="button" data-set-scope="all" aria-pressed="true">全部</button>
+    <button type="button" data-set-scope="user" aria-pressed="false">只看使用</button>
+    <button type="button" data-set-scope="tech" aria-pressed="false">只看技术</button>
+  </div>
+  <button type="button" class="top-btn" id="themeBtn" title="切换深浅色">深浅色</button>
+  <button type="button" class="top-btn print-btn" id="printBtn" title="打印或导出 PDF">打印 / PDF</button>
 </header>
 
+<section class="hero">
+  <div class="hero-inner">
+    <div class="eyebrow">用户手册 · 技术指南 · v3.15.0</div>
+    <h1>Galgame Monster 说明书</h1>
+    <p class="lead">一本写给所有人的手册：不想看代码，就从「认识产品」和「五分钟上手」开始；想理解实现、二次开发或排障，可以直接跳到「技术说明」。每个概念第一次出现都会用人话解释。</p>
+    <ul class="hero-meta">
+      <li>适用平台：Windows 10 / 11</li>
+      <li>当前版本：3.15.0</li>
+      <li>更新日期：2026-12-30</li>
+      <li>读者：普通用户 · 开发者</li>
+    </ul>
+    <div class="hero-actions">
+      <a class="btn primary" href="#quickstart">我是普通用户，从这里开始</a>
+      <a class="btn" href="#architecture">我是开发者，看技术说明</a>
+      <button class="btn" type="button" id="themeBtnHero">切换深浅色</button>
+    </div>
+  </div>
+</section>
+
 <div class="layout">
-  <aside class="toc" aria-label="目录">
-    <p class="toc-title">目录</p>
-    <a href="#start">开始之前：怎么用这份说明</a>
+  <aside class="toc" id="toc" aria-label="目录">
+    <button type="button" class="toc-toggle" id="tocToggle" aria-expanded="false">目录<i>点击展开</i></button>
+    <div class="toc-title">目录</div>
+    <a href="#start" data-scope="all">开始阅读</a>
     <div class="toc-sep"></div>
-    <a href="#direction">1. 先定方向：问题、原则与边界</a>
-    <a href="#blueprint">2. 全局蓝图：模块与运转逻辑</a>
-    <a href="#roadmap">3. 复刻路线图：先做什么、后做什么</a>
+    <div class="toc-label">第一部分 · 使用说明</div>
+    <a href="#product" data-scope="user">1. 认识这个产品</a>
+    <a class="toc-sub" href="#what" data-scope="user">30 秒定位</a>
+    <a class="toc-sub" href="#impressions" data-scope="user">八个直观印象</a>
+    <a class="toc-sub" href="#map" data-scope="user">界面地图</a>
+    <a class="toc-sub" href="#boundaries" data-scope="user">能做什么 / 不做什么</a>
+    <a href="#quickstart" data-scope="user">2. 五分钟上手</a>
+    <a class="toc-sub" href="#first-run" data-scope="user">启动与首次配置</a>
+    <a class="toc-sub" href="#first-chat" data-scope="user">发第一条消息</a>
+    <a class="toc-sub" href="#first-agent" data-scope="user">指定目录与安全批准</a>
+    <a class="toc-sub" href="#first-review" data-scope="user">看改动、审阅与撤销</a>
+    <a class="toc-sub" href="#first-verify" data-scope="user">五件事确认上手</a>
+    <a href="#features" data-scope="user">3. 功能怎么用</a>
+    <a class="toc-sub" href="#chat" data-scope="user">对话与输入</a>
+    <a class="toc-sub" href="#agent" data-scope="user">让 AI 动手</a>
+    <a class="toc-sub" href="#ide" data-scope="user">IDE 工作区</a>
+    <a class="toc-sub" href="#knowledge" data-scope="user">阅读、笔记与知识</a>
+    <a class="toc-sub" href="#work" data-scope="user">工作台与日程</a>
+    <a class="toc-sub" href="#notify" data-scope="user">通知中心与免打扰</a>
+    <a class="toc-sub" href="#mobile-ext" data-scope="user">手机、CLI 与扩展</a>
+    <a class="toc-sub" href="#personalize" data-scope="user">个性化与快捷键</a>
+    <a href="#privacy" data-scope="all">4. 数据、隐私与安全</a>
+    <a class="toc-sub" href="#data-where" data-scope="all">数据放在哪</a>
+    <a class="toc-sub" href="#secrets-backup" data-scope="all">密钥、备份与恢复</a>
+    <a class="toc-sub" href="#permissions" data-scope="all">权限与审批速查</a>
+    <a class="toc-sub" href="#safety-rules" data-scope="all">安全红线</a>
+    <a href="#faq" data-scope="user">5. 常见问题与排障</a>
     <div class="toc-sep"></div>
-    <a href="#stages">4. 逐阶段操作手册（00–15）</a>
-    <a class="toc-sub" href="#stage-0">00 立项与边界</a>
-    <a class="toc-sub" href="#stage-1">01 最小可运行外壳</a>
-    <a class="toc-sub" href="#stage-2">02 本机唯一入口与启动</a>
-    <a class="toc-sub" href="#stage-3">03 本地数据底座</a>
-    <a class="toc-sub" href="#stage-4">04 对话主链路</a>
-    <a class="toc-sub" href="#stage-5">05 输入体验与模型能力</a>
-    <a class="toc-sub" href="#stage-6">06 文件助手与安全基础</a>
-    <a class="toc-sub" href="#stage-7">07 长任务与可靠执行</a>
-    <a class="toc-sub" href="#stage-8">08 IDE 与文档阅读</a>
-    <a class="toc-sub" href="#stage-9">09 记忆、知识与笔记</a>
-    <a class="toc-sub" href="#stage-10">10 工作台与日常自动化</a>
-    <a class="toc-sub" href="#stage-11">11 子代理与复杂任务</a>
-    <a class="toc-sub" href="#stage-12">12 扩展能力与电脑操作</a>
-    <a class="toc-sub" href="#stage-13">13 手机、命令行与多端</a>
-    <a class="toc-sub" href="#stage-14">14 稳定、安全与可观测</a>
-    <a class="toc-sub" href="#stage-15">15 测试、文档与发布</a>
+    <div class="toc-label">第二部分 · 技术说明</div>
+    <a href="#architecture" data-scope="tech">6. 系统架构</a>
+    <a class="toc-sub" href="#arch-map" data-scope="tech">全景图</a>
+    <a class="toc-sub" href="#arch-layers" data-scope="tech">分层与模块</a>
+    <a class="toc-sub" href="#arch-lifecycle" data-scope="tech">进程与启动</a>
+    <a class="toc-sub" href="#arch-request" data-scope="tech">请求入口与鉴权</a>
+    <a href="#mechanisms" data-scope="tech">7. 核心机制</a>
+    <a class="toc-sub" href="#chat-engine" data-scope="tech">对话回合与断线恢复</a>
+    <a class="toc-sub" href="#context-cache" data-scope="tech">上下文与提示缓存</a>
+    <a class="toc-sub" href="#tool-safety" data-scope="tech">工具、沙箱与变更账本</a>
+    <a class="toc-sub" href="#orchestration" data-scope="tech">子代理、计划与工作流</a>
+    <a class="toc-sub" href="#knowledge-search" data-scope="tech">记忆、知识、检索与搜索</a>
+    <a class="toc-sub" href="#frontend" data-scope="tech">前端架构与渲染</a>
+    <a href="#storage" data-scope="tech">8. 数据与存储</a>
+    <a class="toc-sub" href="#storage-tree" data-scope="tech">data 目录</a>
+    <a class="toc-sub" href="#storage-sqlite" data-scope="tech">SQLite 表地图</a>
+    <a class="toc-sub" href="#storage-events" data-scope="tech">事件溯源与 thread 账本</a>
+    <a class="toc-sub" href="#storage-config" data-scope="tech">配置系统</a>
+    <a href="#security" data-scope="tech">9. 安全模型</a>
+    <a href="#dev" data-scope="tech">10. 开发、测试与发布</a>
+    <a class="toc-sub" href="#dev-env" data-scope="tech">环境与启动</a>
+    <a class="toc-sub" href="#dev-test" data-scope="tech">检查与测试</a>
+    <a class="toc-sub" href="#dev-release" data-scope="tech">发布包</a>
+    <a class="toc-sub" href="#dev-env-vars" data-scope="tech">环境变量</a>
+    <a class="toc-sub" href="#dev-extend" data-scope="tech">二次开发速查</a>
+    <a class="toc-sub" href="#dev-limits" data-scope="tech">技术债与改动注意</a>
     <div class="toc-sep"></div>
-    <a href="#quality">5. 质量门槛与验收基线</a>
-    <a href="#maintain">6. 长期维护与常见坑</a>
-    <div class="toc-sep"></div>
-    <a href="#appendix">附录</a>
-    <a class="toc-sub" href="#terms">A 大白话术语表</a>
-    <a class="toc-sub" href="#commands">B 输入框指令速查</a>
-    <a class="toc-sub" href="#safety">C 权限与审批速查</a>
-    <a class="toc-sub" href="#mobile">D 手机配对步骤</a>
-    <a class="toc-sub" href="#final-check">E 复刻总验收清单</a>
-    <a class="toc-sub" href="#dev-commands">F 给开发者的常用口令</a>
-    <a class="toc-sub" href="#limits">G 当前已知限制</a>
+    <div class="toc-label">附录</div>
+    <a href="#terms" data-scope="all">A. 术语表</a>
+    <a href="#commands" data-scope="user">B. 输入指令速查</a>
+    <a href="#pairing" data-scope="user">C. 手机配对步骤</a>
+    <a href="#limits" data-scope="all">D. 已知限制速查</a>
+    <a href="#docs" data-scope="all">E. 文档与支持</a>
   </aside>
 
   <main>
-    <!-- ================= 导读 ================= -->
-    <section class="block" id="start">
+    <div class="scope-hint user">当前仅显示「使用说明」：已隐藏给开发者的技术章节，按顶部「全部」可恢复。</div>
+    <div class="scope-hint tech">当前仅显示「技术说明」与通用章节：已隐藏面向普通用户的使用说明，按顶部「全部」可恢复。</div>
+
+    <!-- ================= 开始阅读 ================= -->
+    <section class="block" id="start" data-scope="all">
       <div class="sec-head">
-        <p class="sec-kicker">Start Here</p>
-        <h2>开始之前：这是一份“照着做就能复刻”的说明书</h2>
-        <p class="sec-sub">它不教你写代码，也不讨论底层技术细节。它回答三个问题：这个产品由什么组成？按什么顺序做？每一步怎么确认自己做对了？</p>
+        <p class="kicker">Start here</p>
+        <h2>先选一条阅读路线</h2>
+        <p class="sec-sub">这份文件是 Galgame Monster 的<strong>正式说明书</strong>：前半部分讲怎么用，后半部分讲怎么运转。你不需要全部读完，按自己的角色挑一条路线即可。</p>
+      </div>
+
+      <div class="grid cols-2">
+        <div class="card path-card">
+          <span class="path-tag">普通用户路线 · 约 15 分钟</span>
+          <h4>我想把它用起来</h4>
+          <p class="path-steps"><a href="#product">1. 认识这个产品</a> → <a href="#quickstart">2. 五分钟上手</a> → <a href="#features">3. 功能怎么用</a> → <a href="#privacy">4. 数据与安全</a> → 遇到问题查 <a href="#faq">5. 常见问题</a>；需要指令、术语时翻<a href="#terms">附录</a>。</p>
+          <p class="mini">全程不需要写代码。第一次出现的术语都会用大白话解释；需要交给开发者处理的内容会单独标注。</p>
+        </div>
+        <div class="card path-card">
+          <span class="path-tag tech">开发者路线 · 按需查阅</span>
+          <h4>我要理解实现或改代码</h4>
+          <p class="path-steps">建议先扫一眼 <a href="#what">30 秒定位</a> → <a href="#architecture">6. 系统架构</a> → <a href="#mechanisms">7. 核心机制</a> → <a href="#storage">8. 数据与存储</a> → <a href="#security">9. 安全模型</a> → <a href="#dev">10. 开发、测试与发布</a>；改代码前的同步清单见 <a href="#dev-extend">二次开发速查</a>。</p>
+          <p class="mini">仓库根目录的 <code>readme.md</code> 负责项目主页与快速开始；版本变化见 <code>CHANGELOG.md</code>；本文件专注使用与架构说明。</p>
+        </div>
       </div>
 
       <div class="big-idea">
-        <p><b>一句话定位：</b>一款只在你自己电脑上运行的 AI 工作台。把聊天、文件助手、代码编辑器、文档阅读、知识记忆、日程任务和扩展能力装进同一个窗口；模型接口由使用者自己填写，数据全部留在本机。</p>
+        <p><b>一句话定位：</b>一款只在你自己电脑上运行的 AI 工作台。把聊天、文件助手、代码编辑器、文档阅读、知识记忆、日程任务与扩展能力装进同一个窗口；模型接口由使用者自己填写，数据全部留在本地。</p>
       </div>
 
-      <div class="callout note">
+      <div class="callout info">
         <span class="ic">i</span>
         <div>
-          <p><b>文档分工：</b>本文件是面向项目发起者的“复刻手册”（阶段、验收与清单）；面向开发者的架构、模块关系、数据流与二次开发指南见根目录 <code>readme.md</code>；版本历史见 <code>CHANGELOG.md</code>；实现踩坑与决策见 <code>NOTES.md</code>。</p>
+          <p><b>文档分工：</b>本文件是<strong>使用与架构说明书</strong>（由浅入深）；<code>readme.md</code> 是仓库主页（功能一览、快速开始、开发测试命令）；<code>CHANGELOG.md</code> 记录每个版本的变化；应用内「设置 → 帮助」是随程序更新的功能说明；<code>NOTES.md</code> 是开发过程笔记（未入库，仅本机保留）。</p>
         </div>
       </div>
 
-      <div class="grid cols-3">
-        <div class="card">
-          <h4>读完你能做到什么</h4>
-          <p class="mini">能独立画出系统蓝图；能按 00–15 阶段指挥开发或 AI 编程助手；能判断每一阶段是否合格；能安排测试、发布和后续维护。</p>
-        </div>
-        <div class="card">
-          <h4>你不需要懂什么</h4>
-          <p class="mini">不需要懂代码语法、框架名称、变量与数据库细节。术语第一次出现都会用大白话解释；需要转交技术工作时，每阶段附有可直接复制的「可直接交给开发者的口令」。</p>
-        </div>
-        <div class="card">
-          <h4>怎么读最省力</h4>
-          <p class="mini">先读第 1–3 节建立整体印象；再按第 4 节从 00 到 15 逐阶段推进；最后用第 5–6 节和附录做验收与维护。不要一开始就钻进细节。</p>
-        </div>
-      </div>
-
-      <h3>你在这项目里的角色</h3>
-      <div class="table-wrap small-table">
-        <table>
-          <thead><tr><th style="width:170px">角色</th><th>负责什么</th><th style="width:260px">不需要负责什么</th></tr></thead>
-          <tbody>
-            <tr><td><strong>项目发起者（你）</strong></td><td>定方向、定边界、排优先级、逐阶段验收；决定哪些功能先做、哪些不做；保管数据备份。</td><td>不需要写代码或懂技术细节；不需要自己排查每一行实现。</td></tr>
-            <tr><td><strong>开发执行者（人或 AI 助手）</strong></td><td>按阶段实现功能、补测试、修问题、同步文档，并交付可验证的结果。</td><td>不需要替你决定产品边界；不能跳过验收或隐瞒失败。</td></tr>
-            <tr><td><strong>最终使用者</strong></td><td>填写自己的模型接口，在四个工作区完成对话、改文件、读文档、排日程等任务。</td><td>不需要安装额外数据库或云端账号，也不需要联网同步。</td></tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div class="callout note">
+      <div class="callout warn">
         <span class="ic">!</span>
-        <div>
-          <p><b>三条推进规矩：</b>① 一次只做一个阶段，当前阶段验收不过，不进入下一阶段；② 任何阶段涉及用户数据或系统权限时，先想清楚“出错了怎么恢复”；③ 功能、设置名称、说明书、帮助页必须同一次更新，不允许只改功能不改说明。</p>
-        </div>
+        <div><p><b>阅读约定：</b>带「开发者」标签或位于「第二部分」的内容是给技术人员看的，普通读者可以跳过；文中的「设置 → 模型接入」等写法表示界面里的点击路径；菜单与字段名称以当前版本实际界面为准。</p></div>
+      </div>
+    </section>
+
+    <!-- ================= 1 认识产品 ================= -->
+    <section class="block" id="product" data-scope="user">
+      <div class="sec-head">
+        <p class="kicker">Part 1 · 认识产品</p>
+        <h2>1. 认识这个产品</h2>
+        <p class="sec-sub">先用几分钟建立一个整体印象：它能帮你做什么、长什么样、哪些事它不做。</p>
       </div>
 
-      <h3>建成后是什么样：八个直观印象</h3>
+      <h3 id="what">30 秒定位</h3>
+      <div class="card">
+        <h4>你可以把它理解成</h4>
+        <p>一个把「聊天 + 文件助手 + 阅读器 + 知识库 + 小工作台」合在一起的私人 AI 桌面工作空间。目标用户是不想把工作资料上传到云端的个人：需要问 AI、让 AI 改本机文件、读论文、记录知识、安排日程。</p>
+        <p class="mini">它不自带模型，也不代管模型费用：你在「设置 → 模型接入」填入自己的模型接口（任意 OpenAI 兼容接口或 Anthropic 原生协议），对话时程序再把内容发给你指定的模型。除了模型调用、主动联网搜索和外部工具，数据不会离开本机。</p>
+      </div>
+
+      <div class="grid cols-4" style="margin-top:14px">
+        <div class="card"><h4>本地优先</h4><p class="mini">会话、配置、笔记、知识、备份全部在本地 <code>data/</code> 文件夹；程序只监听本机地址。</p></div>
+        <div class="card"><h4>模型自备</h4><p class="mini">不绑定特定服务商，换模型只改设置；轻量任务可单独配便宜或本地的小模型。</p></div>
+        <div class="card"><h4>能力一体</h4><p class="mini">对话里可以直接读写项目文件、读文档、查知识、排日程，不必在多个网站间来回复制。</p></div>
+        <div class="card"><h4>可控可恢复</h4><p class="mini">动手前按审批档位询问，文件改动可看差异、可撤销；长任务断线也能续上。</p></div>
+      </div>
+
+      <h3 id="impressions">八个直观印象</h3>
       <div class="grid cols-2">
-        <div class="card"><h4>① 一个窗口，四种工作方式</h4><p class="mini">Solo 对话、IDE 工作区、功能大厅、工作台；左侧还有知识库、笔记、插件、设置等常驻入口。</p></div>
-        <div class="card"><h4>② 输入框就是指挥台</h4><p class="mini">支持 12 条斜杠指令（灰色后缀预览、<kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> 循环补全、语法分色与错误标红）、<code>#</code> 引用文件与资料、拖入附件、AI 轻改与深度具体化；输入 <code>/continue</code> 会直接发送一条英文 <code>Continue</code> 继续任务，<code>/help</code> 打开功能说明。</p></div>
+        <div class="card"><h4>① 一个窗口，多种工作方式</h4><p class="mini">Solo 对话、IDE 工作区、功能大厅、工作台四个主工作区，加上插件市场与左侧常驻入口（知识库、笔记、设置等）。</p></div>
+        <div class="card"><h4>② 输入框就是指挥台</h4><p class="mini">支持 12 条斜杠指令、<code>#</code> 引用文件与资料、拖入附件、AI 轻改与深度具体化、语音输入与离线识别。</p></div>
         <div class="card"><h4>③ 文件助手会动手，也受约束</h4><p class="mini">在指定文件夹里读、写、搜索、改代码、跑受控命令；写入只允许在文件夹内，危险操作先问你，改动可撤销。</p></div>
-        <div class="card"><h4>④ 长任务可中断、可恢复</h4><p class="mini">生成过程可停止、可排队、可重新接管；断网、余额不足或手动暂停后都能接着做；程序重启能恢复“可继续的任务”。</p></div>
-        <div class="card"><h4>⑤ 阅读与知识是一条线</h4><p class="mini">PDF / Word / PPT 可在编辑区阅读、按需翻译、查术语、看参考文献、做笔记；笔记、知识库、记忆可通过同一套检索找到。</p></div>
-        <div class="card"><h4>⑥ 工作台能安排日常</h4><p class="mini">日程快速添加、任务拆步骤与重试、产物归档、专注计时、定时 / 事件自动化、系统级提醒。</p></div>
-        <div class="card"><h4>⑦ 可扩展而不失控</h4><p class="mini">子代理团队、并行探索、工作流、技能包、插件、外部工具协议、浏览器与桌面操作；所有扩展仍在权限与审批边界内。</p></div>
-        <div class="card"><h4>⑧ 数据始终在你手里</h4><p class="mini">全部数据在一个本地文件夹；支持整包备份与恢复、设置历史回滚、诊断包脱敏导出；密钥明文留在本机，发布或求助时不要打包数据目录。</p></div>
-      </div>
-    </section>
-
-    <!-- ================= 1 方向 ================= -->
-    <section class="block" id="direction">
-      <div class="sec-head">
-        <p class="sec-kicker">Part 1 · Direction</p>
-        <h2>1. 先定方向：问题、原则与边界</h2>
-        <p class="sec-sub">动手之前先把“为什么做、做成什么样、绝不做什么”说清楚。方向不清，后面会不断返工。</p>
+        <div class="card"><h4>④ 长任务可中断、可恢复</h4><p class="mini">生成可停止、可排队、可重新接管；断网、余额不足或手动暂停后都能接着做；程序重启能恢复可继续的任务。</p></div>
+        <div class="card"><h4>⑤ 阅读与知识是一条线</h4><p class="mini">PDF / Word / PPT 可在编辑区阅读、按需翻译、查术语、看参考文献、做笔记；笔记、知识库、记忆可用同一套检索找到。</p></div>
+        <div class="card"><h4>⑥ 工作台能安排日常</h4><p class="mini">日程快速添加、任务拆步骤与确认、产物归档、专注计时、定时 / 事件自动化，以及程序关闭也能提醒的系统计划任务。</p></div>
+        <div class="card"><h4>⑦ 通知不再错过，也不打扰</h4><p class="mini">顶栏通知中心保留历史、未读与一键跳转；可按事件 × 通道分别设置横幅 / 提示音 / 通知中心，支持免打扰与静默时段。</p></div>
+        <div class="card"><h4>⑧ 可扩展而不失控</h4><p class="mini">子代理、工作流、技能包、MCP、钩子、Python 插件、受控浏览器与桌面操作；高风险能力默认关闭或需确认。</p></div>
       </div>
 
-      <div class="card">
-        <h4>产品定位</h4>
-        <p>目标用户是不想把工作资料上传到云端的个人用户：需要问 AI、让 AI 改本机文件、读论文、记录知识、安排日程。产品不提供账号体系、不做云端同步、不代管模型费用；使用者填入自己的模型接口，所有会话与文件留在本机。</p>
-        <p class="mini">可以把它理解为：一个把“聊天 + 文件助手 + 阅读器 + 知识库 + 小工作台”合在一起的私人 AI 桌面工作空间。</p>
-      </div>
-
-      <h3>1.1 五条不变的产品原则</h3>
+      <h3 id="map">界面地图：打开后先认这些地方</h3>
       <div class="table-wrap">
         <table>
-          <thead><tr><th style="width:150px">原则</th><th>对开发的要求</th><th style="width:270px">你怎么验收</th></tr></thead>
+          <thead><tr><th style="width:160px">区域</th><th>它是什么</th><th style="width:250px">你在这里做什么</th></tr></thead>
           <tbody>
-            <tr><td><strong>本地优先</strong></td><td>数据、日志、备份、撤销记录都保存在本机；除发给使用者指定的模型接口和主动联网搜索外，不向外发送内容。</td><td>断网时普通对话仍能打开历史；只有联网搜索、模型调用、手机访问与外部工具需要网络。</td></tr>
-            <tr><td><strong>一个后台，两道受控入口</strong></td><td>本机浏览器与命令行通过同一个本机对外地址（统一网关）进入；手机访问走按需开启的独立 HTTPS 手机访问网关。两条入口后面只有一个常驻后台，不保留第二套后端互相回退。</td><td>刷新、重启后本机地址和浏览器本地状态不丢（端口尽量复用）；手机与电脑共用同一套会话与数据，不存在“这里的设置和那里不一样”。</td></tr>
-            <tr><td><strong>权限在回路里</strong></td><td>写文件、删文件、跑命令都受文件夹范围和审批档位约束；敏感目录和密钥文件默认禁止读取。</td><td>把助手设为“关闭”“开但未选目录”“关但保留目录”“开且选目录”逐一测试，行为与说明一致。</td></tr>
-            <tr><td><strong>可恢复</strong></td><td>长任务不因关页面或断线被直接杀掉；中断后能续上；文件改动可撤回；配置可回滚；升级前可备份。</td><td>手动停止、断网、模拟余额不足、重启程序后，都能继续或恢复，不丢已完成内容。</td></tr>
-            <tr><td><strong>可验证</strong></td><td>每项功能都有可观察的验收结果；自动化检查覆盖关键逻辑；说明书和界面里的说法必须和实际一致。</td><td>按每阶段“做完后确认”逐项点过，而不是只看开发者说“好了”。</td></tr>
+            <tr><td><strong>左侧图标栏</strong></td><td>切换工作方式与常驻入口：Solo 对话、IDE 工作区、功能大厅、工作台、插件市场，以及知识库、笔记、设置、帮助等。</td><td>开始新对话、进入项目、打开设置。</td></tr>
+            <tr><td><strong>会话列表</strong></td><td>按时间或分组排列的历史对话，可新建、搜索、固定、分组。</td><td>回到之前的任务；切回旧会话不会丢上下文。</td></tr>
+            <tr><td><strong>Solo 对话</strong></td><td>聊天主界面：消息流、过程折叠、输入框与能力浮层、变更审阅卡、审批卡、提问卡。</td><td>绝大多数问答与文件助手任务都在这里完成。</td></tr>
+            <tr><td><strong>IDE 工作区</strong></td><td>以当前会话的文件夹为根：文件树、多标签 / 拆分编辑、终端、Git、调试、预览、文档阅读。</td><td>连续查看和修改同一个项目。</td></tr>
+            <tr><td><strong>功能大厅</strong></td><td>图寻、数学竞技场、模拟股市、模拟面试等独立小工具，数据与主对话分开。</td><td>做单项小任务或模拟练习。</td></tr>
+            <tr><td><strong>工作台</strong></td><td>日程、任务、产物、自动化工作流、专注计时与复盘统计。</td><td>安排、跟踪和自动推进事情。</td></tr>
+            <tr><td><strong>顶栏与右侧检查器</strong></td><td>顶栏有命令面板（<code>Ctrl+K</code>）、通知铃铛、检查器开关；检查器提供概览 / 今日 / 计划 / 变更 / 工具 / 旁注。</td><td>快速跳转、看上下文与用量、审阅本轮改动。</td></tr>
+            <tr><td><strong>设置与帮助</strong></td><td>设置是整页界面：模型、上下文、搜索、Agent、扩展、外观、提醒通知、数据维护、统计、观测与帮助。</td><td>首次配置模型、调整行为、备份与排查问题。</td></tr>
           </tbody>
         </table>
       </div>
 
-      <h3>1.2 不做什么：提前写进“不做清单”</h3>
+      <h3 id="boundaries">能做什么，不做什么</h3>
       <div class="grid cols-2">
         <div class="card">
-          <h4>明确不做</h4>
+          <h4>它适合</h4>
           <ul>
-            <li>不做云端账号、云同步、多人协作。</li>
-            <li>不做公网托管；部署只提供本机与局域网静态预览。</li>
-            <li>不把模型费用包进产品；接口和密钥由使用者自备。</li>
-            <li>不做复杂的企业级权限系统；面向单机个人使用。</li>
-            <li>不承诺兼容其他编辑器的插件、主题和同步体系。</li>
+            <li>在本机读文档、写材料、翻译、整理笔记，不想把资料传到云端。</li>
+            <li>让 AI 在指定项目里读代码、改代码、跑测试，并且能审阅和撤销改动。</li>
+            <li>把长任务交给 Agent 后台推进，完成后通过通知提醒，回来接着看。</li>
+            <li>把问题、资料和日程放进同一个有记忆的工作空间。</li>
           </ul>
         </div>
         <div class="card">
-          <h4>首版不做、后续再说</h4>
+          <h4>它明确不做</h4>
           <ul>
-            <li>跨平台多系统支持（首版只做 Windows）。</li>
-            <li>浏览器插件商店式的云端交易与审核。</li>
-            <li>把超大代码模块一次性重写或拆分。</li>
-            <li>复杂的公网远程访问与穿透。</li>
-            <li>自动替你执行不可逆的外部操作（支付、发邮件、删除重要文件）。</li>
+            <li>不做云端账号、云同步与多人协作；没有企业级权限系统。</li>
+            <li>不代管模型费用、不内置公共模型额度；模型接口需要自己准备。</li>
+            <li>不提供公网托管与远程穿透；手机访问只在局域网按需开启。</li>
+            <li>不兼容其他编辑器的插件、主题和同步体系。</li>
+            <li>不自动替你执行不可逆的外部操作（支付、发邮件、删除重要文件等）。</li>
           </ul>
         </div>
       </div>
+    </section>
 
-      <h3>1.3 关键取舍：为什么这样设计</h3>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th style="width:220px">问题</th><th>选择</th><th>原因</th></tr></thead>
-          <tbody>
-            <tr><td>做成网页还是桌面程序？</td><td>桌面程序外壳 + 本机网页界面。</td><td>既能像软件一样双击打开，又能直接复用网页界面技术；后续做手机访问时，界面不用重写。</td></tr>
-            <tr><td>模型怎么接？</td><td>使用者自己填写接口地址、密钥、模型名。</td><td>不绑定特定服务商，不替用户保管云端密钥；换模型只改设置。</td></tr>
-            <tr><td>文件助手怎么保证安全？</td><td>文件夹沙箱 + 审批 + 撤销三层保护。</td><td>AI 能真的干活，又不会不受控地改整块硬盘；出错可回滚。</td></tr>
-            <tr><td>为什么还保留少量 Python？</td><td>只用于已有插件兼容（插件 ABI 子进程）、本地向量模型辅助（<code>embed_host.py</code>）和 Python 调试（<code>debugpy</code>）；启动器与后台服务都不依赖 Python。</td><td>让既有插件生态与本地模型进程继续可用，而不是把所有业务逻辑留在两套后端里；日常 HTTP 服务只有一个常驻后台。</td></tr>
-            <tr><td>哪些功能默认关闭？</td><td>插件、外部工具、浏览器 / 桌面操作、手机访问（联网搜索默认开启，可在能力浮层关闭）。</td><td>减少被外部内容影响与额外的设备暴露面；需要时再在设置里手动开。</td></tr>
-          </tbody>
-        </table>
+    <!-- ================= 2 五分钟上手 ================= -->
+    <section class="block" id="quickstart" data-scope="user">
+      <div class="sec-head">
+        <p class="kicker">Part 2 · Tutorial</p>
+        <h2>2. 五分钟上手</h2>
+        <p class="sec-sub">跟着下面五步走一遍：能聊天、能让 AI 安全地改文件、能看改动并撤回、能读文档和排提醒。每步都给出「怎么确认成功」。</p>
       </div>
 
-      <details class="fold">
-        <summary>给开发者的技术底座说明（你可以跳过）</summary>
-        <div class="fold-body">
-          <p>当前成品采用的组合：后台服务用 TypeScript、运行在 Bun 上；界面是原生网页，不引入大型前端框架和构建流程；桌面窗口用 Electron，主进程内的启动器（<code>desktop/main.js</code> + <code>launcher.js</code>）负责拉起 TS 后端与迁移网关；Python 只保留插件 ABI、本地向量模型辅助进程与 Python 调试；结构化数据用本机 SQLite，会话事实源是追加式事件日志（<code>events.jsonl</code>）加线程账本（<code>thread.jsonl</code>），配置与文档用本地文件；语音识别用本地模型；内置浏览器使用独立用户配置目录。</p>
-          <p>这些名称只是帮助开发者对齐，不影响每阶段的验收标准。如果你或开发者想换成熟悉的技术，只要保留本说明书的模块边界、操作步骤和验收结果，产品体验可以保持一致。请把这句话原样交给开发者：<b>“具体技术可替换，但阶段顺序、权限红线、数据位置和验收标准不能变。”</b></p>
+      <h3 id="first-run">第 1 步：启动与首次配置</h3>
+      <div class="card">
+        <ol class="steps">
+          <li><b>启动程序</b><span class="mini">发布包解压后双击 <code>Galgame_monster.bat</code>；源码运行见「10. 开发、测试与发布」。Electron 窗口会拉起后端并打开主界面。</span></li>
+          <li><b>填写模型接口</b><span class="mini">首次打开若没有密钥，界面会引导打开「设置 → 模型接入」。填写接口地址、模型名与 API Key，点保存。可用任意 OpenAI 兼容接口，或 Anthropic 原生协议。</span></li>
+          <li><b>（可选）配置轻量模型</b><span class="mini">摘要、记忆挑选、输入补全等小任务可单独配置便宜或本地的轻量模型，节省主模型费用。不配置时不会影响主对话。</span></li>
+          <li><b>确认程序识别到模型</b><span class="mini">输入框下方状态或顶栏不再提示「未配置」，就说明可以对话了。</span></li>
+        </ol>
+        <div class="callout warn">
+          <span class="ic">!</span>
+          <div><p><b>先知道一件事：</b>你的 API Key 以明文保存在本机 <code>data/config.json</code> 里，不会上传，但也没有额外加密。不要把数据目录发给别人；导出诊断包和备份不会带走密钥。</p></div>
         </div>
-      </details>
+      </div>
 
-      <div class="callout warn">
-        <span class="ic">!</span>
-        <div><p><b>本项目最重要的安全事实：</b>模型接口密钥以明文保存在本机数据目录里，不会上传，但也没有额外加密。因此：不要把数据目录发给别人；导出诊断包不会带密钥；备份包不包含密钥；在公共电脑上使用完要清理本机数据。</p></div>
+      <h3 id="first-chat">第 2 步：发第一条消息</h3>
+      <div class="card">
+        <ol class="steps">
+          <li><b>新建对话</b><span class="mini">点左侧「新建对话」或直接按输入框回车。空会话只有发送第一条消息后才会进入会话列表。</span></li>
+          <li><b>输入并发送</b><span class="mini">可以直接打字，也可以拖入图片 / 文档附件，或输入 <code>#</code> 引用当前文件、知识库、笔记、记忆。发送后模型会边生成边显示。</span></li>
+          <li><b>看过程与正文</b><span class="mini">思考过程和工具调用默认折叠成「过程」；展开可以看到步骤、重试与耗时。正文末尾可能带有 TL;DR 摘要。</span></li>
+          <li><b>需要时控制</b><span class="mini">生成中可以停止、排队或让它在后台继续；断线恢复后会自动接上。想接着上次没做完的任务，用输入框 <code>/continue</code> 或直接说「继续」。</span></li>
+        </ol>
+        <div class="callout ok">
+          <span class="ic">✓</span>
+          <div><p><b>怎么确认成功：</b>你看到流式回答完整落下来，刷新或重启程序后会话仍然存在；左侧时间线出现提问刻度，点开「对话大纲」能看到这次提问并一键跳回来。</p></div>
+        </div>
+      </div>
+
+      <h3 id="first-agent">第 3 步：指定工作目录与安全批准</h3>
+      <div class="card">
+        <ol class="steps">
+          <li><b>打开能力浮层</b><span class="mini">点输入区上方的「能力」，找到 Agent 与沙箱目录。</span></li>
+          <li><b>选择文件夹并开启 Agent</b><span class="mini">选一个项目文件夹作为沙箱目录，打开 Agent 开关。AI 后续只能在这个文件夹里写文件和执行命令。</span></li>
+          <li><b>选择审批档位</b><span class="mini">不熟悉项目先用「手动审批」：每次写入和执行命令前都问你；熟悉后可用「自动审批」。四档差异见 <a href="#permissions">权限与审批速查</a>。</span></li>
+          <li><b>发出第一个任务</b><span class="mini">例如：「看一下这个项目，列出目录结构，找出入口文件，先不要改代码。」需要动手时，界面会弹出审批卡或计划卡，按提示确认即可。</span></li>
+        </ol>
+        <div class="callout danger">
+          <span class="ic">!</span>
+          <div><p><b>安全提醒：</b>不要把整个硬盘或包含密钥的目录设为沙箱。要完全禁止 AI 读取本机文件，需要<strong>同时</strong>关闭 Agent 开关并点「清空目录」——只关开关但目录还在，它仍能只读文件。</p></div>
+        </div>
+      </div>
+
+      <h3 id="first-review">第 4 步：看改动、审阅与撤销</h3>
+      <div class="card">
+        <ol class="steps">
+          <li><b>打开变更审阅</b><span class="mini">AI 改完文件后，消息里会出现变更审阅卡；右侧检查器「变更」页也能看到本轮所有改动。</span></li>
+          <li><b>看差异并决定</b><span class="mini">差异按增 / 删 / 改高亮，可逐块保留、撤销或打回重做。写入前的原文会留下快照。</span></li>
+          <li><b>可验证地撤回</b><span class="mini">点撤销后文件回到改前内容。注意：通过终端、外部编辑器或 Git 命令做的改动不在可撤销账本内。</span></li>
+          <li><b>配置也能回滚</b><span class="mini">「设置 → 系统维护 → 配置历史」每次保存都会留快照，可在该条下方看差异或回滚；回滚本身也会留快照。</span></li>
+        </ol>
+        <div class="callout ok">
+          <span class="ic">✓</span>
+          <div><p><b>怎么确认成功：</b>你能看到改动前后的差异，点一次撤销后文件内容恢复，再点重做能回来；配置历史里能看到刚才保存的那一条。</p></div>
+        </div>
+      </div>
+
+      <h3 id="first-verify">第 5 步：五件事确认你已经上手</h3>
+      <div class="grid cols-2">
+        <div class="card"><h4>1. 能对话并回来</h4><p class="mini">刷新 / 重启程序后，历史会话还在；提问记录能在大纲里点回去。</p></div>
+        <div class="card"><h4>2. 能安全改文件</h4><p class="mini">给一个文件夹让它改名 / 改一行，能收到审批提示，改完能看差异并撤销。</p></div>
+        <div class="card"><h4>3. 能读文档做笔记</h4><p class="mini">在 IDE 打开一份 PDF，能按需翻译；划词可以提问或追加旁注。</p></div>
+        <div class="card"><h4>4. 能排提醒</h4><p class="mini">在「设置 → 语音与提醒」加一条 2 分钟后的提醒，到点能收到系统通知并进通知中心。</p></div>
+        <div class="card"><h4>5. 知道数据在哪</h4><p class="mini">「设置 → 系统维护」能看到数据目录并打开它；知道备份与诊断包的区别。</p></div>
+        <div class="card"><h4>6. 知道去哪找帮助</h4><p class="mini">输入框输入 <code>/help</code> 打开应用内帮助；遇到异常先在「运行观测」看最近一轮。</p></div>
       </div>
     </section>
 
-    <!-- ================= 2 蓝图 ================= -->
-    <section class="block" id="blueprint">
+    <!-- ================= 3 功能怎么用 ================= -->
+    <section class="block" id="features" data-scope="user">
       <div class="sec-head">
-        <p class="sec-kicker">Part 2 · Blueprint</p>
-        <h2>2. 全局蓝图：系统由哪些模块组成，它们怎么配合</h2>
-        <p class="sec-sub">先记住一张图：本机访问走统一网关，手机访问走按需开启的手机访问网关，两类入口后面是同一个常驻后台；里面分成界面、能力、数据三层，安全边界横跨所有会“动手”的模块。</p>
+        <p class="kicker">Part 3 · How-to</p>
+        <h2>3. 功能怎么用</h2>
+        <p class="sec-sub">按任务分组给出入口、常用操作、如何确认成功与注意事项。用不到的小节可以略过，需要细节时再查。</p>
       </div>
 
-      <h3>2.1 一张分层地图</h3>
-      <div class="arch-map" aria-label="系统分层结构图">
-        <div class="arch-layer">
-          <div class="arch-tag">入口层</div>
-          <div class="arch-boxes">
-            <div class="arch-box"><b>桌面启动器（负责启动，不是入口）</b><span>双击打开；Electron 主进程中的 JS（<code>main.js</code> + <code>launcher.js</code>）拉起并监控后台与统一网关，退出时一并收尾</span></div>
-            <div class="arch-box"><b>统一网关（本机入口）</b><span>浏览器 / 命令行 → 统一网关（监听 127.0.0.1）→ 后台；/api 请求校验访问凭证后转发</span></div>
-            <div class="arch-box"><b>手机访问网关（按需开启）</b><span>手机浏览器 → HTTPS 手机网关（局域网地址）→ 后台；只转发白名单能力，叠加端到端加密</span></div>
-            <div class="arch-box"><b>访问端</b><span>本机浏览器与命令行走统一网关，手机浏览器走手机访问网关；最终共用同一套会话与数据</span></div>
-          </div>
-        </div>
-        <div class="arch-arrow">↓</div>
-        <div class="arch-layer">
-          <div class="arch-tag">界面层</div>
-          <div class="arch-boxes">
-            <div class="arch-box"><b>Solo 对话</b><span>消息、输入指令、变更审阅、旁注</span></div>
-            <div class="arch-box"><b>IDE 工作区</b><span>文件树、多标签、终端、代码工具</span></div>
-            <div class="arch-box"><b>功能大厅</b><span>图寻、数学、模拟股市、模拟面试</span></div>
-            <div class="arch-box"><b>工作台</b><span>日程、任务、产物、工作流、专注</span></div>
-            <div class="arch-box"><b>全局工具与设置</b><span>知识库、笔记、插件、帮助、主题</span></div>
-          </div>
-        </div>
-        <div class="arch-arrow">↓</div>
-        <div class="arch-layer">
-          <div class="arch-tag">能力层</div>
-          <div class="arch-boxes">
-            <div class="arch-box core"><b>对话与模型</b><span>会话、模型接入、流式输出、上下文、输入优化</span></div>
-            <div class="arch-box core"><b>文件助手</b><span>沙箱读写、审批、命令、计划、撤销</span></div>
-            <div class="arch-box core"><b>阅读与知识</b><span>文档阅读翻译、记忆、知识库、笔记、旁注</span></div>
-            <div class="arch-box core"><b>工作台与自动化</b><span>日程任务、提醒、自动化流程</span></div>
-            <div class="arch-box core"><b>扩展与流程</b><span>子代理、工作流、技能包、插件、外部工具、电脑操作</span></div>
-          </div>
-        </div>
-        <div class="arch-arrow">↓</div>
-        <div class="arch-layer">
-          <div class="arch-tag">数据与保障层</div>
-          <div class="arch-boxes">
-            <div class="arch-box"><b>本地数据文件夹</b><span>会话、配置、知识、笔记、附件、撤销、日志</span></div>
-            <div class="arch-box"><b>备份与恢复</b><span>整包备份、配置历史、会话压缩</span></div>
-            <div class="arch-box"><b>观测与统计</b><span>用量、逐轮观测、轨迹、磁盘与事件日志</span></div>
-            <div class="arch-box"><b>安全设施</b><span>密钥脱敏、来源校验、手机端加密</span></div>
-          </div>
-        </div>
-        <div class="arch-side">
-          <div class="arch-tag">横切安全边界</div>
-          <div class="arch-boxes">
-            <div class="arch-box"><b>文件夹沙箱</b><span>写只允许在选定目录内</span></div>
-            <div class="arch-box"><b>审批四档</b><span>手动 / 自动 / 完全访问 / 自定义</span></div>
-            <div class="arch-box"><b>秘密文件护栏</b><span>密钥、凭据、运行数据默认禁止读</span></div>
-            <div class="arch-box"><b>撤销快照</b><span>写操作可回滚、可审阅</span></div>
-          </div>
-        </div>
-      </div>
-      <p class="mini" style="margin:8px 2px 0">入口层四个方块不是并列关系：启动器只负责把程序拉起来；本机浏览器 / 命令行走统一网关，手机走按需开启的手机访问网关，两类入口最终都转给同一个后台服务。</p>
-
-      <h3>2.2 九个模块各管什么</h3>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th style="width:150px">模块</th><th>它负责什么</th><th style="width:210px">它依赖谁</th><th style="width:190px">用户在哪里碰到它</th></tr></thead>
-          <tbody>
-            <tr><td><strong>入口与外壳</strong></td><td>启动程序、统一网关（本机入口）、手机访问网关（按需开启）、窗口显示、关闭清理、启动时恢复。</td><td>无（最底层）</td><td>双击启动器、浏览器与命令行地址、手机入口。</td></tr>
-            <tr><td><strong>界面与交互</strong></td><td>四个工作区、设置中心、搜索、快捷键、通知、主题、帮助页、响应式布局。</td><td>入口与外壳、所有能力模块的数据接口。</td><td>左侧导航与底部移动导航。</td></tr>
-            <tr><td><strong>对话与模型</strong></td><td>模型接入、会话保存、流式回答、停止与排队、上下文压缩、输入指令、输入优化、重试与费用保护。</td><td>数据底座、入口层。</td><td>输入框、能力浮层、模型接入设置。</td></tr>
-            <tr><td><strong>文件助手与安全</strong></td><td>读取工具、写工具、命令执行、沙箱目录、审批档位、自定义规则、计划与验收、撤销与审阅。</td><td>对话与模型、数据底座。</td><td>能力浮层的 Agent 沙箱、变更审阅卡、审批卡。</td></tr>
-            <tr><td><strong>记忆与知识</strong></td><td>手动规则、自动画像、会话记忆、多个知识库、图谱关系、统一检索、可选语义检索。</td><td>对话与模型、数据底座。</td><td>用户规则设置、知识库入口、<code>#</code> 引用。</td></tr>
-            <tr><td><strong>笔记与阅读</strong></td><td>笔记库与双向链接、版本历史、旁注与划词问答、PDF/Word/PPT 阅读、按需翻译、术语表、扫描页识别、导出。</td><td>数据底座；可选对话与模型。</td><td>笔记入口、IDE 阅读标签、消息划词条。</td></tr>
-            <tr><td><strong>工作台与自动化</strong></td><td>日程与快速添加、任务与步骤确认、产物归档、专注计时、提醒与通知、工作台自动化工作流。</td><td>数据底座、通知设施。</td><td>工作台模式、语音与提醒设置。</td></tr>
-            <tr><td><strong>扩展与流程</strong></td><td>子代理团队、并行探索、工作树隔离、脚本编排、多阶段工作流、技能包、插件、外部工具、生命周期钩子、浏览器与桌面操作。</td><td>文件助手、对话与模型、安全边界。</td><td>能力设置、工具与扩展设置、工作流卡片。</td></tr>
-            <tr><td><strong>系统保障</strong></td><td>本地存储与备份、配置回滚、存储清理、运行观测、轨迹、诊断包、用量统计、手机访问网关、命令行客户端。</td><td>数据底座，被其他模块调用。</td><td>系统维护、使用统计、运行观测、手机访问。</td></tr>
-          </tbody>
-        </table>
-      </div>
-
-      <h3>2.3 一次对话里，系统内部发生了什么</h3>
-      <div class="flow">
-        <div class="flow-step"><em>1</em><b>你发出请求</b><span>输入文字、附件或引用；界面把这一轮目标打包。</span></div>
-        <div class="flow-step"><em>2</em><b>入口检查</b><span>请求先到入口网关（本机浏览器 / 命令行走统一网关，手机走手机访问网关）；网关确认来源与访问凭证后再交给后台，不让陌生请求进入。</span></div>
-        <div class="flow-step"><em>3</em><b>整理背景</b><span>后台读取设置、压缩后的历史、相关记忆、当前文件和可用工具。</span></div>
-        <div class="flow-step"><em>4</em><b>请求模型</b><span>把整理好的材料发给使用者配置的模型；支持边生成边显示、停止与断线续接。</span></div>
-        <div class="flow-step"><em>5</em><b>需要动手时调用工具</b><span>文件读写、命令、检索、网页、日程等由本机后台执行，不是模型直接碰你的电脑。</span></div>
-        <div class="flow-step"><em>6</em><b>先过安全边界</b><span>写文件、删文件、跑命令按审批档位决定是否询问；改动记录快照以便撤销。</span></div>
-        <div class="flow-step"><em>7</em><b>结果保存</b><span>回答、过程、工具记录、用量、结束原因写入本地会话与结构化回合账本（<code>thread.jsonl</code>）；流式过程按 1.5s 节流写检查点，异常退出后可继续任务；可刷新、可切换会话。</span></div>
-        <div class="flow-step"><em>8</em><b>沉淀与下一轮</b><span>必要时更新记忆、标题、用量统计和观测记录；后台任务独立完成，回到界面等待下一次输入。</span></div>
-      </div>
-
-      <h3>2.4 四个工作区怎么分工</h3>
+      <h3 id="chat">对话与输入</h3>
       <div class="grid cols-2">
-        <div class="card"><h4>Solo 对话</h4><p class="mini"><b>做什么：</b>日常问答、写文案、轻改 / 翻译 / 深度具体化、让文件助手改文件并审阅、读文档时旁注提问。<br><b>什么时候用：</b>绝大多数对话任务默认在这里。</p></div>
-        <div class="card"><h4>IDE 工作区</h4><p class="mini"><b>做什么：</b>以当前会话选定的文件夹为根，看文件树、多标签编辑、终端、代码检查、Git、PDF 阅读器、页面预览。<br><b>什么时候用：</b>要连续看 / 改同一个项目时。</p></div>
-        <div class="card"><h4>功能大厅</h4><p class="mini"><b>做什么：</b>图寻、数学竞技场、模拟股市、模拟面试等独立小工具，数据与主对话分开。<br><b>什么时候用：</b>做单项小任务，不想把过程混进主对话时。</p></div>
-        <div class="card"><h4>工作台</h4><p class="mini"><b>做什么：</b>日程、任务、产物、自动化工作流、专注计时、复盘统计。<br><b>什么时候用：</b>需要安排和跟踪事情时。</p></div>
+        <div class="card">
+          <h4>输入框能做什么</h4>
+          <ul>
+            <li><strong>斜杠指令：</strong>在输入框最开头输入 <code>/</code>，会看到 12 条指令与说明，<kbd>Tab</kbd> 补全。完整列表见 <a href="#commands">附录 B</a>。</li>
+            <li><strong># 引用：</strong>输入 <code>#</code> 调用当前文件 / 选区 / 终端输出 / 未提交改动 / 规则文件 / 沙箱文件 / 代码 / 知识库 / 笔记 / 记忆 / 历史对话；<code>#web 问题</code> 强制本轮联网，<code>#web &lt;URL&gt; 问题</code> 直接读该页。</li>
+            <li><strong>附件：</strong>拖入图片或文档，直接对内容提问；附件保存在当前会话目录下。</li>
+            <li><strong>能力浮层：</strong>控制本轮是否启用文件助手、联网搜索、思考深度、省费模式与自动续跑。</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h4>对话里的实用动作</h4>
+          <ul>
+            <li><strong>对话大纲：</strong>左侧时间线的列表按钮展开大纲；收录整段会话的全部提问，可筛选、键盘上下选择、回车跳转；同一会话的重复通知按规则合并。</li>
+            <li><strong>上下文条与压缩：</strong>输入区显示上下文占用；接近上限时会自动压缩较早历史，也可用 <code>/compact</code> 手动压缩。</li>
+            <li><strong>编辑重发 / 分支：</strong>消息支持修改后重发、撤回与分支；不同分支互不影响。</li>
+            <li><strong>旁注与划词：</strong>选中文字可「问 AI」或记笔记；旁注卡片可拖动、停靠、多标签切换。</li>
+          </ul>
+        </div>
+      </div>
+      <div class="callout info">
+        <span class="ic">i</span>
+        <div><p><b>小技巧：</b>问题越具体，结果越稳。需要改代码时，先说清目标、范围与验收标准（例如「只改 X 文件，跑一遍测试」）；不确定的效果先用「再具体一点」或手动展开让 AI 给计划再动手。</p></div>
       </div>
 
-      <h3>2.5 数据地图：所有东西放在哪</h3>
+      <h3 id="agent">让 AI 动手（文件助手 / Agent）</h3>
       <div class="card">
-        <p>所有用户数据都放在项目目录下的一个本地数据文件夹里，主要分为这些类别：</p>
+        <p>Agent 不是模型直接碰你的电脑：模型只能提出「读 / 写 / 跑命令」等工具调用请求，真正的执行由本机后台在沙箱与审批规则下完成。</p>
         <ul>
-          <li><strong>设置与密钥</strong>：模型接口、外观、搜索、Agent 规则等。密钥只在这里，界面、配置历史与诊断导出会脱敏。</li>
-          <li><strong>会话</strong>：事实源是追加式事件日志（<code>sessions/&lt;sid&gt;/events.jsonl</code>，64MB 轮转），<code>session_store/</code> 是可重建的物化缓存，<code>thread.jsonl</code> 是结构化回合账本；消息、计划、结束原因、工具记录、检查点 <code>_progress</code>、撤销令牌、逐轮用时与用量都在此。会话列表和当前会话各有一份索引。</li>
-          <li><strong>本机数据库</strong>：<code>assistant.db</code> 存用量、任务、日程、工作流、记忆索引、观测、变更账本等；<code>stock.db</code> 存模拟股市数据；变更快照内容按 sha256 放在 <code>changes/blobs/</code>。</li>
-          <li><strong>记忆与知识</strong>：用户画像、会话记忆、知识库节点与连线。</li>
-          <li><strong>笔记与附件</strong>：Markdown 笔记、上传的图片与文档、阅读器的排版 / 译文缓存。</li>
-          <li><strong>工作台与状态</strong>：日程、任务、产物、提醒、工作流、专注记录。</li>
-          <li><strong>撤销、日志与备份</strong>：文件改前改后快照、事件日志、工具轨迹、配置历史、整包备份。</li>
+          <li><strong>计划卡：</strong>复杂任务会先列出步骤与验收条件，可修改或批准；执行中会更新状态。</li>
+          <li><strong>提问卡 / 审批卡：</strong>需要你补充信息或批准写入 / 命令时弹出，批准前不会执行。</li>
+          <li><strong>验收：</strong>可选开启完成前独立验收，检查任务是否真的做完。</li>
+          <li><strong>长任务：</strong>支持自动续跑、断线重连、崩溃恢复与轮数 / 预算上限；后台完成后通过通知提醒你。</li>
+          <li><strong>子代理：</strong>复杂任务可自动派出只读探索子代理并行查资料；可写子代理在独立隔离副本中工作，完成后合并。</li>
         </ul>
-        <p class="mini">备份包里包含知识库、会话、笔记、记忆索引、附件、任务与日程，不包含模型密钥；诊断包只含版本、环境、运行计数和最近日志，不含密钥、对话正文和附件。</p>
-      </div>
-    </section>
-
-    <!-- ================= 3 路线图 ================= -->
-    <section class="block" id="roadmap">
-      <div class="sec-head">
-        <p class="sec-kicker">Part 3 · Roadmap</p>
-        <h2>3. 复刻路线图：16 个阶段，分四段推进</h2>
-        <p class="sec-sub">顺序有依赖：先有外壳、入口和数据，才做对话；有了对话和安全边界，才让助手动手；核心稳定后再加工作台、扩展和发布。不要跳级。</p>
       </div>
 
-      <h3>3.1 四段推进路线</h3>
-      <div class="roadmap">
-        <div class="road-col">
-          <h4><i>A</i>打地基</h4>
-          <p class="mini">先让程序能打开、地址稳定、数据不丢。</p>
-          <ol>
-            <li><a href="#stage-0">00 立项与边界</a></li>
-            <li><a href="#stage-1">01 最小可运行外壳</a></li>
-            <li><a href="#stage-2">02 本机唯一入口与启动</a></li>
-            <li><a href="#stage-3">03 本地数据底座</a></li>
-          </ol>
-        </div>
-        <div class="road-col">
-          <h4><i>B</i>让对话跑通并开始动手</h4>
-          <p class="mini">先有可靠的聊天，再控制 AI 安全地操作文件。</p>
-          <ol>
-            <li><a href="#stage-4">04 对话主链路</a></li>
-            <li><a href="#stage-5">05 输入体验与模型能力</a></li>
-            <li><a href="#stage-6">06 文件助手与安全基础</a></li>
-            <li><a href="#stage-7">07 长任务与可靠执行</a></li>
-          </ol>
-        </div>
-        <div class="road-col">
-          <h4><i>C</i>把工作场景补完整</h4>
-          <p class="mini">项目、文档、知识、日程和复杂自动化。</p>
-          <ol>
-            <li><a href="#stage-8">08 IDE 与文档阅读</a></li>
-            <li><a href="#stage-9">09 记忆、知识与笔记</a></li>
-            <li><a href="#stage-10">10 工作台与日常自动化</a></li>
-            <li><a href="#stage-11">11 子代理与复杂任务</a></li>
-            <li><a href="#stage-12">12 扩展能力与电脑操作</a></li>
-          </ol>
-        </div>
-        <div class="road-col">
-          <h4><i>D</i>走出去、守得住、发得出</h4>
-          <p class="mini">多端、安全、观测、测试、发布与长期维护。</p>
-          <ol>
-            <li><a href="#stage-13">13 手机、命令行与多端</a></li>
-            <li><a href="#stage-14">14 稳定、安全与可观测</a></li>
-            <li><a href="#stage-15">15 测试、文档与发布</a></li>
-          </ol>
-        </div>
-      </div>
-
-      <h3>3.2 每个阶段为什么不能跳过</h3>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th style="width:70px">阶段</th><th style="width:190px">做完后你得到什么</th><th>为什么不能跳过</th></tr></thead>
-          <tbody>
-            <tr><td>00</td><td>一页产品定义与验收标准</td><td>没有边界，后面每加一个功能都会牵动全局，无法判断何时算完成。</td></tr>
-            <tr><td>01</td><td>能打开、能关闭的桌面窗口</td><td>先确认最外壳能稳定运行，再往里填内容。</td></tr>
-            <tr><td>02</td><td>稳定地址与单一后台入口</td><td>没有统一后台与受控入口，界面、命令行、手机各连各的，数据会分叉。</td></tr>
-            <tr><td>03</td><td>可备份、可恢复的本地数据</td><td>没有本地数据底座，会话、设置、知识、笔记会散落，升级就丢。</td></tr>
-            <tr><td>04</td><td>能配置模型并完成一次流式对话</td><td>对话是所有后续能力的主线，其他功能都围绕会话。</td></tr>
-            <tr><td>05</td><td>输入指令、引用、附件与模型体验</td><td>用户每天直接碰到的入口；没有它，后面功能都藏得太深。</td></tr>
-            <tr><td>06</td><td>受控的文件助手与审批</td><td>先有读写边界和撤销，再谈自动执行，否则一次误操作就毁数据。</td></tr>
-            <tr><td>07</td><td>长任务计划、验收、续跑与限额</td><td>真实任务常常十几步、会断，不可靠的自动化比没有更糟。</td></tr>
-            <tr><td>08</td><td>IDE 与文档阅读翻译</td><td>把“改项目”和“读资料”这两类高频场景补上。</td></tr>
-            <tr><td>09</td><td>记忆、知识库、笔记与旁注</td><td>让资料能跨会话复用，形成长期价值。</td></tr>
-            <tr><td>10</td><td>工作台的日程、任务与日常自动化</td><td>从“问答工具”变成“日常工作的安排场所”。</td></tr>
-            <tr><td>11</td><td>子代理与复杂任务编排</td><td>大项目排查、多阶段任务需要分工和并行，否则会拖垮主对话。</td></tr>
-            <tr><td>12</td><td>技能包、插件、外部工具与电脑操作</td><td>扩展能力要建立在已有安全边界之上，不能一开始就放开。</td></tr>
-            <tr><td>13</td><td>手机访问、命令行与通知协同</td><td>多端共用同一会话与数据，是产品完整度的重要一环。</td></tr>
-            <tr><td>14</td><td>可观测、可清理、可诊断、可保护</td><td>长期使用一定会遇到长会话、磁盘占用、失败排查和权限检查。</td></tr>
-            <tr><td>15</td><td>可重复的测试、发布与文档流程</td><td>没有验收与同步机制，产品会越做越不敢改、文档会越来越旧。</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- ================= 4 阶段详解 ================= -->
-    <section class="block" id="stages">
-      <div class="sec-head">
-        <p class="sec-kicker">Part 4 · Step by Step</p>
-        <h2>4. 逐阶段操作手册</h2>
-        <p class="sec-sub">每个阶段都按同一模板说明：目标 → 具体操作 → 做完后确认 → 常见坑 → 可交给开发者的口令。按顺序做，每完成一个阶段勾选右上角“已完成”。</p>
-        <div class="stage-tools">
-          <span class="progress-chip" id="phaseProgress">复刻进度：0 / 16</span>
-          <span class="progress-chip">提示：勾选状态会保存在当前浏览器</span>
-        </div>
-      </div>
-
-      <!-- 00 -->
-      <article class="phase" id="stage-0">
-        <div class="phase-head">
-          <div class="phase-num">00</div>
-          <div><p class="phase-kicker">打地基</p><h3>立项与边界：先决定做什么、不做什么</h3></div>
-          <label class="phase-done"><input type="checkbox" data-phase="0"> 已完成</label>
-        </div>
-        <div class="phase-body">
-          <p class="mission">这一阶段不写任何功能。你要产出一页所有人都认可的“产品定义”和验收标准，避免后面边做边改方向。</p>
-          <div class="phase-grid">
-            <section class="steps">
-              <h4>具体操作</h4>
-              <ol>
-                <li><strong>写一句话定位：</strong>给谁用、在什么设备上用、帮他完成哪几件事。示例：“给不想把资料上传云端的个人用户，在 Windows 上完成对话、改本机文件、读文档和排日程。”</li>
-                <li><strong>列出三到五条首版主流程：</strong>例如“配置模型 → 问答并保留历史”“选文件夹 → 让助手改文件 → 查看差异并保留/撤销”“打开 PDF → 翻译并做笔记”“安排日程 / 任务并收到提醒”。</li>
-                <li><strong>写清不做清单：</strong>无账号、无云同步、不做公网托管、不代付模型费用、首版只支持 Windows。</li>
-                <li><strong>定安全底线：</strong>文件写入只允许在选定文件夹内；删除 / 覆盖 / 安装等危险动作先询问；每次改动可撤回；密钥只留在本机。</li>
-                <li><strong>定版本与记录方式：</strong>全项目只有一个版本号来源；每次重要改动写变更记录；功能、设置名称、帮助页和项目说明书在同一次更新里同步。</li>
-                <li><strong>准备真实数据目录与备份习惯：</strong>先确定数据只放在一个本地文件夹，升级或重构前先整目录备份。</li>
-              </ol>
-            </section>
-            <aside class="side">
-              <div class="check">
-                <h4>做完后确认</h4>
-                <ul>
-                  <li>能在一页纸里说清产品是什么、给谁用。</li>
-                  <li>有三到五条可演示的主流程。</li>
-                  <li>有明确的“不做清单”和安全红线。</li>
-                  <li>确定版本号、变更记录和备份规则。</li>
-                </ul>
-              </div>
-              <div class="prompt">
-                <button class="copy-btn" type="button">复制</button>
-                <h4>可直接交给开发者的口令</h4>
-                <p>“先不要写代码。请根据我的产品想法整理一页产品定义：目标用户、三到五条首版主流程、不做的范围、安全底线、版本与文档同步规则；再把它拆成后续可逐阶段验收的清单。”</p>
-              </div>
-            </aside>
-          </div>
-          <div class="pitfall"><b>常见坑：</b>把最终形态当成第一版，一次想做十件事，结果每件都是半成品。先把主流程跑通，再逐层加。</div>
-        </div>
-      </article>
-
-      <!-- 01 -->
-      <article class="phase" id="stage-1">
-        <div class="phase-head">
-          <div class="phase-num">01</div>
-          <div><p class="phase-kicker">打地基</p><h3>最小可运行外壳：先把窗口打开、关闭做对</h3></div>
-          <label class="phase-done"><input type="checkbox" data-phase="1"> 已完成</label>
-        </div>
-        <div class="phase-body">
-          <p class="mission">做出一个能双击打开、显示“hello”页面、关掉后干干净净的桌面程序。它还没有 AI，但已经是一个可交付的壳。</p>
-          <div class="phase-grid">
-            <section class="steps">
-              <h4>具体操作</h4>
-              <ol>
-                <li><strong>建立项目骨架：</strong>确定项目根目录，内部分出“界面”“后台服务”“数据”“脚本”“资源”“文档”几个大区，先写一份简短启动说明。</li>
-                <li><strong>准备桌面窗口外壳：</strong>选择桌面窗口技术，让程序以一个独立窗口打开本机页面，设定应用名称、图标、最小窗口尺寸。</li>
-                <li><strong>做启动入口：</strong>做一个可双击的启动器（以及开发时使用的源码启动方式），自动找到项目目录，不依赖固定盘符。</li>
-                <li><strong>放一个最小页面：</strong>只显示产品名、一句欢迎语和一个“准备就绪”的状态，不做复杂功能。</li>
-                <li><strong>处理关闭：</strong>关闭窗口时让后台子进程一并退出，不留孤儿进程；再次启动不冲突。</li>
-              </ol>
-            </section>
-            <aside class="side">
-              <div class="check">
-                <h4>做完后确认</h4>
-                <ul>
-                  <li>双击启动器能出现窗口，不弹黑框或错误框。</li>
-                  <li>缩到最小窗口时文字不裁切、按钮不溢出。</li>
-                  <li>关闭窗口后任务管理器里没有残留后台进程。</li>
-                  <li>用源码方式也能启动同一个界面。</li>
-                </ul>
-              </div>
-              <div class="prompt">
-                <button class="copy-btn" type="button">复制</button>
-                <h4>可直接交给开发者的口令</h4>
-                <p>“先只做最小可运行外壳：双击启动能看到一个桌面窗口，里面显示欢迎页；窗口可调整大小，关闭时后台进程随之退出，不留残留；同时保留源码启动方式。”</p>
-              </div>
-            </aside>
-          </div>
-          <div class="pitfall"><b>常见坑：</b>一开始就做登录、插件或复杂界面，结果基础窗口都没稳定。“能打开、能关闭、无残留”比界面漂亮重要得多。</div>
-        </div>
-      </article>
-
-      <!-- 02 -->
-      <article class="phase" id="stage-2">
-        <div class="phase-head">
-          <div class="phase-num">02</div>
-          <div><p class="phase-kicker">打地基</p><h3>唯一入口与启动：先让本机访问走同一条路</h3></div>
-          <label class="phase-done"><input type="checkbox" data-phase="2"> 已完成</label>
-        </div>
-        <div class="phase-body">
-          <p class="mission">让浏览器和命令行通过同一个本机对外地址进入系统；后续的手机访问走按需开启的独立加密入口，但同样转给这个唯一的常驻后台。地址重启后尽量不变。</p>
-          <div class="phase-grid">
-            <section class="steps">
-              <h4>具体操作</h4>
-              <ol>
-                <li><strong>定启动顺序：</strong>启动器先拉起内部后台服务，再拉起对外统一入口，最后打开窗口；在日志里写清楚每一步是否成功。本项目的启动器是 Electron 主进程里的 <code>desktop/main.js</code> + <code>desktop/launcher.js</code>（JavaScript），不是 Python 进程；它负责分配端口/token、等待进程就绪、存活监控与退出清理。</li>
-                <li><strong>做统一入口：</strong>本机对外只暴露一个地址，所有页面和接口请求先到这里，再转给内部后台；网关只做 token 校验、注入上游凭证与转发，不承载业务；静态资源、分享页与全部 API 都由唯一的 TS 后端处理。内部后台只监听本机，不直接暴露。手机访问留到第 13 阶段，用独立加密入口再接进同一个后台。</li>
-                <li><strong>加访问凭证：</strong>所有接口请求必须带本机生成的访问凭证；首页 / 静态页面校验访问来源（Host），页面里的访问凭证由服务端注入，拒绝外部陌生网页直接读取。</li>
-                <li><strong>稳定端口：</strong>第一次启动选定一个对外端口并记住它，下次重启尽量复用同一个端口，避免浏览器本地设置因地址变化而丢失。</li>
-                <li><strong>异常保护：</strong>后台异常退出时自动尝试重启一次并记录原因；仍失败就明确提示用户，不静默留下一个空窗口。</li>
-                <li><strong>不做双后台：</strong>不保留第二套旧后台作为自动回退；日志明确写“只有一个常驻后台”。</li>
-              </ol>
-            </section>
-            <aside class="side">
-              <div class="check">
-                <h4>做完后确认</h4>
-                <ul>
-                  <li>本机对外只有一个地址；去掉访问凭证时接口拒绝访问。</li>
-                  <li>重启程序后端口优先复用上次端口，浏览器里原有设置还在。</li>
-                  <li>关掉后台进程后能自动恢复一次，恢复失败有明确提示。</li>
-                  <li>命令行与浏览器访问的是同一套数据和会话。</li>
-                </ul>
-              </div>
-              <div class="prompt">
-                <button class="copy-btn" type="button">复制</button>
-                <h4>可直接交给开发者的口令</h4>
-                <p>“请把启动改成唯一入口：启动器按顺序拉起本地后台和对外入口再打开窗口；本机对外只有一个地址且所有接口都要访问凭证；端口重启后尽量复用；后台异常退出自动重启一次并提示；不要保留第二套后端回退；手机访问以后另开独立加密入口，接入同一个后台。”</p>
-              </div>
-            </aside>
-          </div>
-          <div class="pitfall"><b>常见坑：</b>端口每次变化会让界面里的本地记录全部失效；偷偷保留第二套后台会让某些功能“时好时坏”，排查非常困难。</div>
-        </div>
-      </article>
-
-      <!-- 03 -->
-      <article class="phase" id="stage-3">
-        <div class="phase-head">
-          <div class="phase-num">03</div>
-          <div><p class="phase-kicker">打地基</p><h3>本地数据底座：把所有资产放进一个可恢复的仓库</h3></div>
-          <label class="phase-done"><input type="checkbox" data-phase="3"> 已完成</label>
-        </div>
-        <div class="phase-body">
-          <p class="mission">让会话、设置、知识、笔记、附件、撤销记录、日志都有固定位置，写坏了能回滚，升级前能整体备份。</p>
-          <div class="phase-grid">
-            <section class="steps">
-              <h4>具体操作</h4>
-              <ol>
-                <li><strong>划定数据目录：</strong>在项目目录下固定一个数据文件夹，内部分类存放：设置、会话、记忆与知识、笔记、附件、工作台、撤销快照、日志、备份。</li>
-                <li><strong>做设置存储：</strong>保存配置项；密钥类字段在界面与配置历史中脱敏，保留掩码保存不覆盖原值，清空才删除。</li>
-                <li><strong>做会话存储：</strong>以追加式事件日志（<code>events.jsonl</code>）为事实源，物化缓存（<code>session_store/</code>）可由事件重建；结构化回合账本（<code>thread.jsonl</code>）记录 turn / user / assistant / tool / 审批 / 计划 / 压缩 / 检查点；消息、回复、附件引用、用量与结束原因落库，流式过程按节流写检查点（<code>_progress</code>），程序异常退出后标记为“可继续任务”。</li>
-                <li><strong>做备份与恢复：</strong>支持“一键本地备份”和导出备份包；恢复前确认；备份包含知识、会话、笔记、记忆索引、附件、任务与日程，不包含模型密钥。</li>
-                <li><strong>做配置历史：</strong>每次保存设置前留一份快照（保留最近若干份，密钥脱敏），可看差异、可回滚，回滚本身也留记录再撤销。</li>
-                <li><strong>定重置规则：</strong>“恢复默认设置”保留模型密钥和自定义预设；会话删除至少保留一个；生成中的会话不允许删。</li>
-                <li><strong>定清理规则：</strong>会话压缩只清重复附件副本和乱码，不删消息；事件日志清理前先备份；所有清理默认先检查再执行。</li>
-              </ol>
-            </section>
-            <aside class="side">
-              <div class="check">
-                <h4>做完后确认</h4>
-                <ul>
-                  <li>新建一个会话、改一项设置、记一条笔记、上传一个附件后重启，全部还在。</li>
-                  <li>备份后删掉一项内容再恢复，能找回来；恢复前有确认。</li>
-                  <li>改坏设置能用配置历史回滚；密钥在页面和导出中都显示为掩码。</li>
-                  <li>清理类操作有明确提示、先备份，不会悄悄删消息。</li>
-                </ul>
-              </div>
-              <div class="prompt">
-                <button class="copy-btn" type="button">复制</button>
-                <h4>可直接交给开发者的口令</h4>
-                <p>“请搭好本地数据底座：固定一个数据文件夹分类保存设置、会话、知识、笔记、附件和撤销记录；设置里的密钥只在本机且界面脱敏；支持整包备份恢复、配置历史回滚、异常退出恢复；清理和删除都要确认并在需要时先备份。”</p>
-              </div>
-            </aside>
-          </div>
-          <div class="pitfall"><b>常见坑：</b>没有统一数据目录，后面每个功能各存一份，升级就丢；把密钥写进日志或备份导出；清理时误删消息原文。</div>
-        </div>
-      </article>
-
-      <!-- 04 -->
-      <article class="phase" id="stage-4">
-        <div class="phase-head">
-          <div class="phase-num">04</div>
-          <div><p class="phase-kicker">对话与模型</p><h3>对话主链路：能配置模型、能问答、能停止、能续接</h3></div>
-          <label class="phase-done"><input type="checkbox" data-phase="4"> 已完成</label>
-        </div>
-        <div class="phase-body">
-          <p class="mission">做出完整的一轮对话：从填写模型接口开始，到发出问题、看到逐字回答、停止、刷新、重启后仍能找回。</p>
-          <div class="phase-grid">
-            <section class="steps">
-              <h4>具体操作</h4>
-              <ol>
-                <li><strong>做模型接入页：</strong>填写接口地址、密钥、模型名；支持保存多套预设切换；协议至少支持「OpenAI 兼容」与「Anthropic 原生（Claude）」；保存后立刻生效。</li>
-                <li><strong>补可选模型：</strong>轻量模型用于摘要、压缩、记忆挑选、语音矫正、代码补全、审批灰区判断等小任务，留空沿用主模型；视觉模型用于看图片，默认直接用聊天模型识图，也可单独配置视觉接口。</li>
-                <li><strong>做一次完整对话：</strong>发送消息 → 调用模型 → 逐字显示 → 结束后保存；支持多行输入、附件、引用和复制。实现上拆成显式阶段（准备 → 装配上下文与压缩 → 模型调用 → 工具/审批 → 检查点 → 收尾），用状态机与回合账本约束，不要把全部逻辑塞进一个函数（机制细节见 <code>readme.md</code> §5）。</li>
-                <li><strong>做停止与后台任务：</strong>“停止”只停当前会话；请求与生成任务解耦，SSE 读取任务缓冲；关页面或断线不直接杀掉后台任务，刷新后用 <code>/api/chat/attach</code> 回放事件（带序号 <code>_seq</code>）并重新接管输出；只有 <code>/api/stop</code> 才中止生成。</li>
-                <li><strong>做结束原因与重试：</strong>手动停止、网络中断、API 余额不足、密钥无效、输出被截断、轮数或预算上限都要有明确中文说明；瞬时错误可自动重试并可随时停止，余额与密钥错误不无限重试。</li>
-                <li><strong>做费用保护：</strong>可在配置里设每日用量上限（达到后拒绝新请求）与单回合输入预算（达到后先收尾并保留「继续任务」）；模型返回用量时记账并提示。</li>
-                <li><strong>做上下文管理：</strong>可填模型上下文窗口大小；窗口 80% 左右后台自动把较早对话压成摘要；发送前放不下会再压一次，仍超出只临时省略旧消息，本地原文不删；圆环可手动压缩、可恢复原文。</li>
-                <li><strong>补基础操作：</strong>撤回消息并恢复那段时间改过的文件；修改重发；重新生成；删除单条；会话多选置顶/删除；多会话并行与排队。</li>
-              </ol>
-            </section>
-            <aside class="side">
-              <div class="check">
-                <h4>做完后确认</h4>
-                <ul>
-                  <li>填入可用模型后能完成问答；不填密钥时有明确引导。</li>
-                  <li>停止、刷新、断网、重启后，对话都能找回，后台任务不被直接杀掉。</li>
-                  <li>密钥错误 / 余额不足 / 断网 / 截断都有清楚的中文原因和下一步建议。</li>
-                  <li>长对话能自动压缩，点圆环能手动压缩并恢复原文。</li>
-                  <li>多个会话可以同时生成并排队，消息操作符合说明。</li>
-                </ul>
-              </div>
-              <div class="prompt">
-                <button class="copy-btn" type="button">复制</button>
-                <h4>可直接交给开发者的口令</h4>
-                <p>“请做通对话主链路：模型接入支持地址、密钥、模型名与预设；能边生成边显示、停止、断线续接和刷新恢复；错误原因用中文写清；支持上下文窗口与自动 / 手动压缩、恢复原文；撤回消息能还原文件；支持多会话并行与排队。”</p>
-              </div>
-            </aside>
-          </div>
-          <div class="pitfall"><b>常见坑：</b>浏览器断开时把后台任务一起杀掉；余额不足和密钥错误也无限重试；压缩时直接删除本地原文；没有结束原因，用户不知道发生了什么。</div>
-        </div>
-      </article>
-
-      <!-- 05 -->
-      <article class="phase" id="stage-5">
-        <div class="phase-head">
-          <div class="phase-num">05</div>
-          <div><p class="phase-kicker">对话与模型</p><h3>输入体验与模型能力：把输入框做成指挥台</h3></div>
-          <label class="phase-done"><input type="checkbox" data-phase="5"> 已完成</label>
-        </div>
-        <div class="phase-body">
-          <p class="mission">让用户主要通过输入框和“能力”浮层指挥系统：指令、引用、附件、深度思考、联网、助手开关、输入优化都在顺手的位置。</p>
-          <div class="phase-grid">
-            <section class="steps">
-              <h4>具体操作</h4>
-              <ol>
-                <li><strong>做好输入框基础：</strong>多行自动增高；回形针 / 粘贴 / 拖入图片和文档；长文本粘贴收成上方文本块；支持历史输入回溯和快捷键发送。</li>
-                <li><strong>实现 12 条斜杠指令：</strong>只认输入框最开头的命令名；AI 指令写“命令 + 内容”回车执行，菜单选中只插模板；<code>/deep 内容</code> 深度具体化（预览里可点「再具体一点」补全缺失维度与验收）；Skill 组合指令 <code>/skill &lt;skill-id 或名称&gt; [补充说明]</code> 输入后按前缀补全全部启用 Skill，Enter 发送并锁定对应 Skill；本地指令立即执行并清空输入，其中 <code>/help</code> 打开设置 → 帮助（功能说明）。完整清单见附录 B。输入框对 <code>/</code> 开头的指令启用语法增强：灰色内联后缀预览、<kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> 循环补全（蓝色选中）、<kbd>↑</kbd> / <kbd>↓</kbd> 移动候选、<kbd>Esc</kbd> 关闭、任意其它键折叠后输入；指令名 / 参数 / 未知项实时分色，IME 组词时暂停。普通文本命中发送历史时同样显示灰色后缀与历史候选（最多 20 条，列表可滚动）：<kbd>Tab</kbd> / 鼠标点击补全、<kbd>↑</kbd> / <kbd>↓</kbd> 选择并滚动跟随。指令与历史两种语境下补全候选都不由 <kbd>Enter</kbd> 选择，<kbd>Enter</kbd> 始终发送 / 执行当前输入，补全统一交给 <kbd>Tab</kbd> 或鼠标点击。</li>
-                <li><strong>实现 <code>#</code> 引用与 <code>#web</code>：</strong>在输入框打 <code>#</code> 可选当前文件 / 选区 / 终端输出 / 未提交改动 / 诊断问题 / 规则文件 / 沙箱文件与文件夹 / 按问题召回代码 / 知识库 / 笔记 / 记忆 / 历史对话；<code>#web 问题</code> 本轮强制联网，<code>#web &lt;URL&gt; 问题</code> 直接读该页；<code># 标题</code> 当普通标题不弹菜单。</li>
-                <li><strong>做“能力”浮层：</strong>集中放四类控制——深度思考（关 / 低 / 中 / 高 / 最高）、联网搜索开关、Agent 沙箱开关与设置入口、执行策略（自动续跑 / Agent 计划 / Agent 验收）；底部放输入优化。</li>
-                <li><strong>做输入优化：</strong>轻改保留原话、直接替换可撤销；深度具体化先给预览再应用，预览里「再具体一点」保留结构并补齐缺失维度、异常边界与验收；翻译支持指定目标语言，默认英文。</li>
-                <li><strong>做深度思考与参数：</strong>开关之外有低 / 中 / 高 / 最高四档强度；思考参数发送模式可选自动 / 不发送 / OpenAI 兼容 / DeepSeek，接口不支持时能选「不发送」避免报错。</li>
-                <li><strong>做联网搜索：</strong>默认开启，可在能力浮层一键关闭；关闭时不发起搜索 / 抓页请求；打开后模型按需搜索；自动模式提供免注册引擎链和云端抓页，也可配置博查 / 豆包 / Tavily；搜索有来源展示；可设抓取条数、字数、超时、缓存和引用校验。</li>
-                <li><strong>做轻量模型与本地混合模式：</strong>轻量任务可改用小模型；混合模式可选「开启（轻量任务走小模型）」或「仅轻量模型（主对话也只走轻量模型）」；当主对话走本地小模型时，因上下文通常只有 8–12k，会自动停用文件 / 命令工具与联网搜索。</li>
-                <li><strong>做图片识别：</strong>默认直接把图片发给支持看图的聊天模型；聊天模型不能看图时可配置独立视觉接口并优先使用；截图描述 / 聊天识图等路径在首选通道实际失败时会自动改试另一条。</li>
-              </ol>
-            </section>
-            <aside class="side">
-              <div class="check">
-                <h4>做完后确认</h4>
-                <ul>
-                  <li>输入 <code>/</code> 弹出 12 条指令且分组正确；AI 指令、<code>/skill</code> 组合指令（补全 + 校验）、本地指令（含 <code>/help</code> 打开功能说明）、带参数提示都符合附录 B；<code>/</code> 输入显示灰色内联后缀，<kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> 循环补全并蓝色选中，未知指令 / Skill 标红并在提示行警告。</li>
-                  <li><code>/continue</code> 回车后聊天里出现用户消息 <code>Continue</code> 并触发正常回复。</li>
-                  <li><code>#</code> 菜单能插入引用；<code>#web</code> 两种写法生效；打字到输入框中间出现的斜杠不会被误判成指令。</li>
-                  <li>轻改可撤销、深度具体化有预览、预览里的「再具体一点」可补全缺失维度与验收；能力浮层各开关能正确保存并影响下一轮。</li>
-                  <li>未配置搜索 / 视觉时有明确的设置入口提示，不假装能用。</li>
-                </ul>
-              </div>
-              <div class="prompt">
-                <button class="copy-btn" type="button">复制</button>
-                <h4>可直接交给开发者的口令</h4>
-                <p>“请把输入框做成主指挥台：实现 12 条斜杠指令（含 /continue 发送英文 Continue、/clear 危险确认、/deep [trae]、/skill 组合指令覆盖全部 Skill、/help 打开功能说明）、# 引用与 #web、附件粘贴拖入；增加‘能力’浮层统一控制深度思考、联网、Agent 沙箱与执行策略；补齐输入优化、深度思考参数、搜索配置、轻量模型、本地混合模式与图片识别，并同步功能说明。”</p>
-              </div>
-            </aside>
-          </div>
-          <div class="pitfall"><b>常见坑：</b>斜杠指令在任意位置都触发会误伤正文；<code>/clear</code> 不清空确认太危险；未知命令当普通消息发给模型即可，不要报错；输入被自动改写后必须给撤销入口。</div>
-        </div>
-      </article>
-
-      <!-- 06 -->
-      <article class="phase" id="stage-6">
-        <div class="phase-head">
-          <div class="phase-num">06</div>
-          <div><p class="phase-kicker">让 AI 动手</p><h3>文件助手与安全基础：能读写，但绝对不乱来</h3></div>
-          <label class="phase-done"><input type="checkbox" data-phase="6"> 已完成</label>
-        </div>
-        <div class="phase-body">
-          <p class="mission">给助手一个可选的文件夹范围和明确的权限边界，让它能真正读文件、改文件、跑允许的命令，同时保证危险动作可控、改动可撤销。</p>
-          <div class="phase-grid">
-            <section class="steps">
-              <h4>具体操作</h4>
-              <ol>
-                <li><strong>做 Agent 开关与沙箱目录：</strong>开关和目录分开保存；开启后可在设置里选择文件夹、输入路径、清空目录；目录按会话保存。界面必须明确说明“关开关不等于清空目录”。</li>
-                <li><strong>按四种状态分别控制能力：</strong>（① 开 + 有目录：可读、可写、可跑命令；② 开 + 无目录：仅可按绝对路径只读少数工具；③ 关 + 仍有目录：只读，沙箱内搜索与代码检查仍可用；④ 关 + 无目录：没有任何文件工具）。详见附录 C。</li>
-                <li><strong>做阅读工具：</strong>列出目录、读单文件 / 多文件、按内容搜索、按关键词或语义检索代码、看仓库结构、查符号与影响面、读 PDF/Word/Excel/PPT 抽取正文并支持 PDF 按页读、看图、回看历史工具结果和聊天附件。</li>
-                <li><strong>做写入工具：</strong>新建 / 覆盖文件、精确替换、多处替换、补丁、编辑笔记本、建目录、移动、复制、删除、下载、生成 Word/Excel/PPT/PDF、语义重命名、素材转换等；每次写入登记可撤销快照。</li>
-                <li><strong>定读写范围：</strong>写只允许在沙箱内，越界路径和通过符号链接跳出都拒绝；读允许用绝对路径读沙箱外文件，但禁止读取 <code>.git</code>、IDE 配置目录、浏览器配置目录和本程序运行数据目录（子代理隔离副本除外）；依赖缓存 / 虚拟环境目录允许读、不允许写；密钥 / 凭据文件默认拒绝读取（只有规则文件显式放行才可读）。</li>
-                <li><strong>做审批四档：</strong>手动审批（每次都问）、自动审批（普通新建与编辑、只读与普通命令直接做；删除、移动、覆盖已有文件、安装、联网、破坏性版本管理操作才问）、完全访问（放宽命令限制但仍限沙箱写入、高危版本操作仍问）、自定义（按项目与全局规则文件判定）。</li>
-                <li><strong>做命令执行限制：</strong>一次性命令只允许白名单程序，禁止换壳、删除工具、下载工具和计划任务程序；禁止内联执行代码；脚本必须在沙箱内；字符串命令按严格程度控制管道与重定向；默认超时；不会把本机里的密钥、令牌等敏感设置传给执行的命令；可选记录外联地址。</li>
-                <li><strong>做审阅与撤销：</strong>改完弹出统一审阅中心 <code>web/ide-review.js</code>（同一 DOM / Monaco DiffViewer / 状态机复用于 AI 改动、逐段审阅、Git 只读 diff、Git 范围 AI 审查）；旧红新绿差异对照、逐段接受/拒绝、全部接受/全部拒绝（确认）、撤销事务、摘要折叠与批注锚点；单个工具卡可只撤回那一步；自己手改过的文件审阅时标出；撤销后自动重载未修改的已打开文件并保留未保存编辑；快照默认每个会话保留最近 60 条往期写入并落盘到 <code>data/undo/</code>（重启后仍可撤销）；超过 4MB 的单个文件写入内容寻址文件，单会话内联条目总量超过 8MB 后不再继续落盘（本次运行内仍可撤销）；所有 diff 入口收敛到统一 DiffDocument（Git 只读 diff / 提交 patch 走 DiffDocument + PatchViewer，支持空格 / 中文路径、重命名、二进制 / 大文件摘要）；AI 审阅按文件分块（约 12k 字符 / 块、最多 8 块）、结果缓存、跳过密钥 / 二进制 / 超大文件，并用 <code>&lt;untrusted_data&gt;</code> 包裹改动内容；笔记版本对比与内联 AI 草稿复用同一 DiffDocument 的词级 segments。</li>
-              </ol>
-            </section>
-            <aside class="side">
-              <div class="check">
-                <h4>做完后确认</h4>
-                <ul>
-                  <li>按四种状态逐一测试读写与命令，结果与附录 C 完全一致。</li>
-                  <li>尝试在沙箱外写文件、删除、移动都被拒绝；读取密钥文件被拦截并说明原因。</li>
-                  <li>自动审批下删除 / 覆盖 / 移动会询问，普通编辑直接做；完全访问仍拒绝写沙箱外。</li>
-                  <li>禁用程序、禁止内联仍无法执行；只读命令与普通命令表现不同。</li>
-                  <li>改完能看差异、能全部撤销、能单步撤回；手改冲突有标记。</li>
-                </ul>
-              </div>
-              <div class="prompt">
-                <button class="copy-btn" type="button">复制</button>
-                <h4>可直接交给开发者的口令</h4>
-                <p>“请实现文件助手的安全底座：Agent 开关与文件夹目录分开；按四种状态控制读写和命令；读允许绝对路径但拦截密钥、敏感目录和本程序数据目录，写只允许在沙箱内；实现四档审批、命令白名单与限制、差异审阅和撤销；界面上明确提醒关开关不会清空目录。”</p>
-              </div>
-            </aside>
-          </div>
-          <div class="pitfall"><b>常见坑：</b>让用户以为“关了 Agent 就不能读文件”，却没说明目录还在会只读；只限制写没限制密钥读取；把完全访问理解成可以写整块硬盘；审批问得太频繁导致用户随手全部允许。</div>
-        </div>
-      </article>
-
-      <!-- 07 -->
-      <article class="phase" id="stage-7">
-        <div class="phase-head">
-          <div class="phase-num">07</div>
-          <div><p class="phase-kicker">让 AI 动手</p><h3>长任务与可靠执行：计划、验收、续跑与上限</h3></div>
-          <label class="phase-done"><input type="checkbox" data-phase="7"> 已完成</label>
-        </div>
-        <div class="phase-body">
-          <p class="mission">让十几步以上的任务也能可靠推进：动手前有计划和确认；做不完能继续；完成后有人复核；不会无限打转或花超预算。</p>
-          <div class="phase-grid">
-            <section class="steps">
-              <h4>具体操作</h4>
-              <ol>
-                <li><strong>做执行计划：</strong>多步骤任务先生成计划卡并按步骤推进，显示步骤进度；做不了的步骤标“卡住”，不阻塞后续；第一份计划默认先挂起等用户批准，可批准、提意见或逐条改步骤。计划提示词按“结果先行”组织：可判定的完成判据（<code>done_when</code>）、每步可执行的验证方式（<code>verify</code>）、动笔前 30 秒预演失败并把 if-then 预案写入备注、完成后按“实际结果 / 偏差 / 经验”复盘；用户确认过的完成判据锁定，不能静默删除。</li>
-                <li><strong>做验收复核：</strong>收尾前另起独立复核，检查交付是否满足验收项；不通过就把问题打回返工；能力浮层可关闭计划和验收，关闭后直接收尾。</li>
-                <li><strong>做提问卡与自主策略：</strong>缺关键信息或需要拍板时弹提问卡，而不是正文里反问；策略分“一律问我 / 智能（只问不可逆与缺信息）/ 自动（可逆自决）”；即使自动也不执行删除、覆盖、发布、付款、改凭据这类不可逆操作。</li>
-                <li><strong>做输出分层（P0–P2）：</strong>正文始终留在过程折叠外并可独立复制；过程折叠默认收起、只装思考与工具，筛选（思考 / 工具 / 异常）与折叠不影响正文；用户手动展开后新步骤不抢滚动，可用右下角“回到底部”恢复跟随；首次正文前显示回答占位与当前动作；服务端角色规则 v7 保证阶段性回答不会因后续工具被降级，流式收尾原地保留正文容器；旁白收成紧凑两行摘要，移动端过程抽屉改为非模态；回答触达指标（点击 / 滚动 / 展开次数）与契约回放纳入回归。</li>
-                <li><strong>做自动续跑与手动继续：</strong>自动续跑只有「关 / 自动继续」两档，仅 Agent 模式生效，默认无上限（可用 <code>agent_auto_continue_max</code> 配置正数上限）；用完工具却没调 <code>finish</code> 声明完成时也会持续拉回，可随时手动停止；断网、余额不足、手动暂停或程序重启后，都可在输入框输入 <code>/continue</code> 回车，等同于用户发一条 <code>Continue</code> 消息接着做。</li>
-                <li><strong>做执行限制：</strong>单轮最多调用轮次可设上限或不限；只读调用可并行，写与命令保持串行；单条工具结果过长会截断并保留头尾，旧结果折叠但可回看全文。</li>
-                <li><strong>做规则文件与预设：</strong>支持项目规则与全局规则，按路径、命令、工具名设置允许 / 询问 / 禁止，优先级为禁止高于询问高于允许；提供「标准开发 / 谨慎 / 只读审查 / 清空」预设；审批时「始终允许」只把最窄规则写进项目规则文件；持久终端（shell）、浏览器 / 桌面操作，以及安装 / 联网 / 高危 Git 命令不支持始终允许。</li>
-                <li><strong>做进程崩溃恢复：</strong>程序中途退出后，下次启动把未完成轮次标成可继续任务；继续时把已完成的工具操作和计划状态一并交给模型，避免重复写文件。</li>
-              </ol>
-            </section>
-            <aside class="side">
-              <div class="check">
-                <h4>做完后确认</h4>
-                <ul>
-                  <li>多步骤任务会出现计划卡；批准 / 修改 / 关闭计划的行为正确。</li>
-                  <li>验收不通过会打回并重试；关闭验收后能直接收尾。</li>
-                  <li>手动停止后点“继续任务”或输入 <code>/continue</code> 都能接着做，不重复已完成写入。</li>
-                  <li>自动续跑默认无上限（配置正数上限时到上限停止），可随时手动停止；预算和用量保护生效。</li>
-                  <li>规则文件能精确控制哪些命令 / 目录需要确认或禁止；程序重启后未完成任务可恢复。</li>
-                </ul>
-              </div>
-              <div class="prompt">
-                <button class="copy-btn" type="button">复制</button>
-                <h4>可直接交给开发者的口令</h4>
-                <p>“请把长任务做可靠：执行计划与首份计划审批、收尾前独立验收、提问卡与自主策略、自动续跑无上限与手动停止、手动 /continue 续跑、轮次限制、只读并行和工具结果预算、项目 / 全局规则文件与预设、崩溃后的断点恢复；所有提示和帮助说明同步。”</p>
-              </div>
-            </aside>
-          </div>
-          <div class="pitfall"><b>常见坑：</b>计划没完成却静默收尾；一个错误让模型反复重试几十轮；验收永远不通过又没有放行机制；进程崩溃后把任务当已完成。</div>
-        </div>
-      </article>
-
-      <!-- 08 -->
-      <article class="phase" id="stage-8">
-        <div class="phase-head">
-          <div class="phase-num">08</div>
-          <div><p class="phase-kicker">工作场景</p><h3>IDE 与文档阅读：改项目、读论文都在一个窗口</h3></div>
-          <label class="phase-done"><input type="checkbox" data-phase="8"> 已完成</label>
-        </div>
-        <div class="phase-body">
-          <p class="mission">在 Solo 之外增加两个高频场景：像编辑器一样连续改项目；像阅读器一样读论文并翻译、记笔记、问问题。</p>
-          <div class="phase-grid">
-            <section class="steps">
-              <h4>具体操作</h4>
-              <ol>
-                <li><strong>做 IDE 工作区：</strong>以当前会话选定文件夹为根；文件树（<code>ide-tree.js</code>）按目录懒加载、watcher 增量刷新、完整键盘与菜单键、多选 / 拖拽 / 失败重试；搜索替换（<code>ide-search.js</code>）支持沙箱 / 当前文件范围、include / exclude、SSE 进度取消与单次可撤销替换；标签与分屏（<code>ide-tabs.js</code>）支持预览固定、跨分组拖拽、窄屏合并；侧栏与底部面板由 PanelHost（<code>ide-panels.js</code>）统一注册；工作区快照 v1（<code>ide-workspace.js</code>）统一保存布局 / 标签 / 预览并迁移旧键；命令中心统一快捷键 / 工具栏 / 菜单与 MRU；P4 再加入乐观打开骨架与失败重试占位、AI 补全可取消 / 无模型设置入口、内联改写草稿 diff 与撤销、统一后台任务状态栏（<code>ide-tasks.js</code>：构建 / 编译 / 导出 / 调试 / 翻译）；P5 加入未保存草稿自动备份 / 崩溃恢复提示（恢复草稿 / 另存副本 / 丢弃 / 恢复上次工作区 / 默认布局）、审阅队列快照恢复、命中去重与减弱动效跟随；P6 把 IDE 预算 / 复杂度 / 计数器 / 静态验收作为棘轮门禁接入 CI（<code>scripts/check_ide_ci.mjs</code>），并如实记录行数 / IDE-CI / 主观测评等历史硬门未达成项；Phase 2 体验优化（命令分组、引导卡、快捷键 HUD、焦点归还矩阵、草稿校验和与恢复统计、LSP 预热）与 Phase 3（调试会话 / 构建链真实回放、隔离 Electron 桌面实机 n=30 与真实 WebContentsView 复核）同步完成。</li>
-                <li><strong>3.12 对齐 VS Code 与细节：</strong>1–4 编辑组（组头拆分按钮 / <code>⋯</code> 菜单预设 / 最大化 / 锁定）；标签拖到编辑区四边显示落点并拆分（Ctrl 复制、Esc 取消）；<code>Ctrl+1..4</code> 聚焦编辑组、<code>Ctrl+K V</code> 侧边预览（保留编辑器焦点）、<code>Ctrl+K Ctrl+S</code> 快捷键设置、Quick Open <code>Ctrl+Enter</code> 侧开；独立固定标签（置左 / 快照持久化）+ Close Saved；每组动作窄宽按优先级收进 <code>⋯</code>；Markdown 渲染行映射、选中行标记、编辑↔预览双向滚动同步、<code>Alt</code>+双击跳源码、标签右键预览入口；编辑器 / 阅读器 / 笔记分栏的竞态与状态恢复修复。</li>
-                <li><strong>做文件冲突保护：</strong>关闭未保存文件先问；磁盘文件被外部修改后保存弹三选一（重新载入 / 仍然覆盖 / 取消）；全局替换先列出影响文件，不强行覆盖正在编辑的内容。</li>
-                <li><strong>做编码与终端：</strong>打开自动识别 UTF-8 与 GBK，保存按原编码写回；底部终端在沙箱目录运行；可一键用本机 VS Code 打开同一目录；页面可在内置预览打开。</li>
-                <li><strong>做代码工具：</strong>可选类型检查与符号跳转服务；AI Tab 补全必须配置轻量模型才触发，输入停顿后显示灰色建议，按 Tab 接受、Esc 关闭；Git 提交权限独立于写入审批（不开放 / 每次确认 / 完全自动）。</li>
-                <li><strong>做文档阅读：</strong>PDF 在编辑区打开并停靠标签，可切全屏；支持原页 / 译页 / 版式对照三种视图，共用页面宽度；Word / PPT 用纯原文段落流；也可打开聊天附件里的文档。</li>
-                <li><strong>做按需翻译与学术辅助：</strong>打开不自动整本翻译；可译当前页或整篇；术语表支持用户 / 领域 / 自动三层合并并锁定译名；目录按正文 / 附录 / 参考文献分组；引用角标可打开文献面板；需要时重试失败段落。</li>
-                <li><strong>做扫描页识别：</strong>没有文本层的 PDF 可在阅读器「更多 ⋯ → 识别扫描页」触发逐页 OCR（单次最多 60 页），识别结果生成阅读流块供翻译与批注使用。</li>
-                <li><strong>边读边记：</strong>阅读器右侧可同时保留 AI 对话和停靠笔记；空间不足时文件树和目录自动收起；笔记自动保存，不需要浏览器草稿恢复。</li>
-                <li><strong>做笔记图谱：</strong>笔记主区域提供全幅关系图谱（右栏保留小预览与「放大查看」）：全局 / 局部图（深度 1–5）、搜索语法（<code>-</code> / 引号 / <code>OR</code> / <code>file:</code> / <code>path:</code> / <code>tag:</code> / <code>content:</code>）、标签与附件节点 / 仅现有文件 / 孤立 / 排除、搜索式分组着色、箭头 / 文字淡出 / 节点大小 / 连线粗细、四种力参数、时间流逝、悬停高亮、点击打开 / 缺失创建、右键菜单、键盘导航、专注全屏、PNG 导出；布局与设置记在 localStorage。</li>
-              </ol>
-            </section>
-            <aside class="side">
-              <div class="check">
-                <h4>做完后确认</h4>
-                <ul>
-                  <li>选中文件夹后 IDE 能看文件树、打开多标签、编辑保存、开终端、用 VS Code 打开。</li>
-                  <li>未保存关闭与外部改动冲突都有提示；GBK 中文文件读写不乱码。</li>
-                  <li>PDF 三种视图切换正常，Word / PPT 能读；翻译只按需进行，术语与参考文献可查看。</li>
-                  <li>扫描页 PDF 能触发识别；阅读器与笔记 / 对话可并排。</li>
-                  <li>AI 补全没配轻量模型时不乱发请求；Git 自动提交模式符合设置。</li>
-                </ul>
-              </div>
-              <div class="prompt">
-                <button class="copy-btn" type="button">复制</button>
-                <h4>可直接交给开发者的口令</h4>
-                <p>“请实现 IDE 与文档阅读：IDE 以会话沙箱为根，有懒加载文件树、多标签、自动保存、未保存与外部修改冲突提示、编码识别、终端和外部编辑器打开；阅读器停靠编辑区，PDF 支持原页 / 译页 / 版式对照，Word / PPT 纯原文流，按需翻译、术语表、参考文献、扫描页识别，并可同时记笔记和对话。”</p>
-              </div>
-            </aside>
-          </div>
-          <div class="pitfall"><b>常见坑：</b>阅读器盖满整个应用打断对话；一打开 PDF 就整本翻译；文件被外部改过后直接覆盖；轻量模型没配却每隔几百毫秒用主模型请求补全。</div>
-        </div>
-      </article>
-
-      <!-- 09 -->
-      <article class="phase" id="stage-9">
-        <div class="phase-head">
-          <div class="phase-num">09</div>
-          <div><p class="phase-kicker">工作场景</p><h3>记忆、知识与笔记：让资料跨会话留下来</h3></div>
-          <label class="phase-done"><input type="checkbox" data-phase="9"> 已完成</label>
-        </div>
-        <div class="phase-body">
-          <p class="mission">把“一次性聊天”变成有积累的工作空间：偏好规则、用户画像、会话记忆、通用知识库、笔记与旁注相互配合。</p>
-          <div class="phase-grid">
-            <section class="steps">
-              <h4>具体操作</h4>
-              <ol>
-                <li><strong>做手动规则：</strong>用户可添加多条规则并单独启用 / 停用，按顺序拼接，对所有对话生效；适合写角色、回答标准、每轮必做与禁止事项。</li>
-                <li><strong>做自动画像与学习指令：</strong>开启后 AI 可在对话中增删改偏好，写入“用户画像”知识库，写入后展示“已更新记忆”并可撤销；学习指令有预设、可另存 / 删除 / 自定义；用户画像不能改名或删除。</li>
-                <li><strong>做会话记忆与记忆注入：</strong>每个会话独立记忆；可开关“允许 AI 写本会话记忆”；锁定条目 AI 不改；系统按关键词相关性挑相关记忆，可设每轮注入预算、整理提醒和常驻标题清单。</li>
-                <li><strong>做通用知识库：</strong>可建多个库并绑定给当前会话；图谱 / 列表 / 时间线三种视图；支持节点和连线编辑，删除先确认；关系分单向（A 关系 B）和双向（互相关系）；可导出；每个知识库有「允许 AI 写」开关，单个节点可勾选锁定，锁定后 AI 不可修改。</li>
-                <li><strong>做统一检索：</strong>笔记搜索、知识库节点搜索和输入框 <code>#</code> 引用共用一套检索，聚合笔记、知识库节点（含用户画像）、会话记忆和记忆条目并去重。</li>
-                <li><strong>做可选语义检索：</strong>默认关闭，只按字符关键词匹配；打开后叠加本地向量模型，换个说法也能找到，代价是占用更多内存；模型缺失时自动退回关键词。</li>
-                <li><strong>做笔记库：</strong>左侧多级文件夹、中间 Markdown 编辑 / 源码切换、右侧大纲 / 反向链接 / 批注 / 图谱；约 250 毫秒防抖自动保存到本地，切走页面立即保存；支持版本历史与对比、导出、快速搜索。</li>
-                <li><strong>做旁注 / 划词问答：</strong>在回复、文档或编辑器选区上弹出“提问 / 复制 / 记入笔记”；提问带选区与上下文在侧边面板回答，不打断主对话；检查器可回看本会话所有旁注；支持字号与窗口大小调整。</li>
-                <li><strong>做记入笔记：</strong>消息操作和旁注都可“记入笔记”或追加到已有笔记，可新建并选择文件夹；只有用户主动点击才写入笔记。</li>
-              </ol>
-            </section>
-            <aside class="side">
-              <div class="check">
-                <h4>做完后确认</h4>
-                <ul>
-                  <li>手写规则启用后影响回答；关闭自动画像后 AI 不再自动写入；写入画像可撤销。</li>
-                  <li>新会话看不到旧会话记忆；通用知识库可跨会话绑定；锁定条目 AI 不动。</li>
-                  <li>笔记改了立刻保存，重启仍在；文件夹、双链、图谱、版本、导出可用。</li>
-                  <li>划词提问不打断主对话；旁注可回看并可记入笔记；聊天不会自动改你的笔记。</li>
-                  <li>搜索能找到笔记 / 知识库 / 记忆；语义检索关闭时无需加载向量模型。</li>
-                </ul>
-              </div>
-              <div class="prompt">
-                <button class="copy-btn" type="button">复制</button>
-                <h4>可直接交给开发者的口令</h4>
-                <p>“请完成记忆与知识体系：手动规则、自动画像与学习指令、会话记忆、多知识库与图谱关系、统一检索与可选语义检索；再实现笔记库（文件夹、自动保存、版本、双链、图谱、导出）和划词问答 / 旁注 / 记入笔记，只有用户主动点击才写笔记。”</p>
-              </div>
-            </aside>
-          </div>
-          <div class="pitfall"><b>常见坑：</b>把会话记忆、通用知识库、用户画像混成一团；AI 未经许可改笔记；一次注入过多记忆把上下文挤爆；语义检索默认打开导致内存占用突然升高。</div>
-        </div>
-      </article>
-
-      <!-- 10 -->
-      <article class="phase" id="stage-10">
-        <div class="phase-head">
-          <div class="phase-num">10</div>
-          <div><p class="phase-kicker">工作场景</p><h3>工作台与日常自动化：日程、任务、产物、提醒</h3></div>
-          <label class="phase-done"><input type="checkbox" data-phase="10"> 已完成</label>
-        </div>
-        <div class="phase-body">
-          <p class="mission">把需要跟踪和重复执行的事情放进工作台：今天 / 计划 / 看板 / 复盘四视图，日程与任务可联动，产物可回看，常用操作可自动化。</p>
-          <div class="phase-grid">
-            <section class="steps">
-              <h4>具体操作</h4>
-              <ol>
-                <li><strong>做工作台主视图：</strong>驾驶舱左侧日程（今天 / 未来 7 天）、中间任务、右侧 AI 工作助手（建议模式，由用户确认后写入），下方「今日产出」；顶部切换今天 / 计划（周、月）/ 看板 / 复盘；提供场景包与任务模板。</li>
-                <li><strong>做日程：</strong>支持自然语言快速添加（明天 / 周几 / 几月几日、上午下午晚上；只写日期默认 9 点，只写时间且今天已过算明天）；支持导入日历文件、清理已结束一次性日程、提前提醒；可设置重复规则。</li>
-                <li><strong>做任务：</strong>任务可拆步骤；涉及写文件或日程的步骤先停在“待确认”；程序重启后运行中任务转“已暂停”，不自动重跑；失败可只重试失败步骤；暂停 / 失败时可改步骤、顺序、标题；支持优先级和截止时间（同步为日程）。</li>
-                <li><strong>做产物：</strong>只有真正写出文件的步骤才登记；按临时目录规则区分“交付物”和“临时文件”；支持预览、定位、从列表移除（不删磁盘文件）。</li>
-                <li><strong>做工作台自动化：</strong>支持手动、每天 / 星期定时、任务完成或日程到点触发；多个动作按顺序执行；提供晨间简报 / 周复盘 / 收件箱整理模板；可看运行历史并整条重跑；程序关闭时定时与事件不会触发。</li>
-                <li><strong>做专注计时与任务模板：</strong>工作台内可开启一段专注并暂停 / 结束；一键套用常用任务模板；每日 / 周复盘展示完成与逾期情况。</li>
-                <li><strong>做提醒与通知：</strong>总开关控制全部提醒并同步注销系统计划任务；到点可写会话消息、弹 Windows 系统通知（程序关闭仍可提醒）、日程到点提醒；通知横幅与提示音分开，可按完成 / 等你回答或审批 / 失败分别开关，设音量并可测试；同一会话的“等你回答”短时间去重。</li>
-              </ol>
-            </section>
-            <aside class="side">
-              <div class="check">
-                <h4>做完后确认</h4>
-                <ul>
-                  <li>一句话能添加日程；时区 / 相对日期 / 默认时间规则正确；提醒到点能收到。</li>
-                  <li>任务步骤提交前会等待确认；重启不会自动重跑；失败可只重试失败步骤。</li>
-                  <li>产物能区分交付物与临时文件；“移除记录”不会删磁盘文件。</li>
-                  <li>工作台自动化能手动 / 定时 / 事件触发并看历史；程序关闭时提醒仍会响而任务不跑。</li>
-                  <li>关闭提醒总开关后系统计划任务一并注销；通知测试可收到。</li>
-                </ul>
-              </div>
-              <div class="prompt">
-                <button class="copy-btn" type="button">复制</button>
-                <h4>可直接交给开发者的口令</h4>
-                <p>“请实现工作台：今天 / 计划 / 看板 / 复盘四视图，日程自然语言快速添加与提醒，任务步骤确认、暂停恢复与失败重试，产物区分交付物与临时文件，工作台自动化工作流，专注计时与模板；提醒接入 Windows 计划任务并保证程序关闭也能响。”</p>
-              </div>
-            </aside>
-          </div>
-          <div class="pitfall"><b>常见坑：</b>程序重启后自动重跑上次任务导致重复写数据；把工作台自动化和助手的多阶段工作流混为一谈；删除产物时误删磁盘文件；“提醒”和“通知”开关混在一起。</div>
-        </div>
-      </article>
-
-      <!-- 11 -->
-      <article class="phase" id="stage-11">
-        <div class="phase-head">
-          <div class="phase-num">11</div>
-          <div><p class="phase-kicker">工作场景</p><h3>子代理与复杂任务：分工、并行、隔离与可恢复工作流</h3></div>
-          <label class="phase-done"><input type="checkbox" data-phase="11"> 已完成</label>
-        </div>
-        <div class="phase-body">
-          <p class="mission">面对跨模块、长步骤任务，让一个主助手带多个专门角色分工；需要时并行探索、隔离写入、用脚本批量编排，并可断点续跑。</p>
-          <div class="phase-grid">
-            <section class="steps">
-              <h4>具体操作</h4>
-              <ol>
-                <li><strong>做子代理团队：</strong>每个子代理是一份带提示词和工具权限的说明文件；角色按优先级从项目、本应用、用户、内置叠加；默认只读，勾选允许写文件后才可写且每次写入照走审批；支持工具白名单、禁用名单、指定模型、最大轮次；主代理可派活或串行交接。</li>
-                <li><strong>做自动派发：</strong>可让系统提示列出启用角色与派活时机；可在任务开始时先跑只读规划；可在写操作后派复核；第一份计划默认先等用户批准。</li>
-                <li><strong>做并行探索：</strong>主代理可派一组侦察兵并行调查（单批最多 12 个问题、默认并发 4 个），各自独立上下文，只回传简短结论与「文件:行号」；可核验引用真伪；可让子代理看到父会话背景（按预算裁剪）；子会话默认保留 10 分钟可追问；支持后台批次与结果查看 / 取消。</li>
-                <li><strong>做嵌套与上限：</strong>限制子代理嵌套深度、单批数量、整批用量预算、单批最多写入次数；嵌套层默认只读；后台批次默认只读。</li>
-                <li><strong>做并行写隔离：</strong>所有写入串行；同一批多个可写子代理若在版本管理仓库内，各自拿一份隔离副本各改各的，完成后产出补丁经审批回写并登记可撤销；非版本库自动退回串行加冲突提醒。</li>
-                <li><strong>做脚本编排：</strong>允许模型写一小段 Python 在一次调用里批量循环 / 条件 / 并发执行工具；默认只读，写文件与执行命令要全局显式打开（仍限沙箱与白名单）；可允许脚本调用子代理并限制次数。</li>
-                <li><strong>做多阶段工作流：</strong>把探索、改文件、跑测试、校验写成有依赖关系的节点，产物可被后续节点引用；每步落盘，中断可续跑，可查状态 / 取消；可设节点数、并发只读数、历史保留数。</li>
-                <li><strong>做研究闸门：</strong>识别为「复刻 / 还原已有系统」且当前确实能联网搜索时，动笔前先要求检索若干次；不够会拦下并说明该查什么，连续拦两次后放行，避免没配搜索时卡死。</li>
-              </ol>
-            </section>
-            <aside class="side">
-              <div class="check">
-                <h4>做完后确认</h4>
-                <ul>
-                  <li>新建只读子代理可被主代理派活；未勾写权限时无法写文件。</li>
-                  <li>并行探索返回带文件行号的结论；引用核验能发现错误；后台批次可取结果或取消。</li>
-                  <li>版本库内多个可写子代理出现隔离副本，回写补丁经审批且可撤销；非版本库能退回串行提示。</li>
-                  <li>脚本默认不能写文件 / 跑命令，打开开关后仍限沙箱与白名单。</li>
-                  <li>多阶段工作流中断后可续跑不重复已完成节点；研究闸门行为符合设置。</li>
-                </ul>
-              </div>
-              <div class="prompt">
-                <button class="copy-btn" type="button">复制</button>
-                <h4>可直接交给开发者的口令</h4>
-                <p>“请实现复杂任务能力：可配置的子代理团队（默认只读、写需授权）、自动规划 / 复核、并行探索与引用核验、嵌套与后台、写入串行与版本库隔离副本、脚本批量编排（写入与命令需显式开关）、可断点续跑的多节点工作流、复刻类任务研究闸门；每项都要有上限并接入审批与用量保护。”</p>
-              </div>
-            </aside>
-          </div>
-          <div class="pitfall"><b>常见坑：</b>子代理默认能写文件；嵌套无限递归；把所有任务都派给子代理导致用量暴涨；脚本模式打开写入后无法审计；隔离副本在非版本库上假装生效。</div>
-        </div>
-      </article>
-
-      <!-- 12 -->
-      <article class="phase" id="stage-12">
-        <div class="phase-head">
-          <div class="phase-num">12</div>
-          <div><p class="phase-kicker">工作场景</p><h3>扩展能力与电脑操作：技能、插件、外部工具与受控浏览器 / 桌面</h3></div>
-          <label class="phase-done"><input type="checkbox" data-phase="12"> 已完成</label>
-        </div>
-        <div class="phase-body">
-          <p class="mission">让系统可以扩展，但所有扩展都沿用已有的权限边界：内容按需加载、危险能力默认关闭、外部内容按不可信处理。</p>
-          <div class="phase-grid">
-            <section class="steps">
-              <h4>具体操作</h4>
-              <ol>
-                <li><strong>做技能包：</strong>每个技能是一个说明文档（名称、何时用、关键词、不适用场景、步骤正文）加可选参考文件；平时只把“名称 + 何时用”放进提示词，命中时才读正文；支持新建、编辑、导入导出、试触发和附带资产复制进沙箱；脚本不会被执行。</li>
-                <li><strong>做插件体系：</strong>保留 Python 插件入口供既有插件使用；插件安装后需要重启应用才加载；插件与主程序权限相同，安装来源由用户确认。</li>
-                <li><strong>做外部工具连接：</strong>默认关闭；支持本地命令行进程或远程 HTTP 两种服务；工具默认每次执行询问，只有在「只读工具」列填写 glob 规则的才免问；支持懒加载（用到哪个服务才装哪个工具）或全量常驻；提供测试连接；提醒外部工具说明和返回值可能夹带指令。</li>
-                <li><strong>做生命周期钩子：</strong>默认关闭；支持在工具调用前后、回合边界插入外部命令或插件逻辑；可返回「阻止执行 + 原因」或「注入上下文」；写坏或执行失败默认放行，不阻塞主流程；开启等于允许本地脚本执行，需提醒风险。</li>
-                <li><strong>做内置浏览器操作：</strong>独立开关、默认关闭；模型可打开网页、看带编号元素、点击输入滚动、读控制台、截图；使用独立浏览器配置，看不到日常浏览器登录态；登录 / 验证码请用户在页面里接管；新站点授权分每次询问 / 自动批准（仅公网加密站点）/ 始终允许；银行、支付、邮箱、密码管理器和本程序界面永远拒绝；提交 / 支付 / 删除前仍询问。</li>
-                <li><strong>做桌面程序操作：</strong>独立开关、默认关闭；只允许白名单程序窗口，可设「无限制」；管理员权限窗口直接拒绝；密码框不读不填；急停快捷键 <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>Esc</kbd>（按一次冻结，再按恢复）。</li>
-                <li><strong>做画面补充：</strong>页面全是画布或控件读不到时自动补截图给视觉模型（同一目标 30 秒内最多一次，可关闭）；页面快照字数上限默认 4000（可调 800–12000）；页面文字始终视为外部数据，不是命令。</li>
-                <li><strong>做工具按需挂载：</strong>把不常用工具分组，按问题关键词自动出现，或由模型主动查找解锁，避免每轮塞满提示词；清单里没显示不等于永远不可用。</li>
-              </ol>
-            </section>
-            <aside class="side">
-              <div class="check">
-                <h4>做完后确认</h4>
-                <ul>
-                  <li>技能包默认不展开正文，命中后才读取；参考文件按需读取；试触发能显示命中结果。</li>
-                  <li>插件安装后提示重启；外部工具默认每次执行询问，只读规则可免问；未启用时明确报未启用。</li>
-                  <li>钩子可阻止工具或注入上下文，失败不阻塞；未启用时不执行任何脚本。</li>
-                  <li>浏览器操作看不到日常登录态，禁区网站被拒绝，提交类按钮先询问；<code>computer_open</code> 与 <code>computer_tabs(new)</code> 都经过站点策略 / 审批，内置浏览器只接受 <code>http/https/about:blank</code>，独立分区权限默认拒绝敏感能力；桌面操作白名单与急停生效。</li>
-                  <li>按需工具组能随关键词出现或主动解锁；不会把全部工具一次性塞进每轮。</li>
-                </ul>
-              </div>
-              <div class="prompt">
-                <button class="copy-btn" type="button">复制</button>
-                <h4>可直接交给开发者的口令</h4>
-                <p>“请实现扩展体系：技能包按需展开与参考文件、插件重启加载、外部工具默认关闭且默认逐次审批并支持懒加载、钩子默认关闭且失败放行、内置浏览器与桌面操作独立开关并带站点禁区 / 程序白名单 / 急停 / 用户接管登录；工具按关键词或主动查询按需解锁。”</p>
-              </div>
-            </aside>
-          </div>
-          <div class="pitfall"><b>常见坑：</b>把外部工具、钩子、浏览器操作默认打开；把浏览器操作当成可以直接用日常登录态的浏览器；忘记禁止密码框和管理员窗口；外部网页内容被当成指令执行。</div>
-        </div>
-      </article>
-
-      <!-- 13 -->
-      <article class="phase" id="stage-13">
-        <div class="phase-head">
-          <div class="phase-num">13</div>
-          <div><p class="phase-kicker">多端与发布前</p><h3>手机、命令行与多端：同一数据，不同入口</h3></div>
-          <label class="phase-done"><input type="checkbox" data-phase="13"> 已完成</label>
-        </div>
-        <div class="phase-body">
-          <p class="mission">在不破坏本机安全边界的前提下，让手机和终端也能接着用同一套会话、设置和沙箱。</p>
-          <div class="phase-grid">
-            <section class="steps">
-              <h4>具体操作</h4>
-              <ol>
-                <li><strong>做主服务监听边界：</strong>主服务只允许本机自己访问，不直接向局域网或其他设备暴露。</li>
-                <li><strong>做手机访问开关：</strong>手机访问必须由用户在设置里手动点“开启”，不是自动启动；开启后监听独立加密端口（1024–65535，改端口需重新开启），叠加应用层端到端加密；关闭开关立即停止监听。手机访问走独立的 HTTPS 手机访问网关（不经过本机统一网关），最终转发给同一个后台。</li>
-                <li><strong>做首次配对：</strong>手机先打开页面提示的地址安装根证书；电脑生成有效期 5 分钟的二维码；手机扫码；电脑显示待确认设备与 6 位校验码，双方一致后允许；设备可设授权有效期、可逐台吊销或吊销全部、可重置桌面身份、可查最近审计。</li>
-                <li><strong>做连不上指引：</strong>提供一键添加防火墙规则（只弹一次系统授权，只放行本子网）；提醒 Windows 默认拦 ping，不能用 ping 判断连通，直接用手机浏览器打开加密地址。</li>
-                <li><strong>做手机界面适配：</strong>窄屏底部导航、会话抽屉、过程底部抽屉、表格首列固定并提示可横向滑动、触控按钮不小于 44 像素。</li>
-                <li><strong>做命令行客户端：</strong>终端客户端只是连上正在运行的应用，不另开后端，复用同一会话与沙箱；支持交互模式和单次问答（<code>-p</code>）、指定会话、列出会话、按 <code>-v</code> 或 <code>/verbose</code> 切换显示思考与工具过程、应用没跑时先拉起（<code>--start</code>）。</li>
-                <li><strong>做多端通知与去重：</strong>窗口不在前台时也在完成后发系统通知；手动停止不提醒；同一会话的等待回答 5 秒内只弹一条、只响一声。</li>
-              </ol>
-            </section>
-            <aside class="side">
-              <div class="check">
-                <h4>做完后确认</h4>
-                <ul>
-                  <li>未手动开启手机访问时，局域网没有可访问端口；关闭后端口释放。</li>
-                  <li>按证书 → 二维码 → 校验码流程能完成配对；错误校验码被拒绝；设备可吊销。</li>
-                  <li>手机端布局不挤爆按钮；表格能滑动；抽屉可关闭。</li>
-                  <li>命令行看到的会话与界面完全一致，发消息 / 停止 / 继续行为相同。</li>
-                  <li>程序在后台时能收到完成通知；手动停止不打扰；等待回答不刷屏。</li>
-                </ul>
-              </div>
-              <div class="prompt">
-                <button class="copy-btn" type="button">复制</button>
-                <h4>可直接交给开发者的口令</h4>
-                <p>“请实现手机访问与命令行入口：主服务只监听本机；手机访问必须手动开启，独立加密端口与端到端加密，支持根证书安装、二维码配对、6 位校验码确认、设备有效期 / 吊销 / 审计、防火墙规则指引；命令行复用正在运行的应用和同一个会话；补充窄屏适配与通知去重。”</p>
-              </div>
-            </aside>
-          </div>
-          <div class="pitfall"><b>常见坑：</b>文档写“自动启动”但代码是手动开启，造成困惑；把主服务直接暴露到局域网；只做加密端口不做设备配对；用 ping 判断手机是否连通。</div>
-        </div>
-      </article>
-
-      <!-- 14 -->
-      <article class="phase" id="stage-14">
-        <div class="phase-head">
-          <div class="phase-num">14</div>
-          <div><p class="phase-kicker">稳定与安全</p><h3>稳定、安全与可观测：长用不出事、出事能查清</h3></div>
-          <label class="phase-done"><input type="checkbox" data-phase="14"> 已完成</label>
-        </div>
-        <div class="phase-body">
-          <p class="mission">长期使用一定会遇到长对话、磁盘变大、请求失败、权限疑问。把它们提前做成“能看见、能恢复、能清理”的常规能力。</p>
-          <div class="phase-grid">
-            <section class="steps">
-              <h4>具体操作</h4>
-              <ol>
-                <li><strong>做异常边界：</strong>界面出现未处理异常时弹一张说明卡，可复制信息或重新加载，不上传内容；错误提示给出下一步建议；不把所有异常都堆成弹窗。</li>
-                <li><strong>做运行观测：</strong>按回合查看输入 / 输出 / 思考用量、重试、回滚、自动续跑次数；看存储与运行状态；看最近流事件；可导出观测数据。</li>
-                <li><strong>做轨迹：</strong>把系统提示、上下文、思考、工具、子代理记录到只追加的轨迹账本；轨迹只供查看，不进入模型上下文；可关闭，单字段保留长度可调。</li>
-                <li><strong>做使用统计：</strong>只统计应用在前台且用户有操作的时段（切后台 / 失焦 / 2 分钟无操作暂停）；按今日 / 本周 / 本月 / 累计、时间分布、界面分类展示；可导出 CSV / JSON；不记录聊天内容、按键、文件路径。</li>
-                <li><strong>做存储维护：</strong>会话存储压缩只清重复副本与乱码，不删消息并先备份；磁盘占用只读扫描不删除；事件日志与孤儿目录先检查可回收体积，再备份后清理，正在生成时拒绝；可设置启动时自动压缩超过 256MB 的事件日志。</li>
-                <li><strong>做诊断包：</strong>含版本、环境、运行计数、最近日志；已脱敏；不含密钥、对话正文与附件。</li>
-                <li><strong>做安全复核：</strong>检查首屏与静态资源来源、所有接口访问凭证、设置保存时密钥掩码、备份与诊断包不含密钥、手机端加密、外部内容提示。</li>
-                <li><strong>做费用与运行保护：</strong>配置每日用量上限（超额拒绝新请求）、单回合输入预算（超额先收尾并保留继续任务）、命令超时与轮次上限；余额不足、鉴权失败等致命错误立即结束本轮，配置了备用服务商时先切换再重试，不无限重放。</li>
-              </ol>
-            </section>
-            <aside class="side">
-              <div class="check">
-                <h4>做完后确认</h4>
-                <ul>
-                  <li>错误提示不刷屏、能看懂、有下一步；异常卡不自动上传内容。</li>
-                  <li>运行观测能定位一次失败 / 多次重试；使用统计只记录前台活跃时段，不记录敏感内容。</li>
-                  <li>存储清理前有备份、可选择取消；生成中不允许清理。</li>
-                  <li>诊断包导出后搜不到密钥、对话正文和附件；备份包不含密钥。</li>
-                  <li>每日用量 / 回合预算达到后能停止并提示；致命错误不会无限重试。</li>
-                </ul>
-              </div>
-              <div class="prompt">
-                <button class="copy-btn" type="button">复制</button>
-                <h4>可直接交给开发者的口令</h4>
-                <p>“请补齐稳定与安全设施：未处理异常提示卡、按回合观测、只追加轨迹、前台使用统计、会话存储压缩、磁盘扫描、事件日志与孤儿目录备份后清理、脱敏诊断包；再做一次安全检查与费用保护，确保密钥不出现在页面、导出、日志和诊断包中。”</p>
-              </div>
-            </aside>
-          </div>
-          <div class="pitfall"><b>常见坑：</b>清理功能直接删数据没有备份；把对话正文或密钥写进日志 / 诊断包；观测数据反过来拖慢主流程；致命错误仍无限重试浪费费用。</div>
-        </div>
-      </article>
-
-      <!-- 15 -->
-      <article class="phase" id="stage-15">
-        <div class="phase-head">
-          <div class="phase-num">15</div>
-          <div><p class="phase-kicker">收尾</p><h3>测试、文档与发布：让成果可交付、可维护</h3></div>
-          <label class="phase-done"><input type="checkbox" data-phase="15"> 已完成</label>
-        </div>
-        <div class="phase-body">
-          <p class="mission">把前面每个阶段变成可重复的检查，把说明和实际对齐，最后打成别人拿到也能运行、升级不会丢数据的发布包。</p>
-          <div class="phase-grid">
-            <section class="steps">
-              <h4>具体操作</h4>
-              <ol>
-                <li><strong>整理验收清单：</strong>每个功能至少覆盖正常流程、异常情况、安全边界三类；保留“手动怎么点、应该看到什么”的验收步骤。</li>
-                <li><strong>补自动化检查：</strong>后台核心逻辑单元测试、类型检查、界面脚本语法检查、配色对比度与触控检查、常用接口冒烟、界面冒烟、关键交互回放；语音与跨端涉及外部环境的部分单独检查。</li>
-                <li><strong>设置自动检查：</strong>每次推送到主分支或打开合并请求时自动运行类型检查、单元测试、Web / Python 检查与集成冒烟；失败不准合并。</li>
-                <li><strong>发布前全量验收：</strong>重新跑一遍所有检查并记录真实结果；审查一遍当前基线表，按实际输出更新，不要照抄旧数字。</li>
-                <li><strong>同步说明文档：</strong><code>readme.md</code> 是面向开发者的架构、运行机制与二次开发说明并维护当前测试基线；<code>CHANGELOG.md</code> 记录版本变更与升级提示；设置内“帮助”页是面向使用者的功能说明；本说明书更新复刻阶段、基线与限制；应用内提示与错误文案里的设置路径全部核对。</li>
-                <li><strong>版本与变更记录：</strong>只改一个版本号来源，同步到程序、安装包和界面；写清本次变化、影响范围与升级注意事项。</li>
-                <li><strong>打包与冒烟：</strong>准备便携运行时和桌面壳，打出免安装目录与压缩包；在一份干净的数据目录上启动，验证首次引导、模型配置、对话、备份恢复、退出无残留。</li>
-                <li><strong>留好回退与备份：</strong>发布前备份数据；保留上一版安装包与版本号；升级说明里写清备份目录和回滚办法。</li>
-              </ol>
-            </section>
-            <aside class="side">
-              <div class="check">
-                <h4>做完后确认</h4>
-                <ul>
-                  <li>发布包在未装开发工具的环境能启动；首次没有密钥时有清楚引导。</li>
-                  <li>所有自动检查通过；手动验收清单逐项打勾；未通过项有人签字豁免或修复。</li>
-                  <li>上述说明文档（README / CHANGELOG / 帮助页 / 本说明书）与实际功能、设置名称、测试数字一致，没有互相打架。</li>
-                  <li>版本号全项目一致；变更记录说明升级注意事项和备份办法。</li>
-                  <li>旧数据升级后仍能打开；备份与恢复流程验证通过。</li>
-                </ul>
-              </div>
-              <div class="prompt">
-                <button class="copy-btn" type="button">复制</button>
-                <h4>可直接交给开发者的口令</h4>
-                <p>“请做发布收尾：补齐自动化检查并在提交时自动跑；发布前重跑全部测试并按真实结果更新基线；同步 README（开发者架构说明）、CHANGELOG、设置内帮助、项目说明书和应用内路径文案；统一版本号与变更记录；产出免安装发布包和压缩包，并在干净数据目录上完成首次启动、对话、备份恢复与退出验收。”</p>
-              </div>
-            </aside>
-          </div>
-          <div class="pitfall"><b>常见坑：</b>测试数字藏在多处文档里却从不更新，几天后互相矛盾；功能改了但设置里还写旧入口；只在一台装满开发工具的机器上试发布包；升级前不备份数据。</div>
-        </div>
-      </article>
-    </section>
-
-    <!-- ================= 5 质量 ================= -->
-    <section class="block" id="quality">
-      <div class="sec-head">
-        <p class="sec-kicker">Part 5 · Quality</p>
-        <h2>5. 质量门槛与验收基线：怎么判断“真的做完了”</h2>
-        <p class="sec-sub">质量不是最后测一次，而是每个阶段都要过的一道门。下面五道门按顺序检查。</p>
-      </div>
-
-      <h3>5.1 五道质量门</h3>
+      <h3 id="ide">IDE 工作区</h3>
       <div class="grid cols-2">
         <div class="card">
-          <h4>① 功能门</h4>
+          <h4>编辑与项目</h4>
           <ul>
-            <li>主流程能从入口一路走到结果，不依赖内部调试手段。</li>
-            <li>空状态、加载中、失败、超时、取消、刷新都有明确反馈。</li>
-            <li>说明里写的入口、按钮和开关，实际界面上都能找到。</li>
+            <li>以当前会话的文件夹为根展示文件树，支持搜索、新建、重命名、移动、删除与右键菜单。</li>
+            <li>Monaco 编辑器：多标签、拖拽拆分最多四组、方向菜单与布局预设；组焦点等快捷键见应用内「设置 → 快捷键」。</li>
+            <li>编辑 ↔ 预览双向滚动同步；Markdown、HTML 等可直接预览或导出。</li>
+            <li>保存冲突检测：文件被外部改动时会提示，不静默覆盖。</li>
           </ul>
         </div>
         <div class="card">
-          <h4>② 安全与权限门</h4>
+          <h4>工具与协作</h4>
           <ul>
-            <li>没有凭证的请求被拒绝；界面不暴露明文密钥。</li>
-            <li>沙箱外写入、密钥文件读取、危险命令被拒绝或询问。</li>
-            <li>外部网页、外部工具、插件、钩子都按不可信内容处理。</li>
-            <li>备份、诊断包、使用统计不包含不该带出的内容。</li>
-          </ul>
-        </div>
-        <div class="card">
-          <h4>③ 数据门</h4>
-          <ul>
-            <li>关闭重开后，会话、设置、知识、笔记、附件都还在。</li>
-            <li>改坏设置能回滚；删掉内容能从备份恢复。</li>
-            <li>清理类操作前有确认或备份，生成中不允许清理。</li>
-          </ul>
-        </div>
-        <div class="card">
-          <h4>④ 体验门</h4>
-          <ul>
-            <li>桌面与窄屏都不横向溢出，触控目标够大，键盘可完整操作。</li>
-            <li>浅色、深色、高对比配色可读；等待过程不抖动。</li>
-            <li>长对话不卡顿；错误提示写人话，给出下一步。</li>
-          </ul>
-        </div>
-        <div class="card card-wide">
-          <h4>⑤ 交付与维护门</h4>
-          <ul>
-            <li>自动化检查通过，发布包能在干净环境启动、关闭无残留。</li>
-            <li><code>readme.md</code>、<code>CHANGELOG.md</code>、设置帮助页、本说明书、应用内路径文案与当前功能一致。</li>
-            <li>版本号单一来源、变更记录写清升级与备份方式；旧数据升级后仍能打开。</li>
+            <li>内置终端、Git 面板、代码检查（LSP）、搜索替换、调试（Node / Python）与任务条。</li>
+            <li>AI Tab 补全与内联改写需要配置轻量模型；改写先给草稿 / 差异，确认后再应用。</li>
+            <li>审阅中心统一展示 AI 改写与文件修改，逐块处理。</li>
+            <li>文档（PDF / Word / PPT）作为标签页停靠在编辑区，可与代码并行打开。</li>
           </ul>
         </div>
       </div>
 
-      <h3>5.2 当前参考基线（2026-12-30 实测）</h3>
+      <h3 id="knowledge">阅读、笔记与知识</h3>
       <div class="table-wrap">
         <table>
-          <thead><tr><th style="width:230px">检查项</th><th style="width:190px">本次参考结果</th><th>怎么理解 / 什么时候重跑</th></tr></thead>
+          <thead><tr><th style="width:150px">功能</th><th>怎么用</th><th style="width:220px">备注</th></tr></thead>
           <tbody>
-            <tr><td>后台类型检查（严格模式，含未使用检查）</td><td>0 错误</td><td>每次改后台代码必跑快。</td></tr>
-            <tr><td>后台单元测试</td><td>1036 项通过 / 0 失败（149 个文件）</td><td>核心逻辑回归；功能或测试数量变化后更新基线，不要照抄旧数字。</td></tr>
-            <tr><td>界面脚本语法检查</td><td>155 个文件通过</td><td>每次改界面脚本必跑快；不含第三方内置库。</td></tr>
-            <tr><td>界面配色 / 对比度 / 触控检查</td><td>64 项对比度 + 触控 + 字面量棘轮检查通过</td><td>每次改样式或界面结构必跑快。</td></tr>
-            <tr><td>IDE 自动化门禁</td><td>隔离 parity 126/126（跳过 1）、IDE UX 74/74、IDE 收尾门禁 21/21（含 diff 性能预算）、快捷键单测 93/93、布局探针 PASS、流式单折叠回放 PASS</td><td>P0–P6 与 VS Code 对齐改动后必跑；历史 LOC / IDE-CI / SUS 目标仍未达成，如实记录。</td></tr>
-            <tr><td>浏览器交互实测</td><td>指令、帮助页、设置、多行输入框与项目说明书等关键场景按脚本回放验证</td><td>发布前按关键流程重跑 <code>ui_smoke.mjs</code> / <code>ui_probe.mjs</code> 与移动端检查；具体结果以当次实跑为准。</td></tr>
-            <tr><td>后台集成与 Python 侧检查</td><td>集成全量 91/91 通过（CI 运行 <code>--smoke</code> 子集）；Python pytest 4 项通过；桌面桥 / 启动器 / 检查点恢复回归纳入 CI</td><td>覆盖插件兼容、版本一致、启动器监控、常用接口与断点恢复；结果以当次运行输出为准。</td></tr>
+            <tr><td><strong>文档阅读翻译</strong></td><td>在 IDE 打开 PDF / Word / PPT；顶部切换原页 / 译页 / 版式对照，按需翻译当前页或整篇；划线可批注、查术语；右侧可停靠笔记与 AI 对话。</td><td>扫描版 PDF 先按文本层解析，没文字时用「识别扫描页」。</td></tr>
+            <tr><td><strong>笔记</strong></td><td>左侧笔记入口；支持 Markdown 编辑、版本历史、双向链接、全幅关系图谱、搜索语法与分组着色，可导出 PNG。</td><td>笔记、图谱与阅读器联动；数据在 <code>data/notes/</code>。</td></tr>
+            <tr><td><strong>知识库 / 记忆</strong></td><td>「设置 → 用户规则」写全局规则与偏好；知识库支持图谱与统一检索；对话中自动记录可撤销的用户画像。</td><td>输入框 <code>#</code> 可引用知识库、笔记与记忆。</td></tr>
+            <tr><td><strong>联网搜索</strong></td><td>在能力浮层开启联网搜索，或在输入框写 <code>#web 问题</code>；结果会附来源与引用，抓取失败时给出原因并改用摘要。</td><td>搜索服务在「设置 → 联网与检索」配置。</td></tr>
           </tbody>
         </table>
       </div>
-      <div class="callout warn">
+
+      <h3 id="work">工作台与日程</h3>
+      <div class="grid cols-2">
+        <div class="card">
+          <h4>日程与任务</h4>
+          <ul>
+            <li><strong>快速添加：</strong>在工作台输入「明天 10 点 开会」这类自然语言即可建日程；点已有日程可改时间、地点与重复规则。</li>
+            <li><strong>任务：</strong>把目标拆成步骤，写操作步骤默认停在待确认；支持暂停、重试与恢复。</li>
+            <li><strong>产物：</strong>任务生成的报告、文件与图片统一归档，可在任务详情中查看。</li>
+            <li><strong>提醒：</strong>到点可在会话写一条提醒，并弹 Windows 系统通知（登记了计划任务的提醒，程序关闭也能弹）。</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h4>自动化与专注</h4>
+          <ul>
+            <li><strong>工作流：</strong>按手动、定时或事件触发一串动作（创建任务、发通知、建日程、运行 Agent 等）。</li>
+            <li><strong>专注计时与复盘：</strong>记录专注时段，配合「使用统计」查看时间分布与场景分类。</li>
+            <li><strong>后台与关闭差异：</strong>程序关闭后，任务、工作流与日程到点提醒不会运行；只有登记了 Windows 计划任务的提醒仍会弹系统通知。</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3 id="notify">通知中心与免打扰</h3>
+      <div class="grid cols-2">
+        <div class="card">
+          <h4>铃铛与通知中心</h4>
+          <ul>
+            <li>顶栏铃铛显示未读数，点开是通知中心：按今天 / 昨天 / 更早分组，支持全部 / 未读筛选。</li>
+            <li>每条通知可点击回到对应会话或任务；右上角可「全部已读」，底部可清空全部。</li>
+            <li>保留最近 100 条在本机；同一会话短时间内重复的通知会合并并显示次数（例如 ×2）。</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h4>按事件选择通道 + 免打扰</h4>
+          <ul>
+            <li>「设置 → 语音与提醒 → 通知」用表格配置：<strong>输出完成 / 等你回答·审批 / 失败·出错 / 定时提醒</strong> × <strong>桌面横幅 / 提示音 / 通知中心</strong>。</li>
+            <li>面板内一键「免打扰」，或在设置里开启定时静默时段（支持 22:00–08:00 这类跨午夜）。</li>
+            <li>免打扰或静默期间，横幅与提示音全部暂停，但通知仍会记入通知中心；程序关闭时由计划任务弹出的提醒不受影响。</li>
+          </ul>
+        </div>
+      </div>
+      <div class="callout info">
+        <span class="ic">i</span>
+        <div><p><b>验证通知是否正常：</b>设置里点「试听」测提示音，点「发送测试通知」检查横幅与权限状态。</p></div>
+      </div>
+
+      <h3 id="mobile-ext">手机、CLI 与扩展</h3>
+      <div class="grid cols-2">
+        <div class="card">
+          <h4>手机访问</h4>
+          <p class="mini">「设置 → 手机访问」手动开启后，同一 Wi-Fi 下的手机可用浏览器打开电脑界面；使用独立 HTTPS 端口、根证书与扫码配对，叠加端到端加密。完整步骤见 <a href="#pairing">附录 C</a>。</p>
+        </div>
+        <div class="card">
+          <h4>命令行客户端</h4>
+          <p class="mini">仓库根目录 <code>gm.js</code> 可在终端连接正在运行的应用（读取 <code>data/server.json</code>），用于命令行对话或脚本调用；<code>gm --start</code> 也可启动程序。</p>
+        </div>
+        <div class="card">
+          <h4>扩展：技能 / 插件 / 外部工具</h4>
+          <p class="mini">Skills 是可复用的做事流程（<code>/skill</code> 调用）；MCP、Hooks、Python 插件用于接入外部能力，默认关闭，启用与安装前请确认来源可信；插件启用后需重启加载。</p>
+        </div>
+        <div class="card">
+          <h4>浏览器与桌面操作</h4>
+          <p class="mini">内置浏览器与电脑操作让 AI 能打开受控页面、点击与读取界面；涉及外部站点与桌面动作时同样走审批与白名单，不需要时保持关闭。</p>
+        </div>
+      </div>
+
+      <h3 id="personalize">个性化、快捷键与统计</h3>
+      <div class="grid cols-3">
+        <div class="card"><h4>外观</h4><p class="mini">「设置 → 外观与对话」可切换浅色 / 深色 / 跟随系统、字号与行高、密度、高对比度与护眼模式。</p></div>
+        <div class="card"><h4>快捷键与命令面板</h4><p class="mini"><code>Ctrl+K</code> 打开命令面板跳转设置、会话与操作；「设置 → 快捷键」可查看、改键与恢复默认，界面右下角 <kbd>?</kbd> 查看速查。</p></div>
+        <div class="card"><h4>统计与观测</h4><p class="mini">「设置 → 使用统计」看活跃时长与分类；「运行观测」按回合看重试 / 回滚 / 逐轮 token；「系统维护」看运行状态、磁盘占用并导出诊断包。</p></div>
+      </div>
+    </section>
+
+    <!-- ================= 4 数据隐私与安全 ================= -->
+    <section class="block" id="privacy" data-scope="all">
+      <div class="sec-head">
+        <p class="kicker">Part 4 · Trust &amp; Safety</p>
+        <h2>4. 数据、隐私与安全</h2>
+        <p class="sec-sub">这一章同时写给普通用户和开发者：先知道东西放在哪，再看哪些动作有边界、出问题怎么恢复。</p>
+      </div>
+
+      <h3 id="data-where">数据放在哪</h3>
+      <div class="card">
+        <p>所有用户数据都在项目目录下的 <code>data/</code> 文件夹里（可在「设置 → 系统维护」看到实际路径并打开）：</p>
+        <ul>
+          <li><strong>设置与密钥：</strong><code>config.json</code>，包含模型接口、外观、搜索、Agent 规则等。密钥只在这里，界面与配置历史会显示为 <code>***</code>。</li>
+          <li><strong>会话：</strong><code>sessions/&lt;sid&gt;/events.jsonl</code>（事实源）、<code>session_store/</code>（可重建的缓存）、<code>thread.jsonl</code>（结构化回合账本）。</li>
+          <li><strong>数据库：</strong><code>assistant.db</code> 保存用量、任务、日程、工作流、记忆索引、观测与变更账本；<code>stock.db</code> 保存模拟股市数据。</li>
+          <li><strong>内容与产物：</strong>笔记、知识库、附件、上传文件、阅读器缓存、工作流与产物、日志与撤销 / 变更快照。</li>
+          <li><strong>备份与历史：</strong><code>backups/</code>、配置历史 <code>settings_history/</code>、会话回收站 <code>trash/</code>。</li>
+        </ul>
+        <p class="mini">备份包包含知识库、会话、笔记、记忆索引、附件、任务与日程，不包含模型密钥；诊断包只含版本、环境、运行计数与最近日志，不含密钥、对话正文和附件。</p>
+      </div>
+
+      <h3 id="secrets-backup">密钥、备份与恢复</h3>
+      <div class="grid cols-2">
+        <div class="card">
+          <h4>怎么备份</h4>
+          <ol>
+            <li>进入「设置 → 系统维护 → 备份与恢复」，按提示生成本地备份。</li>
+            <li>需要迁移电脑时，也可整体复制 <code>data/</code> 目录（排除浏览器缓存等可再生产物），把目录放回新环境并确认权限。</li>
+            <li>升级只覆盖程序文件，不会动 <code>data/</code>；不要执行 <code>git clean -x</code>，那会删掉被忽略的数据目录。</li>
+          </ol>
+        </div>
+        <div class="card">
+          <h4>怎么恢复与回滚</h4>
+          <ul>
+            <li><strong>整包恢复：</strong>在备份与恢复页选择已有备份；恢复前会自动再做一份安全备份。</li>
+            <li><strong>只回滚配置：</strong>系统维护 → 配置历史，选择某条看差异并还原；API 密钥不会被历史里的 <code>***</code> 覆盖。</li>
+            <li><strong>会话误删：</strong>已删除会话进入回收站，可在保留期内恢复。</li>
+            <li><strong>文件改错：</strong>在变更审阅卡或撤销记录里撤回；终端 / Git 改动需自行用 Git 或备份恢复。</li>
+          </ul>
+        </div>
+      </div>
+      <div class="callout danger">
         <span class="ic">!</span>
-        <div><p><b>为什么强调“参考基线”：</b>项目一改功能，测试数量和文件数量就会变。说明书、README 里写死的数字很容易过期。正确做法是只保留一份“当前真实基线”，并在发布前按检查输出更新；历史变更记录里的旧数字只当历史，不要当成现状。</p></div>
+        <div><p><b>最重要的安全事实：</b>模型 API Key 在 <code>data/config.json</code> 中明文保存，没有额外加密。不要把 <code>data/</code> 目录发给别人，不要在公共电脑上留下数据；在公共电脑使用后请退出并清理本机数据。</p></div>
       </div>
 
-      <h3>5.3 发布前检查顺序</h3>
-      <div class="card">
-        <ol>
-          <li><strong>备份数据目录</strong>：至少确认备份文件能打开，恢复过一次。</li>
-          <li><strong>跑自动化检查</strong>：类型检查、单元测试、界面语法与样式检查、集成冒烟、界面冒烟。</li>
-          <li><strong>走一遍人工主流程</strong>：首次配置模型 → 对话 → 停止 / 继续 → 选目录 → 改文件并撤销 → 阅读并翻译 → 记笔记 → 排日程 → 手机配对 → 备份恢复。</li>
-          <li><strong>检查文档同步</strong>：README / CHANGELOG、设置帮助、本说明书、应用内路径文案与当前功能一致。</li>
-          <li><strong>确认版本与变更记录</strong>：版本号统一、变更记录写清升级与备份提示。</li>
-          <li><strong>打包冒烟</strong>：干净目录启动、关闭无残留、升级不覆盖数据目录。</li>
-        </ol>
-      </div>
-    </section>
-
-    <!-- ================= 6 维护 ================= -->
-    <section class="block" id="maintain">
-      <div class="sec-head">
-        <p class="sec-kicker">Part 6 · Maintenance</p>
-        <h2>6. 长期维护：让项目不老、不散、不越改越乱</h2>
-        <p class="sec-sub">软件不是做完就结束。真正决定它能不能长期使用的，是下面这些维护规则和习惯。</p>
-      </div>
-
-      <h3>6.1 一次改动要同步的地方</h3>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th style="width:220px">你改了什么</th><th>必须同步检查</th></tr></thead>
-          <tbody>
-            <tr><td>新增或改名一个功能</td><td>界面入口、设置项名称、设置内帮助页、README（架构与测试基线）、本说明书、测试与验收清单。</td></tr>
-            <tr><td>调整设置页结构或名称</td><td>全应用搜索旧页面名 / 旧入口提示（错误提示、提示条、按钮说明、注释、帮助页、README）；设置跳转目标仍然有效。</td></tr>
-            <tr><td>新增或删除输入指令 / 工具 / 子代理</td><td>输入菜单、能力浮层、设置项、帮助页、README、本说明书的附录速查、相关提示词。</td></tr>
-            <tr><td>新增文件格式或权限类型</td><td>沙箱允许 / 禁止规则、审批档位、安全说明、备份 / 诊断包含范围。</td></tr>
-            <tr><td>改测试或发布流程</td><td>当前基线数字、README 测试基线、本说明书质量章节；只写真实跑出的结果。</td></tr>
-            <tr><td>删掉一个功能或数据</td><td>是否还有旧入口、旧数据迁移、旧说明；确认用户知道数据怎么处理。</td></tr>
-          </tbody>
-        </table>
-      </div>
-
-      <h3>6.2 本项目真实踩过的坑（复刻时提前避开）</h3>
-      <div class="grid cols-2">
-        <div class="card"><h4>坑 1：设置改名后，全应用到处是旧路径</h4><p class="mini">设置页改版后，错误提示、提示气泡和注释仍写着旧页面名，用户按提示找不到入口。建议：把页面名称与入口集中维护，改一次就全局搜索旧名。</p></div>
-        <div class="card"><h4>坑 2：说明文档数字互相打架</h4><p class="mini">同一套测试数在不同章节写了好几个值，最后没人知道哪个真。建议：基线只放一处，其他位置引用它；发布前实测更新。</p></div>
-        <div class="card"><h4>坑 3：以为关掉开关就完全看不到文件</h4><p class="mini">助手开关和文件夹目录是两件事；只关开关但目录还在，仍会以只读方式读取文件。建议：界面上把四种状态讲清楚，并提醒“要完全禁止读取必须同时清空目录”。</p></div>
-        <div class="card"><h4>坑 4：手动停止 / 断网后被当成彻底结束</h4><p class="mini">长任务被中断后没有入口接着做，或重试把已完成步骤又做一遍。建议：保留后台任务与断点状态，提供继续入口，并把已完成工具操作摘要带给模型。</p></div>
-        <div class="card"><h4>坑 5：只在某个阶段开了权限，后面忘记收</h4><p class="mini">脚本写入、外部工具、钩子、浏览器 / 桌面操作一旦默认打开，风险会一直存在。建议：危险能力全部默认关闭；需要时显式打开并提示适用场景。</p></div>
-        <div class="card"><h4>坑 6：清理功能没有退路</h4><p class="mini">压缩、清日志、删会话若直接删除，会无法恢复。建议：先检查、再确认、写回前自动备份；正在生成时拒绝清理。</p></div>
-        <div class="card"><h4>坑 7：为了“整洁”过早大改目录</h4><p class="mini">功能还没稳定就批量改文件位置，会让历史问题难以排查、改动冲突变多。建议：先让模块边界和测试稳住，只在确实阻碍维护时拆分。</p></div>
-        <div class="card"><h4>坑 8：发布包只在开发机上测</h4><p class="mini">开发机装了一堆依赖，容易掩盖缺包问题。建议：在干净数据目录、接近普通用户的环境下验证首次启动、模型配置、备份恢复与退出。</p></div>
-      </div>
-
-      <h3>6.3 项目出问题时的固定处理顺序</h3>
-      <div class="card">
-        <ol>
-          <li><strong>先止损：</strong>停止当前任务；不要继续点删除或覆盖；需要时复制一份数据目录备份。</li>
-          <li><strong>复现并记录：</strong>写清从哪个入口、点了什么、看到了什么、报错原文是什么。</li>
-          <li><strong>看三类证据：</strong>界面错误提示与结束原因 → 运行观测（是否重试 / 回滚 / 续跑）→ 存储与运行状态、最近事件。</li>
-          <li><strong>先尝试可逆修复：</strong>配置历史回滚、撤销文件改动、恢复对话原文、从备份恢复。</li>
-          <li><strong>再找根本原因：</strong>要求开发者先给根因与证据，再给最小修复方案，不直接大改。</li>
-          <li><strong>修完必须验证：</strong>补一条能防止同样问题再出现的检查或验收步骤，并同步文档。</li>
-        </ol>
-      </div>
-
-      <h3>6.4 复刻完成后，什么算“真正交付”</h3>
-      <div class="callout">
-        <span class="ic">✓</span>
-        <div>
-          <p>不是代码能跑就算完成，而是：一个不懂代码的人拿到发布包能启动、能配模型、能完成主流程；遇到错误有中文解释和下一步；数据能备份恢复；危险操作有边界；说明书和界面说的是同一件事；下一任开发者能按阶段继续迭代。</p>
-        </div>
-      </div>
-    </section>
-
-    <!-- ================= 附录 ================= -->
-    <section class="block" id="appendix">
-      <div class="sec-head">
-        <p class="sec-kicker">Appendix</p>
-        <h2>附录：速查表、口令与边界</h2>
-        <p class="sec-sub">需要时翻这里，不用一次记住所有细节。</p>
-      </div>
-
-      <h3 id="terms">A. 大白话术语表</h3>
-      <div class="table-wrap small-table">
-        <table>
-          <thead><tr><th style="width:170px">词</th><th>用大白话理解</th></tr></thead>
-          <tbody>
-            <tr><td><strong>前端 / 界面</strong></td><td>你看到、点击、输入的部分，运行在应用窗口里。</td></tr>
-            <tr><td><strong>后端 / 后台服务</strong></td><td>在背后真正保存数据、调用模型、执行工具的程序，不直接给你看。</td></tr>
-            <tr><td><strong>入口 / 网关</strong></td><td>所有访问统一经过的门厅；检查来路后再转交给内部服务。本项目有两道受控入口：本机浏览器 / 命令行走“统一网关”，手机走按需开启的“手机访问网关”。</td></tr>
-            <tr><td><strong>接口</strong></td><td>两个程序约定好的“传话方式”；界面通过它让后台做事。</td></tr>
-            <tr><td><strong>模型接口</strong></td><td>你购买的或自己搭建的 AI 服务地址与钥匙；产品不自带模型。</td></tr>
-            <tr><td><strong>上下文</strong></td><td>这一次回答前，模型能看到的所有材料总量；太多会装不下，需要压缩。</td></tr>
-            <tr><td><strong>流式输出</strong></td><td>模型边想边回，界面像打字一样逐步出现。</td></tr>
-            <tr><td><strong>沙箱目录</strong></td><td>给助手划定的工作文件夹；写文件只能在里面进行。</td></tr>
-            <tr><td><strong>审批档位</strong></td><td>决定哪些动作直接做、哪些必须先问你。</td></tr>
-            <tr><td><strong>撤销快照</strong></td><td>文件改动前后各存一份内容，用来撤回。</td></tr>
-            <tr><td><strong>子代理</strong></td><td>主助手临时派出的专门角色，有独立任务与权限。</td></tr>
-            <tr><td><strong>技能包</strong></td><td>一份可复用的做事流程说明书；命中时才展开细节。</td></tr>
-            <tr><td><strong>外部工具 / 插件 / 钩子</strong></td><td>从外部接入的能力或插入流程的脚本；可能带来风险，所以默认关闭或需确认。</td></tr>
-            <tr><td><strong>本地混合模式</strong></td><td>把摘要等小任务交给本地或便宜的小模型，节省费用。</td></tr>
-            <tr><td><strong>诊断包</strong></td><td>一份脱敏的问题排查资料，不含密钥、对话正文和附件。</td></tr>
-          </tbody>
-        </table>
-      </div>
-
-      <h3 id="commands">B. 输入框指令速查（12 条）</h3>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th style="width:130px">指令</th><th style="width:150px">类型</th><th>作用与规则</th></tr></thead>
-          <tbody>
-            <tr><td><code>/polish</code></td><td>AI · 需要内容</td><td>轻改输入：补指代与产出，保留原话；直接替换输入，可撤销。</td></tr>
-            <tr><td><code>/deep</code></td><td>AI · 需要内容</td><td>深度具体化：写法 <code>/deep 内容</code>；先给预览，确认后再应用；预览里可点「再具体一点」保留上一版结构，补齐缺失的功能维度、异常边界与测试/验收（最多两遍）。</td></tr>
-            <tr><td><code>/translate</code></td><td>AI · 需要内容</td><td>翻译：写法 <code>/translate [目标语言] 文本</code>；不写语言默认英文。</td></tr>
-            <tr><td><code>/skill</code></td><td>Skill · 组合指令</td><td>写法 <code>/skill &lt;skill-id 或名称&gt; [补充说明]</code>：输入 <code>/skill </code> 弹出全部启用 Skill 并可按前缀补全；选中后接着写补充说明，或单独调用不带说明。后端按 id / 名称锁定对应 Skill 并要求先 <code>skill_read</code>，覆盖全部 Skill 且不增加单条指令。</td></tr>
-            <tr><td><code>/clear</code></td><td>本地 · 无参数</td><td>清空当前会话对话，保留会话条目与标题；弹危险确认框；生成中 / 空会话 / 带参数不执行。</td></tr>
-            <tr><td><code>/new</code></td><td>本地 · 无参数</td><td>新建空白会话；发第一条消息时才真正写入会话列表。</td></tr>
-            <tr><td><code>/compact</code></td><td>本地 · 无参数</td><td>弹出确认后压缩较早历史；取消不执行。</td></tr>
-            <tr><td><code>/continue</code></td><td>本地 · 无参数</td><td>像普通消息一样发送英文 <code>Continue</code>，接着当前上下文完成任务；断网 / 余额不足 / 手动暂停 / 已完成都可用。</td></tr>
-            <tr><td><code>/kb</code></td><td>本地 · 无参数</td><td>打开知识库 / 记忆图谱。</td></tr>
-            <tr><td><code>/settings</code></td><td>本地 · 无参数</td><td>打开设置。</td></tr>
-            <tr><td><code>/help</code></td><td>本地 · 无参数</td><td>打开设置里的「帮助」（功能说明），查看用户层面的全部功能说明。</td></tr>
-            <tr><td><code>/theme</code></td><td>本地 · 无参数</td><td>切换主题：浅色 → 深色 → 跟随系统。</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <div class="callout note">
-        <span class="ic">#</span>
-        <div><p><b><code>#</code> 引用：</b>在输入框打 <code>#</code> 可选择当前文件 / 选区 / 终端输出 / 未提交改动 / 诊断问题 / 规则文件 / 沙箱文件与文件夹 / 按问题召回代码 / 知识库 / 笔记 / 记忆 / 历史对话。<code>#web 问题</code> 强制本轮联网；<code>#web &lt;URL&gt; 问题</code> 直接读该页；<code># 标题</code> 按普通 Markdown 标题处理。指令必须写在输入框最开头；未知指令按普通消息发送。</p></div>
-      </div>
-
-      <h3 id="safety">C. 权限与审批速查</h3>
+      <h3 id="permissions">权限与审批速查</h3>
+      <p>Agent 能做什么，取决于「Agent 开关 + 是否选了沙箱目录 + 审批档位」三件事同时生效：</p>
       <div class="table-wrap">
         <table>
           <thead><tr><th>状态</th><th>能读文件？</th><th>能改文件？</th><th>能跑命令？</th></tr></thead>
@@ -1548,7 +744,7 @@ footer .foot-inner{max-width:880px;margin:0 auto}
           </tbody>
         </table>
       </div>
-      <div class="grid cols-4">
+      <div class="grid cols-4" style="margin-top:12px">
         <div class="card"><h4>手动审批</h4><p class="mini">每次写入与执行命令前都问；适合陌生项目。</p></div>
         <div class="card"><h4>自动审批</h4><p class="mini">普通新建、编辑、只读 / 普通命令放行；删除、移动、覆盖、安装、联网、破坏性版本操作才问。</p></div>
         <div class="card"><h4>完全访问</h4><p class="mini">放宽命令限制但仍限沙箱内写入；高危版本操作仍确认；只给可信任务用。</p></div>
@@ -1556,196 +752,727 @@ footer .foot-inner{max-width:880px;margin:0 auto}
       </div>
       <div class="callout danger">
         <span class="ic">!</span>
-        <div><p><b>要完全禁止助手读取本机文件，必须同时做到两件事：关闭 Agent 开关，并在 Agent 设置里点“清空目录”。</b>只关开关但目录还留着，助手仍能以只读方式读取文件。</p></div>
+        <div><p><b>要完全禁止助手读取本机文件，必须同时做到两件事：</b>关闭 Agent 开关，并在 Agent 设置里点「清空目录」。只关开关但目录还留着，助手仍能以只读方式读取文件。</p></div>
       </div>
 
-      <h3 id="mobile">D. 手机配对步骤</h3>
+      <h3 id="safety-rules">安全红线：五条建议</h3>
+      <div class="grid cols-2">
+        <div class="card"><h4>只给必要的目录</h4><p class="mini">不要把整个硬盘、桌面或包含密钥 / 密码的目录设为沙箱；不同项目分开选目录。</p></div>
+        <div class="card"><h4>敏感文件不交给 AI</h4><p class="mini">密钥文件（<code>.env</code>、私钥、<code>.ssh</code> 等）默认拒读，但不要主动把凭据贴进对话或文件。</p></div>
+        <div class="card"><h4>不确定就用手动审批</h4><p class="mini">陌生项目、生产配置或不可逆操作先用手动审批；确认能力后再切自动审批。</p></div>
+        <div class="card"><h4>第三方扩展先看来源</h4><p class="mini">MCP、插件、钩子可能执行外部代码或访问网络，默认关闭；只启用你信任来源的扩展。</p></div>
+      </div>
+    </section>
+
+    <!-- ================= 5 FAQ ================= -->
+    <section class="block" id="faq" data-scope="user">
+      <div class="sec-head">
+        <p class="kicker">Part 5 · FAQ</p>
+        <h2>5. 常见问题与排障</h2>
+        <p class="sec-sub">先看这里能解决大部分「第一次用」的问题；需要更细的运行数据时，再去「设置 → 运行观测 / 系统维护」。</p>
+      </div>
+      <div class="faq-grid">
+        <div class="faq-item"><h4>打开后提示未配置模型 / 不能对话</h4><p>前往「设置 → 模型接入」填写接口地址、模型名与 API Key；确认地址协议（OpenAI 兼容 / Anthropic 原生）和网络可达。填写前程序不会向你发送任何对话内容。</p></div>
+        <div class="faq-item"><h4>回答到一半中断、提示超时或余额不足</h4><p>先检查接口余额与网络。已生成的部分会保留，可用 <code>/continue</code> 或「继续」接着做；长任务可查看该轮过程折叠里的重试记录。断线后程序会自动恢复或续跑。</p></div>
+        <div class="faq-item"><h4>程序关了，提醒还会响吗？</h4><p>「提醒任务」如果开启了系统通知，会登记到 Windows 计划任务，程序关闭也能弹；日程到点提醒、工作台任务与自动化工作流都需要程序运行。</p></div>
+        <div class="faq-item"><h4>手机打不开电脑上的页面</h4><p>确认在「设置 → 手机访问」手动开启了开关；手机与电脑在同一 Wi-Fi；按页面提示安装根证书；仍连不上时在电脑点「添加防火墙规则」（只放行本地子网）。不要用 ping 判断，直接用手机浏览器打开地址。</p></div>
+        <div class="faq-item"><h4>AI 改错了文件怎么办？</h4><p>打开变更审阅卡或右侧检查器「变更」，看差异后点撤销即可恢复；写入前留有快照。终端、外部编辑器或 Git 命令产生的改动不在撤销账本内，请用 Git 或备份恢复。</p></div>
+        <div class="faq-item"><h4>找不到很早以前问过的问题</h4><p>点聊天区左侧时间线的列表按钮打开「对话大纲」；它收录整段会话的提问索引，可按编号定位并直接跳回任意旧提问，不再只显示最近几条。</p></div>
+        <div class="faq-item"><h4>通知太多，或者不想被打扰</h4><p>打开通知中心面板，关闭上方「免打扰」旁的开关即可一键静默；也可在「设置 → 语音与提醒 → 通知」里按事件选择通道，并开启定时静默时段。免打扰期间通知仍会保留在通知中心。</p></div>
+        <div class="faq-item"><h4>扫描版 PDF 读不出文字</h4><p>扫描 PDF 没有文本层时默认只能按空文本处理，在阅读器里手动触发「识别扫描页」；识别最多处理 60 页，超过请拆分文档。</p></div>
+        <div class="faq-item"><h4>安装了插件 / 打开 MCP 却没有生效</h4><p>MCP、Hooks、Python 插件默认关闭；启用或安装后需要重启程序加载。检查扩展来源与配置后，到对应设置页确认开关已保存。</p></div>
+        <div class="faq-item"><h4>升级程序会丢会话和数据吗？</h4><p>不会。升级只覆盖程序文件，<code>data/</code> 目录保留；但不要执行 <code>git clean -x</code> 或删除数据目录。跨电脑迁移前先做备份。</p></div>
+        <div class="faq-item"><h4>界面卡顿或怀疑出问题</h4><p>先看「设置 → 运行观测」里的当前会话回合与流事件；再看「系统维护 → 运行状态 / 磁盘占用」。需要求助时导出脱敏诊断包，里面不含密钥与对话正文。</p></div>
+        <div class="faq-item"><h4>为什么磁盘占用越来越大？</h4><p>会话事件日志、模型轨迹、撤销快照、阅读缓存与备份会累积。到「设置 → 系统维护」查看磁盘占用，并按提示压缩会话存储或清理可回收事件日志（会先备份）。</p></div>
+      </div>
+    </section>
+
+    <!-- ================= 技术说明分隔 ================= -->
+    <div class="divider" id="tech-start" data-scope="all">
+      <p class="kicker">Part II · Technical Reference</p>
+      <h2>技术说明：写给开发者与维护者</h2>
+      <p>下面从架构、核心机制、数据存储、安全模型到开发发布逐层说明。普通用户可以到此为止；需要判断实现是否可信、排查问题或二次开发时再继续读。</p>
+    </div>
+
+    <!-- ================= 6 系统架构 ================= -->
+    <section class="block" id="architecture" data-scope="tech">
+      <div class="sec-head">
+        <p class="kicker">Part 6 · Architecture</p>
+        <h2>6. 系统架构</h2>
+        <p class="sec-sub">先记一张图：本机访问走统一网关，手机访问走按需开启的独立网关，两类入口后面是同一个 Bun/TS 常驻后端；Electron 只管外壳，Python 只在需要时起子进程。</p>
+      </div>
+
+      <h3 id="arch-map">全景图</h3>
+      <div class="arch-map" aria-label="系统分层结构图">
+        <div class="arch-layer">
+          <div class="arch-tag">入口与外壳</div>
+          <div class="arch-boxes">
+            <div class="arch-box"><b>Electron 壳（desktop/）</b><span>主进程、托盘、启动器、窗口控制、内置浏览器 WebContentsView；只负责启动与外壳，不做业务决策</span></div>
+            <div class="arch-box"><b>迁移网关（gateway）</b><span>本机对外端口；校验 token 并注入上游鉴权头，静态 / 分享 / 图卡透传，零业务逻辑</span></div>
+            <div class="arch-box"><b>手机访问网关（按需）</b><span>设置里手动开启；独立 HTTPS 端口 + 本地 CA + WebSocket 端到端加密，路由白名单</span></div>
+            <div class="arch-box"><b>访问端</b><span>Electron 窗口、本机浏览器、CLI gm.js、手机浏览器（web/m）</span></div>
+          </div>
+        </div>
+        <div class="arch-arrow">↓</div>
+        <div class="arch-layer">
+          <div class="arch-tag">单一后端</div>
+          <div class="arch-boxes">
+            <div class="arch-box core"><b>HTTP 接入层（api/）</b><span>Bun.serve、路由注册、Host / Origin / X-Auth-Token 校验、静态资源、SSE</span></div>
+            <div class="arch-box core"><b>领域层（domain/）</b><span>对话与上下文、LLM、Agent 工具 / 审批 / 沙箱、计划 / 验收 / 子代理、记忆 / 知识 / 搜索、IDE / 变更、调度 / 工作台、通知</span></div>
+            <div class="arch-box core"><b>共享层（packages/shared）</b><span>路径常量（DATA_DIR 等）、通用类型与纯工具、版本单一源</span></div>
+            <div class="arch-box"><b>前端（web/）</b><span>原生 HTML / CSS / JS，无构建；core + feature-loader 按需懒加载；只通过 HTTP / SSE 通信</span></div>
+          </div>
+        </div>
+        <div class="arch-arrow">↓</div>
+        <div class="arch-layer">
+          <div class="arch-tag">数据与外部</div>
+          <div class="arch-boxes">
+            <div class="arch-box"><b>本地数据（data/）</b><span>事件日志、会话缓存、JSON 配置、Markdown、附件与 SQLite（assistant.db / stock.db）</span></div>
+            <div class="arch-box"><b>Python 子进程</b><span>插件 ABI（按需求启动，单行 JSON 协议）、语义检索宿主 embed_host、debugpy</span></div>
+            <div class="arch-box"><b>外部服务</b><span>模型 API（OpenAI 兼容 / Anthropic）、搜索服务商、网页与外部工具</span></div>
+          </div>
+        </div>
+        <div class="arch-side">
+          <div class="arch-tag">横切边界</div>
+          <div class="arch-boxes">
+            <div class="arch-box warnbox"><b>文件夹沙箱</b><span>写只允许在选定目录内；秘密文件默认拒读</span></div>
+            <div class="arch-box warnbox"><b>审批与 Guardian</b><span>手动 / 自动 / 完全访问 / 自定义规则；危险命令与灰区动作拦截或询问</span></div>
+            <div class="arch-box warnbox"><b>变更账本 + 撤销</b><span>WriteService 登记 ChangeSet 与快照，支持差异审阅与回滚</span></div>
+            <div class="arch-box warnbox"><b>外部内容不可信</b><span>工具结果 / 网页 / MCP 包 <code>&lt;untrusted_data&gt;</code> 边界</span></div>
+          </div>
+        </div>
+      </div>
+
+      <h3 id="arch-layers">分层与模块职责</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th style="width:120px">层</th><th style="width:260px">位置</th><th>职责</th><th style="width:210px">约束</th></tr></thead>
+          <tbody>
+            <tr><td><strong>窗口壳</strong></td><td><code>desktop/</code>（main.js、launcher.js、builtin-browser.js）</td><td>单实例窗口、托盘、启动器、内置浏览器、窗口状态与系统对话框；拉起并监控 TS 后端与网关。</td><td>不做业务决策；通过 HTTP / 文件与后端交互。</td></tr>
+            <tr><td><strong>迁移网关</strong></td><td><code>ts/apps/gateway/src/index.ts</code></td><td>本机对外端口；校验 token、替换鉴权头后转发；静态 / 分享 / 图卡透传。</td><td>零业务逻辑、不 import domain；上游失败报 502。</td></tr>
+            <tr><td><strong>HTTP 接入层</strong></td><td><code>ts/apps/server/src/{index,http,router,static}.ts</code> + <code>api/*.ts</code></td><td>路由注册（副作用 import）、Host / Origin / token 校验、参数解析、JSON / SSE / 静态响应。</td><td>不持有业务状态；业务逻辑下沉 domain。</td></tr>
+            <tr><td><strong>领域层</strong></td><td><code>ts/apps/server/src/domain/</code>（含 chat/、agent/、llm/、mobile/、changes/、share/、stock/）</td><td>会话与回合、上下文与压缩、工具与审批、计划与验收、子代理、记忆 / 知识 / 搜索、IDE / 变更、调度 / 工作台 / 通知。</td><td>被 api 调用；不反向 import api；纯函数独立模块便于单测。</td></tr>
+            <tr><td><strong>共享层</strong></td><td><code>ts/packages/shared/src/</code></td><td>路径常量（DATA_DIR、SESSIONS_ROOT 等）、通用类型与纯工具。</td><td>不依赖上层业务。</td></tr>
+            <tr><td><strong>前端</strong></td><td><code>web/</code></td><td>原生 HTML / CSS / JS；全局脚本 + feature-loader 懒加载；UI 组件与富媒体渲染。</td><td>不直接访问文件系统；状态以服务端落库为准。</td></tr>
+            <tr><td><strong>Python 生态</strong></td><td><code>app/</code>、<code>ts/tools/embed_host.py</code></td><td>插件 ABI 注册、本地向量宿主、被调试进程（debugpy）。</td><td>只能由 TS 按需 spawn；无 Python HTTP 服务。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 id="arch-lifecycle">进程与启动链路</h3>
       <div class="card">
-        <ol>
-          <li><strong>手动开启：</strong>设置 → 手机访问 → 打开开关。主服务仍只监听本机；手机走独立 HTTPS 端口并叠加应用层端到端加密。</li>
-          <li><strong>安装证书：</strong>手机浏览器打开页面给出的 <code>https://IP:端口/ca.crt</code>，按提示安装根证书（首次提示不安全时选择继续）。</li>
-          <li><strong>生成二维码：</strong>电脑点“生成二维码”，有效期 5 分钟。</li>
-          <li><strong>扫码配对：</strong>手机扫码后，电脑弹出待确认设备与 6 位校验码，与手机显示一致再点“允许”。</li>
-          <li><strong>连不上：</strong>先在电脑点“添加防火墙规则”（只放行本子网）；不要用 ping 判断连通，直接用手机浏览器打开地址。</li>
-          <li><strong>不用时关闭：</strong>可查看已配对设备、逐台或全部吊销、设置有效期、重置桌面身份和查看最近审计。</li>
+        <ol class="steps">
+          <li><b>启动入口</b><span class="mini"><code>Galgame_monster.bat</code> 启动 Electron 与 <code>desktop/main.js</code>；主进程获取单实例锁后调用启动器。</span></li>
+          <li><b>启动器拉起两个进程</b><span class="mini">清理残留 <code>data/server.json</code>，定位 Bun 并检查 <code>ts/node_modules</code>；先生成 token 并启动 TS 后端（<code>GM_PORT=0</code> 由系统分配内部端口），再启动迁移网关（指定上游端口与 token）；等待双方打印 serving 后写 <code>data/server.json</code> 与 <code>data/app_port.txt</code>。</span></li>
+          <li><b>后端初始化顺序</b><span class="mini">进程异常保护 → 首屏模式重置 → 工作台任务恢复（上次未跑完的转暂停）→ 调度 / 自动备份 / 工作流 tick → 监听 HTTP → 延迟执行维护（语音预热、设置迁移、Skill 播种、记忆索引、插件能力、崩溃恢复、缓存清理）。</span></li>
+          <li><b>存活与退出</b><span class="mini">启动器每 2 秒检查两个子进程，异常退出按原端口 / token 自动重启一次；退出时后端先刷活跃检查点与会话缓存；桌面端关闭窗口默认隐藏到托盘，退出前若有活跃生成会确认并保存断点。</span></li>
         </ol>
       </div>
-
-      <h3 id="final-check">E. 复刻总验收清单</h3>
-      <div class="stage-tools">
-        <span class="progress-chip" id="finalProgress">验收进度：0 / 24</span>
-        <span class="progress-chip">勾选状态会保存在当前浏览器</span>
-      </div>
-      <div class="checklist" id="finalChecklist">
-        <label><input type="checkbox" data-final="0">窗口能双击打开、关闭无残留</label>
-        <label><input type="checkbox" data-final="1">本机只有一个对外入口且必需访问凭证；手机访问必须手动开启并独立加密</label>
-        <label><input type="checkbox" data-final="2">会话、设置、笔记、附件重启后仍存在</label>
-        <label><input type="checkbox" data-final="3">备份、恢复、配置回滚可用</label>
-        <label><input type="checkbox" data-final="4">能配置模型并流式问答、停止、续接</label>
-        <label><input type="checkbox" data-final="5">12 条指令、<code>#</code> 引用、<code>#web</code> 正常</label>
-        <label><input type="checkbox" data-final="6"><code>/clear</code> 有危险确认，<code>/continue</code> 发送 Continue</label>
-        <label><input type="checkbox" data-final="7">能力浮层各开关生效并可保存</label>
-        <label><input type="checkbox" data-final="8">四种 Agent 状态行为与附录 C 一致</label>
-        <label><input type="checkbox" data-final="9">沙箱外写入、密钥读取、危险命令被拦</label>
-        <label><input type="checkbox" data-final="10">文件改动可看差异、可保留、可撤销</label>
-        <label><input type="checkbox" data-final="11">长任务有计划、验收、续跑与上限</label>
-        <label><input type="checkbox" data-final="12">IDE 编辑、保存、冲突、终端正常</label>
-        <label><input type="checkbox" data-final="13">PDF 阅读 / 翻译 / 术语 / 扫描页识别正常</label>
-        <label><input type="checkbox" data-final="14">笔记自动保存、旁注与划词问答正常</label>
-        <label><input type="checkbox" data-final="15">记忆 / 知识库 / 统一检索可用</label>
-        <label><input type="checkbox" data-final="16">工作台日程、任务、产物、自动化可用</label>
-        <label><input type="checkbox" data-final="17">子代理、工作流、脚本与隔离可用</label>
-        <label><input type="checkbox" data-final="18">技能包、插件、外部工具、钩子、电脑操作按边界工作</label>
-        <label><input type="checkbox" data-final="19">手机手动开启、配对、加密、关闭正常</label>
-        <label><input type="checkbox" data-final="20">观测、统计、诊断、存储清理可用</label>
-        <label><input type="checkbox" data-final="21">自动检查通过，发布包在干净环境可运行</label>
-        <label><input type="checkbox" data-final="22">README / CHANGELOG / 帮助页 / 本说明书 / 应用文案一致</label>
-        <label><input type="checkbox" data-final="23">版本号统一，变更记录与备份提示齐全</label>
+      <div class="callout info">
+        <span class="ic">i</span>
+        <div><p><b>运行时文件：</b><code>data/server.json</code>（端口与 token，排障勿外传）、<code>data/app_port.txt</code>、<code>data/app.log</code>（超 8MB 启动轮转）、<code>data/runtime-errors.log</code>；TS 默认监听 <code>127.0.0.1:52666</code>（单独启动时可改），日常由启动器分配内部随机端口。</p></div>
       </div>
 
-      <h3 id="dev-commands">F. 给开发者的常用口令（你可以直接转交）</h3>
+      <h3 id="arch-request">请求入口与鉴权</h3>
+      <div class="flow">
+        <div class="flow-step"><em>1</em><b>前端发起请求</b><span>页面注入 <code>window.__TOKEN__</code>，所有 <code>/api/*</code> 请求带 <code>X-Auth-Token</code>。</span></div>
+        <div class="flow-step"><em>2</em><b>统一网关校验</b><span>本机浏览器 / CLI 走统一网关；网关只认启动器生成的 token，剥离客户端 token 并注入上游 token 后转发。</span></div>
+        <div class="flow-step"><em>3</em><b>后端二次校验</b><span>仅监听 127.0.0.1；校验 Host（防 DNS rebinding）、Origin 同源、<code>X-Auth-Token</code>；OPTIONS 统一 403。</span></div>
+        <div class="flow-step"><em>4</em><b>路由与响应</b><span>router 按 method + path 分发到 api 处理器；JSON、SSE（<code>/api/chat</code>、<code>/api/ide/search/stream</code>）或静态资源。</span></div>
+      </div>
+      <ul>
+        <li><strong>手机访问</strong>不经过迁移网关：在 TS 进程内按需启动独立 HTTPS 监听（默认端口 57890），设备需配对并签名敏感接口，WebSocket 走 ECDH → HKDF → AES-256-GCM 端到端加密。</li>
+        <li><strong>URL 即凭证</strong>：<code>/share/*</code>、<code>/share/export/*</code> 以不可猜 URL 为凭证（iframe 无法带 token），仍校验 Host 与文件名规则。</li>
+        <li><strong>CLI</strong>：<code>gm.js</code> 读取 <code>data/server.json</code> 连接正在运行的应用，走同一套网关与鉴权。</li>
+      </ul>
+    </section>
+
+    <!-- ================= 7 核心机制 ================= -->
+    <section class="block" id="mechanisms" data-scope="tech">
+      <div class="sec-head">
+        <p class="kicker">Part 7 · How it works</p>
+        <h2>7. 核心机制</h2>
+        <p class="sec-sub">这一章回答「为什么它能这样工作」：流式与恢复、上下文与缓存、工具安全、编排、知识检索、前端渲染。改代码前先看对应小节。</p>
+      </div>
+
+      <h3 id="chat-engine">对话回合与断线恢复</h3>
       <div class="card">
-        <p class="mini">以下命令是给开发执行者用的，不需要你亲自输入；它们对应“启动、自检、检查界面、打包”等动作。</p>
         <ul>
-          <li><strong>源码启动：</strong>在项目根目录运行 <code>runtime\bun\bun.exe desktop\main.js</code>（或双击 <code>Galgame_monster.bat</code>）；需先准备好 Python 虚拟环境（仅插件/调试用）、在 <code>ts/</code> 执行 <code>bun install</code>、在 <code>desktop/</code> 执行 <code>npm install</code>。</li>
-          <li><strong>发布版启动：</strong>双击 <code>Galgame_monster.bat</code>。</li>
-          <li><strong>后台自检：</strong><code>cd ts</code> 后运行 <code>bunx tsc --noEmit --noUnusedLocals --noUnusedParameters</code>、<code>bun test tests/unit</code>。</li>
-          <li><strong>界面静态检查：</strong>在项目根目录运行 <code>node scripts/check_web_syntax.mjs</code>、<code>node scripts/check_ui_tokens.mjs</code>。</li>
-          <li><strong>本地接口冒烟：</strong><code>cd ts</code> 后运行 <code>bun run tools/run_integration.ts --smoke</code>。</li>
-          <li><strong>界面冒烟：</strong>应用运行时运行 <code>node scripts/ui_smoke.mjs --url &lt;本机地址&gt;/</code>。</li>
-          <li><strong>构建发布包：</strong>准备便携运行时与桌面壳后运行 <code>.\.venv\Scripts\python.exe scripts\build_release.py</code>；需要在包内附带语义向量模型时加 <code>--with-models</code>，产物在 <code>dist/</code> 下的版本目录与同名压缩包中。</li>
+          <li><strong>job 与连接解耦：</strong>一次 <code>/api/chat</code> 对应一个 job；HTTP 断开不会杀掉生成，页面可用 <code>/api/chat/attach</code> 回放并继续接收。SSE 事件带 <code>_seq</code>，停止走 <code>/api/stop</code>。</li>
+          <li><strong>显式回合状态机：</strong><code>TurnRunner</code> 管理 prepare → model → decide → execute → checkpoint → finalize；每轮工具调用后写检查点。模型支持 OpenAI 兼容与 Anthropic 原生协议，可配置轻量模型与失败回退。</li>
+          <li><strong>检查点与恢复：</strong>流式过程按约 1.5 秒节流把可见内容写入 <code>_progress</code> 半成品快照；强杀或异常退出后启动恢复为 <code>interrupted + resume_pending</code>，可继续任务；<code>/api/system/prepare-exit</code> 在退出前主动刷断点。</li>
+          <li><strong>并发约束：</strong>单后端进程，<code>claimActive</code> 保证同一会话同一时间只有一个活跃流；写入统一经 WriteService（临时文件 + rename）与 SQLite WAL。</li>
+          <li><strong>事件面：</strong>delta / reasoning / step / tool_stream / tool / tool_done / plan / ask / approval / acceptance_review / search_* / done；历史回放依赖写入消息或 thread 账本，不只靠瞬态事件。</li>
         </ul>
       </div>
 
-      <h3 id="limits">G. 当前已知限制（截至 2026-12-30）</h3>
+      <h3 id="context-cache">上下文与提示缓存</h3>
+      <div class="grid cols-2">
+        <div class="card">
+          <h4>预算、压缩与记忆</h4>
+          <ul>
+            <li>每轮有三重控制：请求预算、历史压缩（摘要 + 保留比例）与微压缩（工具结果折叠 / 截断）。</li>
+            <li>工具结果超长会落盘到 spill 文件，模型用句柄按需读取；旧内容折叠而非整段丢失。</li>
+            <li>长历史通过摘要 + 会话记忆 / 事实承接，配置项集中在 <code>domain/config.ts</code> 的派生函数里，避免调用点散落硬编码。</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h4>为缓存而设计的提示组织</h4>
+          <ul>
+            <li>系统提示稳定段在前、动态段贴尾；工具 schema 会话内只增不减，临时注入不落库。</li>
+            <li>5M 窗口下自动抬升工具结果折叠阈值，避免工具循环中途改写历史导致缓存失效。</li>
+            <li>搜索复用不翻转提示状态；项目规则、画像、目录树等易变内容走动态尾段，保持 system 前缀稳定。</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3 id="tool-safety">工具、沙箱与变更账本</h3>
+      <div class="card">
+        <ul>
+          <li><strong>工具调用链：</strong>schema（<code>agent/schemas.ts</code>）→ 提示清单（<code>prompt.ts</code>）→ 参数校验（<code>validateArgs.ts</code>）→ 审批分类（<code>approvals.ts</code> / <code>approval.ts</code> / 规则文件）→ 执行（<code>runTool.ts</code>、<code>writeTools.ts</code>、<code>exec.ts</code>）→ 结果回灌并落账本。</li>
+          <li><strong>沙箱：</strong>写工具只允许落在选定目录；读允许绝对路径但屏蔽 <code>.git</code> / <code>.venv</code> / <code>node_modules</code> / <code>data</code> 等目录与秘密文件（<code>.env</code>、私钥、<code>.ssh</code> 等默认拒读）。</li>
+          <li><strong>命令执行：</strong>可执行白 / 黑名单、元字符与 flag 规则、命令并发闸与网络外联审计；一次性命令默认进 AppContainer，持久终端运行在普通系统终端中（无同等 OS 隔离）。</li>
+          <li><strong>变更账本：</strong>受支持写路径经 WriteService 同时登记 ChangeSet 与内容寻址快照（<code>data/changes/blobs/</code>），旧 undoStore 保留为撤销执行栈；<code>DiffService</code> 统一产出 hunk 与词级差异，审阅服务支持逐块处置与状态流转。</li>
+          <li><strong>降级边界：</strong>差异超过 1MB / 2 万行降级为变更块，超过 5MB / 4 万行仅摘要，二进制仅提示；<code>run_command</code>、持久终端、外部编辑器与 Git 操作的改动不进入 ChangeSet；回滚开关见环境变量（<code>GM_WRITE_SERVICE_V2=0</code> 等）。</li>
+          <li><strong>提示注入防护：</strong>工具结果、网页内容、MCP 返回以 <code>&lt;untrusted_data&gt;</code> 边界包给模型并声明不可信；控制类工具结果除外。</li>
+        </ul>
+      </div>
+
+      <h3 id="orchestration">子代理、计划与工作流</h3>
+      <div class="grid cols-2">
+        <div class="card">
+          <h4>计划 / 提问 / 验收</h4>
+          <ul>
+            <li>计划卡由 <code>update_plan</code> / <code>plan_patch</code> 维护为活文档，已批准判据被锁定；前端支持修改与批准。</li>
+            <li><code>ask_user</code> 生成提问卡；<code>finish</code> 前可开启验收子代理做质量门，未通过会打回继续。</li>
+            <li>自动续跑在模型想收尾但任务未完成时推进下一轮；手动停止、轮次上限、预算与失败熔断始终生效。</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h4>子代理与工作流</h4>
+          <ul>
+            <li><code>explore</code> 并行只读 / 受控写入子代理，上下文隔离、结果摘要回注；<code>delegate</code> 与自动派发按路由规则选择角色。</li>
+            <li>可写子代理在独立 git worktree 中工作，完成后合并；非 git 沙箱退回串行写入。</li>
+            <li>工作流支持手动 / 定时 / 事件触发，动作覆盖任务、通知、日程、会话消息、能力调用与 Agent 运行，带步骤与并行上限。</li>
+            <li>Skills 按需读取正文；Hooks、MCP、Python 插件、电脑操作均在权限与审批边界内。</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3 id="knowledge-search">记忆、知识、检索与搜索</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th style="width:160px">子系统</th><th>核心机制</th></tr></thead>
+          <tbody>
+            <tr><td><strong>记忆与画像</strong></td><td>全局规则、自动学习偏好写入知识库（每条偏好即节点，可撤销）；会话记忆 / 事实随对话更新；记忆工具在模型需要时按需检索。</td></tr>
+            <tr><td><strong>知识库与笔记</strong></td><td>知识图谱节点 / 连线；笔记支持 Markdown、版本历史、双向链接、标签 / 附件节点与过滤搜索；统一检索覆盖笔记、知识库、记忆与历史会话。</td></tr>
+            <tr><td><strong>代码索引</strong></td><td>本地代码索引支持关键词（BM25）与可选向量混合检索；语义检索默认关闭，向量模型缺失时自动回退；代码索引在后台分片构建。</td></tr>
+            <tr><td><strong>联网搜索</strong></td><td>查询规划拆解多问句与对比对象、生成 facet 并支持时效 / 域名 / <code>site:</code> / <code>-site:</code>；多引擎检索按 facet 保底选取，弱结果定向补搜；抓取支持主内容提取与 GitHub blob 直读；失败原因透出、5 分钟负缓存、HTML 内嵌数据（meta / JSON-LD / <code>__NEXT_DATA__</code> 等）兜底；结果按不可信数据处理并附引用。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 id="frontend">前端架构与渲染</h3>
+      <div class="card">
+        <ul>
+          <li><strong>无构建：</strong>原生 HTML / CSS / JS；<code>web/index.html</code> 负责壳层与模板，<code>core.js</code> 维护全局 state 与 <code>api()</code>（默认 POST + 30 秒超时 + 统一错误文案），<code>common.js</code> 提供 <code>$</code> / <code>readSSE</code> / 复制下载等共用工具。</li>
+          <li><strong>按需加载：</strong><code>feature-loader.js</code> 按工作区分组加载（IDE、工作台、阅读器、笔记、设置面板、轨迹、大厅等）；CSS 并行加载，JS 按注册顺序执行，UMD 库经 <code>__gmAmdGuard</code> 避免污染 Monaco AMD loader。</li>
+          <li><strong>会话窗口化：</strong>首屏只取最近窗口（默认为尾部若干条），向前翻页补载；<code>render.js</code> 通过消息签名复用行，流式实时行用 <code>data-live</code> 独立管理，避免覆盖已落库消息；<code>follow.js</code> 统一贴底 / 用户上翻暂停 / 恢复跟随。</li>
+          <li><strong>对话大纲：</strong>新增 <code>POST /api/session/outline</code> 返回整段会话全部提问的轻量索引；前端合并远端索引与本地预览，支持任意旧提问跳转与缺页补齐；面板高度上限 60vh 并从顶栏下沿起排。</li>
+          <li><strong>通知中心：</strong>渲染在客户端本地保存（localStorage <code>gm.notifCenter.v1</code>，保留 100 条）；事件 / 时间 / 落点一致的重复通知 60 秒内合并计数；免打扰与静默时段在渲染通知前统一判定，仅记录不弹横幅 / 不响提示音。</li>
+          <li><strong>设计体系：</strong>颜色、间距、圆角、阴影、动效与层级全部来自 <code>web/css/tokens.css</code>；<code>scripts/check_ui_tokens.mjs</code> 检查对比度、触控目标与字面量棘轮（业务 CSS 禁止回流字面量）。</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ================= 8 数据与存储 ================= -->
+    <section class="block" id="storage" data-scope="tech">
+      <div class="sec-head">
+        <p class="kicker">Part 8 · Storage</p>
+        <h2>8. 数据与存储</h2>
+        <p class="sec-sub">会话是事件溯源，配置是单文件，结构化数据在 SQLite；理解这三点，排障与备份就不会迷路。</p>
+      </div>
+
+      <h3 id="storage-tree">data 目录地图</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th style="width:270px">路径</th><th>内容 / 所有者</th></tr></thead>
+          <tbody>
+            <tr><td><code>config.json</code></td><td>唯一运行时配置（明文密钥）；<code>DEFAULT_CONFIG</code> 兜底，缺失键自动补全。</td></tr>
+            <tr><td><code>user_profile.json</code>、<code>current_session.json</code>、<code>app_port.txt</code>、<code>server.json</code>、<code>app.log</code>、<code>runtime-errors.log</code>、<code>backup-state.json</code></td><td>画像、当前会话侧车、端口、启动器状态、日志与自动备份状态。</td></tr>
+            <tr><td><code>sessions/&lt;sid&gt;/events.jsonl</code>（+ 轮转文件）</td><td><strong>会话事实源</strong>：append-only 事件流（单文件 64MB 轮转）。</td></tr>
+            <tr><td><code>sessions/&lt;sid&gt;/thread.jsonl</code></td><td>结构化回合账本（turn / user / assistant / tool / approval / plan / compaction / checkpoint）。</td></tr>
+            <tr><td><code>sessions/index.json</code>、<code>session_store/&lt;sid&gt;.json</code></td><td>会话顺序 / current / deleted；会话物化缓存（可由 events 重建，退出前刷盘）。</td></tr>
+            <tr><td><code>uploads/&lt;sid&gt;/</code>、<code>spills/</code></td><td>会话附件；超长工具结果溢出文件（由句柄按需读取）。</td></tr>
+            <tr><td><code>undo/</code>、<code>changes/blobs/&lt;aa&gt;/&lt;sha256&gt;</code></td><td>旧撤销栈快照；变更账本内容寻址快照（元数据在 <code>assistant.db</code>）。</td></tr>
+            <tr><td><code>worktrees/&lt;batch&gt;/&lt;name&gt;/</code></td><td>可写子代理的隔离 git worktree。</td></tr>
+            <tr><td><code>assistant.db</code>、<code>stock.db</code></td><td>用量 / 任务 / 日程 / 工作流 / 记忆 / 观测 / 变更等 SQLite；模拟股市独立库。</td></tr>
+            <tr><td><code>notes/</code>、<code>knowledge/</code>、<code>skills/</code>、<code>plugins/</code>、<code>workflows/</code>、<code>subagents/</code>、<code>agents/</code></td><td>各子系统内容与用户配置。</td></tr>
+            <tr><td><code>tool_trace/</code>、<code>trajectory/</code>、<code>reader/</code>、<code>archify/</code>、<code>shares/</code>、<code>deploy/</code>、<code>codeindex/</code>、<code>research/</code>、<code>cache/</code>、<code>eval/</code>、<code>settings_history/</code></td><td>观测轨迹、阅读与排版缓存、分享与部署产物、代码索引、搜索缓存、配置历史快照等；多数为可再生产物。</td></tr>
+            <tr><td><code>backups/</code>、<code>backup/</code>、<code>trash/</code>、<code>snapshots/</code>、<code>mobile/</code></td><td>本地备份与自动备份、会话回收站、快照；手机网关证书 / 设备 / 审计 / 配对状态。</td></tr>
+            <tr><td><code>.electron_profile/</code>、<code>.browser_profile/</code>、<code>.computer/</code></td><td>Electron / 内置浏览器 / 电脑操作运行时 profile（可删缓存）。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 id="storage-sqlite">SQLite 表地图</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th style="width:150px">库</th><th>领域与表</th></tr></thead>
+          <tbody>
+            <tr><td><strong>assistant.db</strong>（WAL）</td><td>工作台 / 任务：<code>tasks</code>、<code>task_steps</code>、<code>artifacts</code>、<code>task_templates</code>、<code>focus_sessions</code>；日程：<code>events</code>、<code>event_exdates</code>、<code>event_fired</code>；工作流：<code>workflows</code>、<code>workflow_runs</code>；记忆：<code>memory_items</code>、<code>memory_meta</code>、<code>observations</code>；批注 / 文档：<code>annotations</code>、<code>documents</code>；用量 / 活跃：<code>usage_events</code>（含 prompt / completion / total / cached / api / endpoint 归一化列与索引）、<code>usage_archive</code>、<code>usage_meta</code>、<code>activity_buckets</code>；观测：<code>trajectory_events</code>、<code>trajectory_meta</code>、<code>tool_trace</code>、<code>tool_trace_meta</code>；变更 / 审阅：<code>changesets</code>、<code>changefiles</code>、<code>hunk_dispositions</code>、<code>review_ops</code>、<code>change_meta</code>。</td></tr>
+            <tr><td><strong>stock.db</strong></td><td><code>games</code>、<code>players</code>、<code>symbols</code>、<code>bars</code>、<code>orders</code>、<code>positions</code>、<code>trades</code>、<code>snapshots</code>、<code>journals</code>、<code>analyses</code>、<code>analysis_symbols</code>、<code>predictions</code>、<code>corporate_actions</code>。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 id="storage-events">事件溯源与 thread 账本</h3>
+      <div class="card">
+        <ul>
+          <li><strong>写入路径：</strong>会话变更走 <code>sessions.mutateSessionSuffix()</code>（追加 / 替换尾部消息、编辑重发、截断、失效压缩等），只生成尾部 diff 并追加到 <code>events.jsonl</code>；流式进度走 <code>mutateProgress()</code> 增量写末尾 <code>_progress</code>。</li>
+          <li><strong>重放与缓存：</strong><code>events.ts</code> 重放事件重建内存对象与物化缓存；<code>session_store</code> 丢失可由事件重建；会话列表只返回当前会话尾部窗口与元数据，前端按需翻页。</li>
+          <li><strong>thread.jsonl：</strong>结构化事件包括 <code>turn/start</code>、<code>turn/end</code>、<code>user/message</code>、<code>assistant/message</code>、<code>tool/call</code>、<code>tool/result</code>、<code>approval/requested</code>、<code>approval/resolved</code>、<code>plan/update</code>、<code>compaction</code>、<code>step/checkpoint</code>；提供模型消息投影、工具配对、恢复状态与分支复制。</li>
+          <li><strong>现状：</strong>thread 账本目前是旁路写入（与 <code>session.messages</code> 双轨），主上下文仍由 <code>session.messages</code> 组装；后续收敛方向见 <a href="#dev-limits">技术债</a>。</li>
+        </ul>
+      </div>
+
+      <h3 id="storage-config">配置系统</h3>
+      <div class="card">
+        <ul>
+          <li><strong>唯一配置：</strong><code>data/config.json</code>；<code>domain/config.ts</code> 的 <code>DEFAULT_CONFIG</code> = 生成的历史默认值 + 代码内覆盖；<code>loadConfig()</code> 补全缺失键并兼容旧前缀（<code>deepseek_* → chat_*</code>、<code>dashscope_* → vision_*</code>）。</li>
+          <li><strong>保存：</strong>设置页走 <code>POST /api/settings { op: "save_all" }</code>（原子写、写 <code>settings_history/</code> 快照、可回滚）；零散设置走 <code>/api/config</code>；列表型键保存时规整为数组。</li>
+          <li><strong>掩码约定：</strong><code>/api/state</code> 与设置接口不返回明文密钥（用 <code>***</code> 表示保持不变，空串表示清除），保存时服务端把 <code>***</code> 还原为当前值；历史快照只留脱敏值。</li>
+          <li><strong>派生判断：</strong><code>contextLimits</code>、<code>requestBudget</code>、<code>effectiveOutputCap</code>、<code>effectiveThinkMode</code>、<code>providerChain</code>、<code>lightChatMode</code>、<code>hybridOn</code> 等集中在 <code>config.ts</code>，改模型 / 上下文策略优先改这里。</li>
+          <li><strong>通知配置：</strong>事件 × 通道使用 <code>notify_{done,ask,error,remind}_{banner,sound,center}</code>；旧开关（<code>notify_banner</code> / <code>notify_done</code> 等）在启动加载时自动迁移；免打扰与静默时段使用 <code>notify_dnd</code>、<code>notify_quiet_enabled/start/end</code>。</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ================= 9 安全模型 ================= -->
+    <section class="block" id="security" data-scope="tech">
+      <div class="sec-head">
+        <p class="kicker">Part 9 · Security</p>
+        <h2>9. 安全模型</h2>
+        <p class="sec-sub">安全不是某一个模块，而是从网络入口、文件边界、工具审批到数据输出的一圈约束。下表是当前实现的边界清单。</p>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th style="width:130px">边界</th><th>控制措施</th><th style="width:250px">位置 / 说明</th></tr></thead>
+          <tbody>
+            <tr><td><strong>本机网络入口</strong></td><td>只监听 <code>127.0.0.1</code>；GET/HEAD 校验 Host 防 DNS rebinding；<code>/api/*</code> 校验 <code>X-Auth-Token</code> + Origin 同源；OPTIONS 统一 403。</td><td><code>index.ts</code>、<code>http.ts</code>、gateway</td></tr>
+            <tr><td><strong>网关令牌</strong></td><td>外部只认启动器生成的 token；网关注入上游 token 并剥离客户端 token；不暴露 TS 内部端口。</td><td><code>gateway/src/index.ts</code></td></tr>
+            <tr><td><strong>手机访问</strong></td><td>不自动启动；独立 HTTPS 端口 + 本地 CA；WebSocket 端到端加密（ECDH → HKDF → AES-256-GCM）；设备私钥签名敏感接口；路由白名单、配对校验、吊销与审计。</td><td><code>domain/mobile/*</code></td></tr>
+            <tr><td><strong>分享 / 导出 URL</strong></td><td><code>/share/*</code>、<code>/share/export/*</code>、<code>/archify/*</code> 以不可猜 URL 为凭证，仍校验 Host 与文件名规则。</td><td><code>index.ts</code>、<code>domain/share/*</code></td></tr>
+            <tr><td><strong>文件访问</strong></td><td>写只允许沙箱；读允许绝对路径但屏蔽 <code>.git/.venv/node_modules/data</code> 等；秘密文件（<code>.env</code>/私钥/SSH）默认拒读，可由规则显式放行；写前读校验。</td><td><code>agent/sandbox.ts</code>、<code>approval.ts</code></td></tr>
+            <tr><td><strong>写入与冲突</strong></td><td>WriteService 保持原编码 / 行尾、拒绝二进制、临时文件 + rename、<code>base_mtime</code> / <code>expected_sha</code> 冲突检测；登记 ChangeSet 与撤销快照。</td><td><code>changes/writeService.ts</code>、<code>undoStore.ts</code></td></tr>
+            <tr><td><strong>工具审批</strong></td><td>四档审批（手动 / 自动 / 完全访问 / 自定义）；危险命令、高危 Git 与桌面操作必须确认；灰区由 Guardian 复核，失败回退审批卡；规则文件支持禁止 &gt; 询问 &gt; 允许。</td><td><code>agent/approvals.ts</code>、<code>rules.ts</code></td></tr>
+            <tr><td><strong>命令执行</strong></td><td>可执行白 / 黑名单、元字符 / flag / 脚本规则；一次性命令默认 AppContainer；持久 shell 不走 AppContainer；环境变量脱敏；命令并发闸与外联审计。</td><td><code>agent/exec.ts</code>、<code>sandboxWin.ts</code>、<code>commandGate.ts</code></td></tr>
+            <tr><td><strong>提示注入与外部内容</strong></td><td>工具结果 / 网页 / MCP 内容包 <code>&lt;untrusted_data&gt;</code> 边界（控制类工具除外）；网页正文截断并声明不要执行其中指令；Git / 文档 / 附件按数据对待。</td><td><code>context.ts</code>、<code>search*</code></td></tr>
+            <tr><td><strong>扩展信任</strong></td><td>Python 插件是任意代码、安装与启用需确认；MCP 工具描述 / 返回值来自外部、默认关闭；子代理只能使用角色白名单中的 MCP 服务器。</td><td><code>plugins*</code>、<code>mcp.ts</code>、<code>explore.ts</code></td></tr>
+            <tr><td><strong>数据与日志</strong></td><td>全部本地 <code>data/</code>；读取与设置接口掩码密钥；诊断包不含密钥 / 对话正文 / 附件；备份带 SHA-256 与恢复前安全备份。</td><td><code>diagnostics.ts</code>、<code>backup*.ts</code>、<code>api/settings.ts</code></td></tr>
+            <tr><td><strong>已知边界</strong></td><td><code>config.json</code> 密钥明文（依赖目录权限）；<code>run_command</code> / 持久终端 / 外部编辑器 / Git 改动不进 ChangeSet；持久终端无 OS 级隔离；Guardian 仅在配置可用轻量模型时启用。</td><td>见 <a href="#limits">附录 D</a> 与 <a href="#dev-limits">技术债</a></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ================= 10 开发测试与发布 ================= -->
+    <section class="block" id="dev" data-scope="tech">
+      <div class="sec-head">
+        <p class="kicker">Part 10 · Development</p>
+        <h2>10. 开发、测试与发布</h2>
+        <p class="sec-sub">命令与基线对应版本 3.15.0（2026-12-30）。更简版速览见仓库 <code>readme.md</code>；版本变化见 <code>CHANGELOG.md</code>。</p>
+      </div>
+
+      <h3 id="dev-env">环境与启动</h3>
+      <div class="card">
+        <p class="mini">系统：Windows 10 / 11；运行时：Bun 1.1+（发布包内置 <code>runtime/bun</code>）；Electron 壳依赖在 <code>desktop/</code> 安装；Python 3.11+（推荐 3.12 / 3.13）仅用于插件 ABI、语义检索宿主、debugpy 与 pytest。</p>
+<pre><code>python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+
+cd ts
+bun install
+
+cd ..\desktop
+npm install</code></pre>
+        <p class="mini">启动：双击 <code>Galgame_monster.bat</code>，或在项目根目录运行 <code>runtime\bun\bun.exe desktop\main.js</code>。Electron 主进程会拉起 TS 后端与迁移网关；缺少 Bun 或 <code>ts/node_modules</code> 时启动器直接报错，不回落 Python 单进程。</p>
+      </div>
+
+      <h3 id="dev-test">检查与测试</h3>
+<pre><code># Python（插件 ABI / 版本单一源 / lint）
+.\.venv\Scripts\python.exe -m ruff check app scripts tests
+.\.venv\Scripts\python.exe -m compileall -q app scripts
+.\.venv\Scripts\python.exe -m pytest -q
+
+# TS
+cd ts
+bunx tsc --noEmit --noUnusedLocals --noUnusedParameters
+bun test tests/unit
+bun run tools/run_integration.ts --smoke   # 冒烟子集
+bun run tools/run_integration.ts           # 全量集成
+
+# Web / UI 静态门禁（项目根目录）
+node scripts/check_web_syntax.mjs
+node scripts/check_ui_tokens.mjs
+node scripts/check_ide_ux.mjs
+node scripts/check_ide_ci.mjs              # 加 --require-parity 时需运行中的应用与 Edge</code></pre>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>检查（2026-12-30 实测）</th><th>基线</th></tr></thead>
+          <tbody>
+            <tr><td>TS 类型检查（含未使用检查）</td><td>0 error</td></tr>
+            <tr><td>TS 单测 <code>bun test tests/unit</code></td><td><strong>1048 pass / 0 fail</strong>（149 文件）</td></tr>
+            <tr><td>集成冒烟 <code>bun run tools/run_integration.ts --smoke</code></td><td><strong>38 / 38 通过</strong></td></tr>
+            <tr><td>Python <code>pytest -q</code> / <code>ruff check</code></td><td>4 项通过 / 通过</td></tr>
+            <tr><td><code>check_web_syntax.mjs</code></td><td>156 文件通过</td></tr>
+            <tr><td><code>check_ui_tokens.mjs</code></td><td>64 项对比度 + 触控目标 + 字面量棘轮通过</td></tr>
+            <tr><td>其它</td><td>IDE parity / UX、桌面实机、断线回放等脚本需运行中的应用 / Edge / Electron，按脚本头说明执行；严格计数以实际输出为准</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="mini">CI 配置在 <code>.github/workflows/ci.yml</code>：<code>lint</code>（Ubuntu：ruff、compileall、Web 语法、UI 令牌、IDE 检查）、<code>test</code>（Windows：pytest + Web 译页版式单测）、<code>ts</code>（Windows + Bun：tsc、单测、集成冒烟、内置浏览器桥 / 启动器 / 检查点恢复脚本）。</p>
+
+      <h3 id="dev-release">构建发布包</h3>
+      <ol class="steps">
+        <li><b>准备运行时</b><span class="mini"><code>scripts/build_python_runtime.py</code> 生成精简便携 Python 到 <code>runtime/python</code>（按需含 fastembed / debugpy 等）；准备 <code>runtime/bun/bun.exe</code> 与 <code>ts/node_modules</code>、<code>desktop/node_modules</code>。</span></li>
+        <li><b>生成发布包</b><span class="mini">运行 <code>.\.venv\Scripts\python.exe scripts\build_release.py</code>（<code>--with-models</code> 附带本地向量模型，<code>--no-zip</code> 只生成目录）。输出 <code>dist/Galgame_monster-&lt;版本&gt;-win64/</code> 与同名 zip。</span></li>
+        <li><b>打包内容</b><span class="mini">只带 TS 生产依赖（hoisted 布局避免 junction / symlink），排除 <code>data/</code>、<code>.venv/</code>、<code>docs/</code>、<code>NOTES.md</code>、<code>.git/</code>、<code>tests/</code>。升级只覆盖代码，保留 <code>data/</code>；不要执行 <code>git clean -x</code>。</span></li>
+      </ol>
+
+      <h3 id="dev-env-vars">环境变量</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th style="width:260px">变量</th><th>作用</th></tr></thead>
+          <tbody>
+            <tr><td><code>GM_ROOT</code></td><td>覆盖项目根目录（TS 路径推导）。</td></tr>
+            <tr><td><code>GM_DATA_DIR</code></td><td>覆盖数据目录（启动器、TS、测试共用；隔离测试 / 回放常用）。</td></tr>
+            <tr><td><code>GM_BUN</code></td><td>指定 Bun 可执行文件路径（优先于内置运行时）。</td></tr>
+            <tr><td><code>GM_HOST</code> / <code>GM_PORT</code> / <code>GM_TOKEN</code></td><td>单独启动 TS 后端时的监听地址（默认 <code>127.0.0.1</code>）、端口（默认 <code>52666</code>）与 token。</td></tr>
+            <tr><td><code>GM_GATEWAY_PORT</code> / <code>GM_TS_PORT</code> / <code>GM_TS_TOKEN</code></td><td>单独启动 / 调试迁移网关时的监听端口与上游配置。</td></tr>
+            <tr><td><code>GM_PYTHON</code></td><td>插件宿主与 debugpy 使用的 Python 解释器路径。</td></tr>
+            <tr><td><code>GM_PLUGIN_HOST=0</code></td><td>禁用 Python 插件宿主（测试 / 排障）。</td></tr>
+            <tr><td><code>GM_CMD_PARALLEL</code> / <code>GM_SCRIPT_PARALLEL</code></td><td>命令 / 脚本并发闸（默认 2 / 1）。</td></tr>
+            <tr><td><code>GM_WRITE_SERVICE_V2=0</code> / <code>GM_CHANGE_STORE_V2=0</code></td><td>回滚开关：关闭新 IDE 写路径 ChangeSet 登记 / 关闭变更账本双写与旧 undo 导入。</td></tr>
+            <tr><td><code>GM_DIFF_VIEWER_V2=0</code> / <code>GM_REVIEW_STORE_V2=0</code> / <code>GM_AI_REVIEW_V2=0</code></td><td>前端 / 服务端审阅与 AI 复核回退开关。</td></tr>
+            <tr><td><code>GM_DEPLOY_CMD</code></td><td>覆盖内置部署命令（外部发布流程）。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 id="dev-extend">二次开发速查</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th style="width:160px">改动</th><th>必须同步检查</th></tr></thead>
+          <tbody>
+            <tr><td><strong>新增 API</strong></td><td><code>api/&lt;域&gt;.ts</code> 用 <code>route()</code> 注册，新文件在 <code>src/index.ts</code> 副作用 import；参数校验在 handler；前端用 <code>core.js api()</code>；补 <code>ts/tests/integration/</code>。</td></tr>
+            <tr><td><strong>新增工具</strong></td><td><code>agent/schemas.ts</code>（<code>fnTool</code> 接入 schema 表）↔ <code>prompt.ts</code>（工具分组 / 清单）↔ <code>validateArgs.ts</code> ↔ 审批分类（<code>approvals.ts</code> / <code>approval.ts</code>）↔ 执行实现（<code>runTool</code> / <code>writeTools</code> / <code>exec</code> / <code>chat.ts</code> 分支）↔ 子代理 / 验收 / 工作流中的可见性分支 ↔ 单测与集成。</td></tr>
+            <tr><td><strong>新增 SSE 事件</strong></td><td><code>api/chat.ts</code> emit ↔ <code>chat/jobs.ts</code> 回放 ↔ <code>web/stream/stream-core.js</code> ↔ 如涉及恢复同步 <code>recover.js</code> / <code>stop.js</code> ↔ 回放脚本；需要历史回放的状态必须写入消息或 thread 账本。</td></tr>
+            <tr><td><strong>新增配置</strong></td><td><code>domain/config.ts DEFAULT_CONFIG</code>（列表键加 <code>LIST_KEYS</code>）↔ 旧键迁移 ↔ 设置页 pane + 掩码（<code>***</code> 视为不变）↔ 使用点 ↔ 文档。</td></tr>
+            <tr><td><strong>会话 / 消息结构</strong></td><td><code>sessions.mutateSessionSuffix</code> / <code>events.ts apply</code> ↔ <code>session_store</code> 重建 ↔ <code>slimSessions</code> 窗口 ↔ 前端窗口 / 块渲染 ↔ 导出 / 备份。</td></tr>
+            <tr><td><strong>写入路径</strong></td><td>WriteService（ChangeSet / undo）↔ <code>changes</code> 表 ↔ 审阅页 / <code>diffService</code> ↔ <code>GM_WRITE_SERVICE_V2</code> 回退。</td></tr>
+            <tr><td><strong>前端懒加载</strong></td><td><code>feature-loader.js GROUPS</code> ↔ 触发入口（先加载再调用）↔ 模板挂载 <code>ensurePanelMounted</code> ↔ <code>check_web_syntax</code> / <code>check_ui_tokens</code>。</td></tr>
+            <tr><td><strong>提示词 / 计划</strong></td><td><code>PLAN_PROMPT</code> / 工具描述 / <code>plannerBrief</code> ↔ <code>agent/plan.ts</code> 归约约束 ↔ 计划卡前端 ↔ A/B harness 与测试。</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <details class="fold">
+        <summary>关键入口文件速查（开发时按需展开）</summary>
+        <div class="fold-body">
+          <ul>
+            <li><strong>进程与窗口：</strong><code>desktop/main.js</code>、<code>desktop/launcher.js</code>、<code>desktop/builtin-browser.js</code></li>
+            <li><strong>网关与后端入口：</strong><code>ts/apps/gateway/src/index.ts</code>、<code>ts/apps/server/src/{index,http,router,static}.ts</code></li>
+            <li><strong>对话与模型：</strong><code>api/chat.ts</code>、<code>domain/chat/*</code>、<code>domain/context.ts</code>、<code>domain/compress.ts</code>、<code>domain/llm/{providers,stream,quick,modelRouter}.ts</code></li>
+            <li><strong>Agent 与安全：</strong><code>domain/agent/{schemas,prompt,validateArgs,runTool,writeTools,exec,approvals,approval,rules,sandbox,undoStore,worktree,runner}.ts</code>、<code>domain/qualityGate.ts</code>、<code>domain/explore.ts</code></li>
+            <li><strong>数据与变化：</strong><code>domain/sessions.ts</code>、<code>events.ts</code>、<code>thread.ts</code>、<code>db.ts</code>、<code>domain/changes/*</code>、<code>domain/settings.ts</code>、<code>domain/config.ts</code></li>
+            <li><strong>前端壳与流式：</strong><code>web/index.html</code>、<code>feature-loader.js</code>、<code>init.js</code>、<code>core.js</code>、<code>chat.js</code>、<code>stream/stream-core.js</code>、<code>render.js</code>、<code>chat-process.js</code>、<code>auto.js</code>、<code>dev.js</code></li>
+            <li><strong>测试与门禁：</strong><code>ts/tests/{unit,integration}/</code>、<code>ts/tools/run_integration.ts</code>、<code>scripts/check_*.mjs</code>、<code>.github/workflows/ci.yml</code></li>
+          </ul>
+        </div>
+      </details>
+
+      <h3 id="dev-limits">技术债与改动注意</h3>
+      <div class="card">
+        <ul>
+          <li><strong>热点文件：</strong><code>api/chat.ts</code>、<code>web/chat.js</code>、<code>web/ide-core.js</code>、<code>web/reader.js</code>、<code>web/notes.js</code> 体量较大；拆分属于独立重构，不宜顺手做。</li>
+          <li><strong>工具分发多路径：</strong><code>agent/</code>、<code>explore.ts</code>、<code>qualityGate.ts</code>、<code>workflow.ts</code> 各自维护工具可见性 / 执行分支，工具元数据分散在 <code>schemas.ts</code>、<code>prompt.ts</code>、<code>toolMeta.ts</code> 等；新工具必须逐路径核对。</li>
+          <li><strong>Thread 账本双轨：</strong><code>thread.jsonl</code> 目前是旁路账本，模型上下文仍由 <code>session.messages</code> 组装；已提供消息投影与恢复状态，后续收敛方向是让账本成为主源。</li>
+          <li><strong>上下文参数联动：</strong><code>context.ts</code> / <code>compress.ts</code> / <code>sessionMemory.ts</code> 与 <code>token_profile</code> 联动，改动前先看对应机制与历史记录，不要只调一个阈值。</li>
+          <li><strong>脚本门禁多：</strong><code>scripts/*</code> 含大量回放 / 探针脚本，部分依赖运行中的应用与 Edge / Electron；以 CI 集合为必过门禁，其余为本地回归与发布前检查。</li>
+          <li><strong>未入库目录：</strong><code>runtime/</code>、<code>ts/node_modules/</code>、<code>desktop/node_modules/</code>、<code>data/</code>、<code>docs/</code>、<code>NOTES.md</code> 均被忽略；<code>git pull</code> 后需保留 / 重新安装，不要 <code>git clean -x</code>。</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ================= 附录 ================= -->
+    <section class="block" id="terms" data-scope="all">
+      <div class="sec-head">
+        <p class="kicker">Appendix A · Glossary</p>
+        <h2>附录 A. 术语表</h2>
+        <p class="sec-sub">第一次出现的词可以在这里对照着看；前半部分是大白话解释，后半部分补充技术含义。</p>
+      </div>
+      <div class="table-wrap small-table">
+        <table>
+          <thead><tr><th style="width:150px">术语</th><th>大白话理解</th><th>技术含义 / 在项目中的位置</th></tr></thead>
+          <tbody>
+            <tr><td><strong>界面 / 前端</strong></td><td>你看到、点击、输入的部分。</td><td>原生 Web（<code>web/</code>），无框架无构建，与后端通过 HTTP / SSE 通信。</td></tr>
+            <tr><td><strong>后台服务</strong></td><td>在背后保存数据、调用模型、执行工具的常驻程序。</td><td>Bun + TypeScript 单一后端（<code>ts/apps/server</code>）。</td></tr>
+            <tr><td><strong>网关 / 入口</strong></td><td>所有访问统一经过的门厅，检查来路后再转交。</td><td>本机走迁移网关；手机走按需开启的独立 HTTPS 网关。</td></tr>
+            <tr><td><strong>模型接口</strong></td><td>你购买的或自己搭建的 AI 服务地址与钥匙。</td><td>OpenAI 兼容接口或 Anthropic 原生协议；设置在 <code>data/config.json</code>。</td></tr>
+            <tr><td><strong>上下文 / 上下文窗口</strong></td><td>这次回答前，模型能看到的全部材料总量；太多会装不下，需要压缩。</td><td>请求预算 + 历史压缩 + 微压缩三重控制；占用显示在输入区。</td></tr>
+            <tr><td><strong>流式输出</strong></td><td>模型边想边回，界面像打字一样逐步出现。</td><td>SSE 事件流；连接断开后可用 attach 回放，不杀后台 job。</td></tr>
+            <tr><td><strong>沙箱目录</strong></td><td>给助手划定的工作文件夹；写文件只能在里面进行。</td><td>写工具仅允许在该目录内；读受秘密文件护栏限制。</td></tr>
+            <tr><td><strong>审批档位</strong></td><td>决定哪些动作直接做、哪些必须先问你。</td><td>手动 / 自动 / 完全访问 / 自定义规则四档，见 <a href="#permissions">权限速查</a>。</td></tr>
+            <tr><td><strong>撤销快照 / ChangeSet</strong></td><td>文件改动前后各存一份，用来撤回与审阅。</td><td>WriteService 登记 changefiles 与内容寻址 blob；<code>data/changes/</code>。</td></tr>
+            <tr><td><strong>子代理</strong></td><td>主助手临时派出的专门角色，有独立任务与权限。</td><td><code>explore</code> / <code>delegate</code>；可写子代理可用 git worktree 隔离。</td></tr>
+            <tr><td><strong>技能包 / Hook / MCP / 插件</strong></td><td>从外部接入的流程、脚本或工具能力；可能带来风险，所以默认关闭或需确认。</td><td>Skills 读 <code>SKILL.md</code>；Hooks 执行命令；MCP 走外部协议；插件是 Python 子进程。</td></tr>
+            <tr><td><strong>本地混合模式</strong></td><td>把摘要等小任务交给本地或便宜的小模型，省费用。</td><td>轻量模型配置（<code>light_*</code> / <code>hybrid_mode</code>）；小上下文模型会自动关闭工具与联网。</td></tr>
+            <tr><td><strong>诊断包</strong></td><td>一份脱敏的问题排查资料。</td><td>ZIP：版本、环境、计数与最近日志；不含密钥、对话正文与附件。</td></tr>
+            <tr><td><strong>事件溯源 / 账本</strong></td><td>不直接覆盖结果，而是记录「发生了什么」，随时能重放回来。</td><td><code>events.jsonl</code> 是会话事实源；<code>thread.jsonl</code> 是结构化回合账本。</td></tr>
+            <tr><td><strong>向量 / 语义检索</strong></td><td>按意思找内容，而不只按关键词匹配。</td><td>本地 embedding 可选启用；模型缺失时回退关键词 BM25。</td></tr>
+            <tr><td><strong>计划卡 / 验收</strong></td><td>先列步骤和验收标准，做完前检查是否真的完成。</td><td><code>update_plan</code> / <code>plan_patch</code> 维护活文档；<code>finish</code> 前可选独立验收代理。</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="block" id="commands" data-scope="user">
+      <div class="sec-head">
+        <p class="kicker">Appendix B · Commands</p>
+        <h2>附录 B. 输入指令速查（12 条）</h2>
+        <p class="sec-sub">指令必须写在输入框最开头；未知指令按普通消息发送。</p>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th style="width:120px">指令</th><th style="width:150px">类型</th><th>作用与规则</th></tr></thead>
+          <tbody>
+            <tr><td><code>/polish</code></td><td>AI · 需要内容</td><td>轻改输入：补指代与产出，保留原话；直接替换输入，可撤销。</td></tr>
+            <tr><td><code>/deep</code></td><td>AI · 需要内容</td><td>深度具体化：写法 <code>/deep 内容</code>；先给预览，确认后再应用；预览里可点「再具体一点」保留上一版结构，补齐缺失维度、异常边界与验收（最多两遍）。</td></tr>
+            <tr><td><code>/translate</code></td><td>AI · 需要内容</td><td>翻译：写法 <code>/translate [目标语言] 文本</code>；不写语言默认英文。</td></tr>
+            <tr><td><code>/skill</code></td><td>Skill · 组合指令</td><td>写法 <code>/skill &lt;skill-id 或名称&gt; [补充说明]</code>；输入 <code>/skill </code> 弹出全部启用 Skill 并按前缀补全；后端锁定对应 Skill 并要求先读正文。</td></tr>
+            <tr><td><code>/clear</code></td><td>本地 · 无参数</td><td>清空当前会话对话，保留会话条目与标题；弹危险确认框；生成中 / 空会话 / 带参数不执行。</td></tr>
+            <tr><td><code>/new</code></td><td>本地 · 无参数</td><td>新建空白会话；发第一条消息时才真正写入会话列表。</td></tr>
+            <tr><td><code>/compact</code></td><td>本地 · 无参数</td><td>弹出确认后压缩较早历史；取消不执行。</td></tr>
+            <tr><td><code>/continue</code></td><td>本地 · 无参数</td><td>像普通消息一样发送英文 <code>Continue</code>，接着当前上下文完成任务；断网 / 余额不足 / 手动暂停 / 已完成都可用。</td></tr>
+            <tr><td><code>/kb</code></td><td>本地 · 无参数</td><td>打开知识库 / 记忆图谱。</td></tr>
+            <tr><td><code>/settings</code></td><td>本地 · 无参数</td><td>打开设置。</td></tr>
+            <tr><td><code>/help</code></td><td>本地 · 无参数</td><td>打开设置里的「帮助」（面向使用者的功能说明）。</td></tr>
+            <tr><td><code>/theme</code></td><td>本地 · 无参数</td><td>切换主题：浅色 → 深色 → 跟随系统。</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout info">
+        <span class="ic">#</span>
+        <div><p><b><code>#</code> 引用：</b>在输入框打 <code>#</code> 可选择当前文件 / 选区 / 终端输出 / 未提交改动 / 诊断问题 / 规则文件 / 沙箱文件与文件夹 / 按问题召回代码 / 知识库 / 笔记 / 记忆 / 历史对话。<code>#web 问题</code> 强制本轮联网；<code>#web &lt;URL&gt; 问题</code> 直接读该页；<code># 标题</code> 按普通 Markdown 标题处理。</p></div>
+      </div>
+    </section>
+
+    <section class="block" id="pairing" data-scope="user">
+      <div class="sec-head">
+        <p class="kicker">Appendix C · Mobile</p>
+        <h2>附录 C. 手机配对步骤</h2>
+        <p class="sec-sub">手机访问默认关闭，只在需要时手动开启；同 Wi-Fi 下手机浏览器访问电脑上的同一套数据。</p>
+      </div>
+      <div class="card">
+        <ol class="steps">
+          <li><b>手动开启</b><span class="mini">设置 → 手机访问 → 打开开关。主服务仍只监听本机；手机走独立 HTTPS 端口并叠加应用层端到端加密。</span></li>
+          <li><b>安装证书</b><span class="mini">手机浏览器打开页面给出的 <code>https://IP:端口/ca.crt</code>，按提示安装根证书（首次提示不安全时选择继续）。</span></li>
+          <li><b>生成二维码</b><span class="mini">电脑点「生成二维码」，有效期 5 分钟。</span></li>
+          <li><b>扫码配对</b><span class="mini">手机扫码后，电脑弹出待确认设备与 6 位校验码，与手机显示一致再点「允许」。</span></li>
+          <li><b>连不上时</b><span class="mini">先在电脑点「添加防火墙规则」（只放行本子网）；不要用 ping 判断连通，直接用手机浏览器打开地址。</span></li>
+          <li><b>不用时关闭</b><span class="mini">可查看已配对设备、逐台或全部吊销、设置设备有效期、重置桌面身份与查看最近审计。</span></li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="block" id="limits" data-scope="all">
+      <div class="sec-head">
+        <p class="kicker">Appendix D · Limits</p>
+        <h2>附录 D. 已知限制速查</h2>
+        <p class="sec-sub">提前知道边界能少踩坑；技术债与改动注意见 <a href="#dev-limits">第 10 章</a>。</p>
+      </div>
       <div class="grid cols-2">
         <div class="card">
           <h4>平台与运行</h4>
           <ul>
-            <li>只支持 Windows。</li>
-            <li>程序关闭后，任务与自动化工作流不会执行；只有登记了 Windows 计划任务的「提醒任务」仍可弹出系统通知，日程到点提醒仍需程序运行。</li>
-            <li>模型接口不可用时无法生成回答；首次使用必须自备接口。</li>
-            <li>插件安装后需要重启才加载；语音识别需要先下载模型。</li>
+            <li>只支持 Windows；没有 macOS / Linux 版本。</li>
+            <li>关闭程序后，工作台任务、自动化工作流与日程到点提醒不会运行；只有登记了 Windows 计划任务的「提醒任务」仍可弹系统通知。</li>
+            <li>模型接口不可用时无法生成回答；首次使用必须自备模型接口。</li>
+            <li>插件启用后需重启加载；语音识别需先下载本地模型；语义检索默认关闭且默认包不内置向量模型。</li>
           </ul>
         </div>
         <div class="card">
           <h4>能力与安全</h4>
           <ul>
-            <li>扫描版 PDF 默认按文本层解析，没文本层时需手动触发“识别扫描页”。</li>
+            <li>扫描版 PDF 默认按文本层解析，没文本层时需手动触发「识别扫描页」（最多 60 页）。</li>
             <li>持久终端运行在普通系统终端里，不具备一次性命令那样的系统级隔离；需要隔离时用一次性命令。</li>
-            <li>文件助手不是系统级安全边界；不要给它整个硬盘或包含密钥的目录。</li>
+            <li>文件助手不是系统级安全边界；不要给它整个硬盘或包含密钥的目录；回滚 / 变更账本不覆盖终端、外部编辑器与 Git 改动。</li>
+            <li>差异超过 1MB / 2 万行降级为变更块，超过 5MB / 4 万行仅摘要；AI 审阅按块截断（约 12k 字符、最多 8 块）。</li>
             <li>模型密钥在本机明文保存；备份与诊断包不含密钥，但数据目录本身要自己保管。</li>
-            <li>本地小模型上下文通常只有 8–12k，使用时会自动停用文件和命令工具与联网。</li>
-            <li>子代理隔离副本只在版本管理仓库有效；非版本库退回串行写入。</li>
-            <li>语义检索默认关闭；默认构建不随包内置向量模型（打包时加 <code>--with-models</code>），打开后若模型缺失会自动退回关键词检索；运行时占用更多内存。</li>
+            <li>本地小模型上下文通常只有 8–12k，使用时会自动停用文件和命令工具与联网；子代理 worktree 隔离仅在 git 仓库有效；MCP / Hooks / Python 插件默认关闭。</li>
           </ul>
         </div>
       </div>
     </section>
 
-    <footer>
-      <div class="foot-inner">
-        <p><strong>Galgame Monster · 项目说明书（复刻版）</strong>　更新于 2026-12-30，对应版本 3.14.0；开发者向架构与机制说明见 <code>readme.md</code>，版本变更见 <code>CHANGELOG.md</code>。</p>
-        <p>使用建议：先读全局蓝图与路线图，再按 00–15 逐阶段推进；遇到说法冲突，以实际运行结果和当前功能为准，并顺手修正文档。需要打印时可直接使用浏览器打印功能。</p>
+    <section class="block" id="docs" data-scope="all">
+      <div class="sec-head">
+        <p class="kicker">Appendix E · Docs</p>
+        <h2>附录 E. 文档与支持</h2>
+        <p class="sec-sub">遇到问题按下面顺序找答案：先看本说明书，再看应用内帮助与诊断工具。</p>
       </div>
+      <div class="grid cols-2">
+        <div class="card">
+          <h4>文档地图</h4>
+          <ul>
+            <li><strong>architecture.html（本文件）：</strong>使用说明 + 技术说明，由浅入深。</li>
+            <li><strong>readme.md：</strong>仓库主页：功能亮点、快速开始、开发测试命令。</li>
+            <li><strong>CHANGELOG.md：</strong>每个版本的变更、修复与测试基线。</li>
+            <li><strong>应用内「设置 → 帮助」：</strong>随程序更新的功能说明与常见用法。</li>
+            <li><strong>web/css/DESIGN.md：</strong>UI 设计体系（令牌、组件层、对比度与触控约束）。</li>
+            <li><strong>NOTES.md 与 docs/：</strong>本地开发笔记与专项报告（未入库，仅本机保留）。</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h4>排查与求助</h4>
+          <ul>
+            <li><strong>先自查：</strong>设置 → 运行观测（当前会话回合 / 流事件）、系统维护 → 运行状态与磁盘占用。</li>
+            <li><strong>日志：</strong><code>data/app.log</code>、<code>data/desktop.log</code>、<code>data/runtime-errors.log</code>。</li>
+            <li><strong>导出诊断包：</strong>系统维护 → 导出诊断包（脱敏，不含密钥 / 对话正文 / 附件），便于他人定位问题。</li>
+            <li><strong>恢复：</strong>系统维护 → 备份与恢复 / 配置历史；会话误删可在回收站保留期内恢复。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <footer class="foot">
+      <p><strong>Galgame Monster 说明书</strong> · 版本 3.15.0 · 更新于 2026-12-30 · 适用 Windows 10 / 11</p>
+      <p>本文件专职产品说明书：前半部分面向普通用户，后半部分面向开发者。若文字与实际界面不一致，以当前运行版本为准，并欢迎同步修正文档。</p>
     </footer>
   </main>
 </div>
 
-<button class="to-top" id="toTop" type="button" aria-label="回到顶部">↑</button>
+<button class="to-top" id="toTop" type="button" aria-label="回到顶部" title="回到顶部">↑</button>
 
 <script>
-(function(){
+(function () {
   var root = document.documentElement;
-  var themeBtn = document.getElementById('themeBtn');
-  function applyTheme(t){ root.setAttribute('data-theme', t); try{ localStorage.setItem('gm.arch.theme', t); }catch(e){} }
-  try{ var saved = localStorage.getItem('gm.arch.theme'); if(saved) applyTheme(saved); }catch(e){}
-  if(themeBtn) themeBtn.addEventListener('click', function(){ applyTheme(root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'); });
+  var THEME_KEY = 'gm.arch.theme';
+  var SCOPE_KEY = 'gm.manual.scope';
 
-  var bar = document.getElementById('bar');
-  var toTop = document.getElementById('toTop');
-  function onScroll(){
-    var h = document.documentElement;
-    var max = h.scrollHeight - h.clientHeight;
-    var p = max > 0 ? Math.min(100, Math.max(0, (h.scrollTop || document.body.scrollTop) / max * 100)) : 0;
-    if(bar) bar.style.width = p.toFixed(1) + '%';
-    if(toTop) toTop.classList.toggle('show', (h.scrollTop || document.body.scrollTop) > 620);
+  function applyTheme(t) {
+    root.setAttribute('data-theme', t === 'dark' ? 'dark' : 'light');
+    try { localStorage.setItem(THEME_KEY, root.getAttribute('data-theme')); } catch (e) {}
+  }
+  try {
+    var savedTheme = localStorage.getItem(THEME_KEY);
+    if (savedTheme) applyTheme(savedTheme);
+  } catch (e) {}
+  function toggleTheme() { applyTheme(root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'); }
+  var themeBtn = document.getElementById('themeBtn');
+  var themeBtnHero = document.getElementById('themeBtnHero');
+  if (themeBtn) themeBtn.addEventListener('click', toggleTheme);
+  if (themeBtnHero) themeBtnHero.addEventListener('click', toggleTheme);
+  var printBtn = document.getElementById('printBtn');
+  if (printBtn) printBtn.addEventListener('click', function () { window.print(); });
+
+  // 阅读范围：全部 / 只看使用 / 只看技术
+  var scopeBtns = Array.prototype.slice.call(document.querySelectorAll('[data-set-scope]'));
+  function applyScope(scope) {
+    if (['all', 'user', 'tech'].indexOf(scope) < 0) scope = 'all';
+    root.setAttribute('data-scope', scope);
+    scopeBtns.forEach(function (b) {
+      b.setAttribute('aria-pressed', b.dataset.setScope === scope ? 'true' : 'false');
+    });
+    try { localStorage.setItem(SCOPE_KEY, scope); } catch (e) {}
     spy();
   }
-  window.addEventListener('scroll', onScroll, {passive:true});
-  window.addEventListener('resize', onScroll);
-  if(toTop) toTop.addEventListener('click', function(){ window.scrollTo({top:0, behavior:'smooth'}); });
+  scopeBtns.forEach(function (b) {
+    b.addEventListener('click', function () { applyScope(b.dataset.setScope); });
+  });
+  try {
+    var savedScope = localStorage.getItem(SCOPE_KEY);
+    if (savedScope) applyScope(savedScope);
+  } catch (e) {}
 
-  var links = Array.prototype.slice.call(document.querySelectorAll('.toc a[href^="#"]'));
+  // 进度条、回到顶部与目录高亮
+  var bar = document.getElementById('bar');
+  var toTop = document.getElementById('toTop');
+  var tocLinks = Array.prototype.slice.call(document.querySelectorAll('.toc a[href^="#"]'));
   var targets = [];
-  links.forEach(function(a){
-    var id = a.getAttribute('href').slice(1);
-    var el = document.getElementById(id);
-    if(el){ targets.push({a:a, el:el}); }
-  });
-  var tick = false;
-  function spy(){
-    if(tick) return; tick = true;
-    requestAnimationFrame(function(){
-      tick = false;
-      var y = window.scrollY + 130, best = null;
-      targets.forEach(function(t){ if(t.el.offsetTop <= y) best = t; });
-      links.forEach(function(a){ a.classList.remove('active'); a.removeAttribute('aria-current'); });
-      if(best){ best.a.classList.add('active'); best.a.setAttribute('aria-current', 'location'); }
+  function rebuildTargets() {
+    targets = [];
+    tocLinks.forEach(function (a) {
+      var id = a.getAttribute('href').slice(1);
+      var el = document.getElementById(id);
+      if (el && el.getClientRects().length) targets.push({ a: a, el: el });
     });
   }
+  var lastActive = null;
+  function spy() {
+    rebuildTargets();
+    if (!targets.length) return;
+    var y = (window.scrollY || document.documentElement.scrollTop || 0) + 96;
+    var current = targets[0];
+    for (var i = 0; i < targets.length; i++) {
+      var top = targets[i].el.getBoundingClientRect().top + (window.scrollY || 0);
+      if (top <= y) current = targets[i];
+      else break;
+    }
+    if (lastActive !== current.a) {
+      if (lastActive) lastActive.classList.remove('active');
+      current.a.classList.add('active');
+      lastActive = current.a;
+    }
+  }
+  var ticking = false;
+  function onScroll() {
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(function () {
+      ticking = false;
+      var h = document.documentElement;
+      var max = h.scrollHeight - h.clientHeight;
+      var p = max > 0 ? Math.min(100, Math.max(0, (h.scrollTop || window.scrollY) / max * 100)) : 0;
+      if (bar) bar.style.width = p.toFixed(1) + '%';
+      if (toTop) toTop.classList.toggle('show', (h.scrollTop || window.scrollY) > 640);
+      spy();
+    });
+  }
+  window.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('resize', onScroll);
+  if (toTop) toTop.addEventListener('click', function () { window.scrollTo({ top: 0, behavior: 'smooth' }); });
+
+  // 窄屏目录折叠：点开才展开，点目录项后自动收起
+  var tocEl = document.getElementById('toc');
+  var tocToggle = document.getElementById('tocToggle');
+  if (tocEl && tocToggle) {
+    var tocLabel = tocToggle.querySelector('i');
+    function setTocOpen(on) {
+      tocEl.classList.toggle('open', !!on);
+      tocToggle.setAttribute('aria-expanded', on ? 'true' : 'false');
+      if (tocLabel) tocLabel.textContent = on ? '点击收起' : '点击展开';
+    }
+    tocToggle.addEventListener('click', function () { setTocOpen(!tocEl.classList.contains('open')); });
+    tocEl.addEventListener('click', function (e) {
+      if (e.target && e.target.closest && e.target.closest('a') && window.matchMedia('(max-width:1000px)').matches) setTocOpen(false);
+    });
+  }
+
+  // 打印时展开折叠内容，打印后恢复
+  var openedForPrint = [];
+  window.addEventListener('beforeprint', function () {
+    openedForPrint = [];
+    document.querySelectorAll('details.fold').forEach(function (d) {
+      if (!d.open) { d.open = true; openedForPrint.push(d); }
+    });
+  });
+  window.addEventListener('afterprint', function () {
+    openedForPrint.forEach(function (d) { d.open = false; });
+    openedForPrint = [];
+  });
+
+  applyScope(root.getAttribute('data-scope') || 'all');
   onScroll();
-
-  document.querySelectorAll('.copy-btn').forEach(function(btn){
-    btn.addEventListener('click', function(){
-      var box = btn.closest('.prompt'); if(!box) return;
-      var p = box.querySelector('p'); if(!p) return;
-      var text = p.textContent.trim();
-      function done(ok){ var old = btn.textContent; btn.textContent = ok ? '已复制' : '请手动复制'; setTimeout(function(){ btn.textContent = old; }, 1200); }
-      if(navigator.clipboard && navigator.clipboard.writeText){
-        navigator.clipboard.writeText(text).then(function(){ done(true); }, function(){ done(false); });
-      } else {
-        try{ var r = document.createRange(); r.selectNodeContents(p); var s = window.getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand('copy'); done(true); }catch(e){ done(false); }
-      }
-    });
-  });
-
-  var boxes = Array.prototype.slice.call(document.querySelectorAll('input[data-phase]'));
-  var chip = document.getElementById('phaseProgress');
-  var KEY = 'gm.arch.stages.v1';
-  function readStages(){ try{ return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; }catch(e){ return {}; } }
-  function writeStages(obj){ try{ localStorage.setItem(KEY, JSON.stringify(obj)); }catch(e){} }
-  function syncProgress(){
-    var n = boxes.filter(function(b){ return b.checked; }).length;
-    if(chip) chip.textContent = '复刻进度：' + n + ' / ' + boxes.length;
-  }
-  var savedStages = readStages();
-  boxes.forEach(function(b){
-    if(savedStages[b.dataset.phase]) b.checked = true;
-    b.addEventListener('change', function(){
-      var cur = readStages(); cur[b.dataset.phase] = b.checked; writeStages(cur); syncProgress();
-    });
-  });
-  syncProgress();
-
-  var finalBoxes = Array.prototype.slice.call(document.querySelectorAll('input[data-final]'));
-  var FKEY = 'gm.arch.final.v1';
-  var finalChip = document.getElementById('finalProgress');
-  function syncFinalProgress(){
-    var n = finalBoxes.filter(function(b){ return b.checked; }).length;
-    if(finalChip) finalChip.textContent = '验收进度：' + n + ' / ' + finalBoxes.length;
-  }
-  var savedFinal = {}; try{ savedFinal = JSON.parse(localStorage.getItem(FKEY) || '{}') || {}; }catch(e){}
-  finalBoxes.forEach(function(b){
-    if(savedFinal[b.dataset.final]) b.checked = true;
-    b.addEventListener('change', function(){
-      var cur = {}; try{ cur = JSON.parse(localStorage.getItem(FKEY) || '{}') || {}; }catch(e){}
-      cur[b.dataset.final] = b.checked;
-      try{ localStorage.setItem(FKEY, JSON.stringify(cur)); }catch(e){}
-      syncFinalProgress();
-    });
-  });
-  syncFinalProgress();
 })();
 </script>
 </body>
