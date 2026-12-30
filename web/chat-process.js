@@ -577,7 +577,8 @@ function toggleProcessFold(wrap, body, head, opts) {
   if (next && opts.reach && window.__chatReach && typeof window.__chatReach.markExpand === 'function') {
     try { window.__chatReach.markExpand(wrap); } catch (e) { /* 忽略 */ }
   }
-  if (next && opts.follow && typeof pauseProcessFollow === 'function') pauseProcessFollow(wrap);
+  // 展开过程折叠不等于用户上翻：不能在这里暂停过程跟随，否则「过程步骤自动跟随」
+  // 一展开就失效（新步骤都不再进视野）。真正的上翻由 follow.js 的滚动/滚轮/键盘判定负责。
   if (next && typeof syncRunSheet === 'function') syncRunSheet(wrap, true);
   foldTransition(wrap, body, next, {
     cls: 'collapsed', ms: 180,

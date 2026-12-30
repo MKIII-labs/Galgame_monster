@@ -226,10 +226,18 @@ CREATE TABLE IF NOT EXISTS usage_events (
   source     TEXT NOT NULL DEFAULT 'chat',
   session_id TEXT NOT NULL DEFAULT '',
   model      TEXT NOT NULL DEFAULT '',
+  prompt     INTEGER NOT NULL DEFAULT 0,
+  completion INTEGER NOT NULL DEFAULT 0,
+  total      INTEGER NOT NULL DEFAULT 0,
+  cached     INTEGER NOT NULL DEFAULT 0,
+  api        TEXT NOT NULL DEFAULT '',
+  endpoint   TEXT NOT NULL DEFAULT '',
   data       TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_usage_ts ON usage_events(ts);
 CREATE INDEX IF NOT EXISTS idx_usage_session ON usage_events(session_id, ts);
+CREATE INDEX IF NOT EXISTS idx_usage_model ON usage_events(model, ts);
+CREATE INDEX IF NOT EXISTS idx_usage_source ON usage_events(source, ts);
 
 CREATE TABLE IF NOT EXISTS usage_archive (
   id     INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -306,6 +314,46 @@ function ensureMemoryColumns(db: Database): void {
   const cols = columns(db, "memory_items");
   if (!cols.has("title")) db.exec("ALTER TABLE memory_items ADD COLUMN title TEXT NOT NULL DEFAULT ''");
 }
+function ensureUsageColumns(db: Database): void {
+  const cols = columns(db, "usage_events");
+  const add: Array<[string, string]> = [
+    ["prompt", "INTEGER NOT NULL DEFAULT 0"], ["completion", "INTEGER NOT NULL DEFAULT 0"],
+    ["total", "INTEGER NOT NULL DEFAULT 0"], ["cached", "INTEGER NOT NULL DEFAULT 0"],
+    ["api", "TEXT NOT NULL DEFAULT ''"], ["endpoint", "TEXT NOT NULL DEFAULT ''"],
+  ];
+  let added = false;
+  for (const [name, ddl] of add) {
+    if (!cols.has(name)) {
+      db.exec(`ALTER TABLE usage_events ADD COLUMN ${name} ${ddl}`);
+      added = true;
+    }
+  }
+  if (added) {
+    const countSql = "SELECT COUNT(*) AS n FROM usage_events WHERE CASE WHEN json_valid(data) THEN COALESCE(CAST(json_extract(data,'$.api') AS TEXT),'') ELSE '' END = ''";
+    const missingApi = Number((db.query(countSql).get() as Dict | null)?.["n"] ?? 0);
+    const totalRows = Number((db.query("SELECT COUNT(*) AS n FROM usage_events").get() as Dict | null)?.["n"] ?? 0);
+    db.exec(`UPDATE usage_events SET
+      prompt = COALESCE(CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.prompt') AS INTEGER) END, 0),
+      completion = COALESCE(CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.completion') AS INTEGER) END, 0),
+      cached = COALESCE(CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.cached') AS INTEGER) END, 0),
+      total = COALESCE(CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.total') AS INTEGER) END, 0),
+      api = COALESCE(NULLIF(CASE WHEN json_valid(data) THEN json_extract(data,'$.api') END, ''),
+        CASE WHEN source='vision' THEN 'vision' ELSE 'chat' END),
+      endpoint = COALESCE(CASE WHEN json_valid(data) THEN json_extract(data,'$.endpoint') END, '')`);
+    db.exec("UPDATE usage_events SET total = prompt + completion WHERE COALESCE(total,0) <= 0 AND (prompt + completion) > 0");
+    db.exec("UPDATE usage_events SET session_id = COALESCE(NULLIF(session_id,''), CASE WHEN json_valid(data) THEN json_extract(data,'$.session_id') END, '') WHERE COALESCE(session_id,'') = ''");
+    db.exec("UPDATE usage_events SET model = COALESCE(NULLIF(model,''), NULLIF(CASE WHEN json_valid(data) THEN json_extract(data,'$.model') END,''), '未知模型') WHERE COALESCE(model,'') = ''");
+    try {
+      db.query("INSERT OR REPLACE INTO usage_meta(key,value) VALUES(?,?)").run("usage_backfill_v1", JSON.stringify({
+        at: Date.now(), rows: totalRows, missing_api: missingApi,
+      }));
+    } catch {
+      /* meta 表缺失时忽略，统计仍可正常使用 */
+    }
+  }
+  db.exec("CREATE INDEX IF NOT EXISTS idx_usage_api ON usage_events(api, ts)");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_usage_endpoint ON usage_events(endpoint, ts)");
+}
 function ensureTaskColumns(db: Database): void {
   const cols = columns(db, "tasks");
   let added = false;
@@ -343,6 +391,7 @@ export function initDb(): void {
   db.exec(SCHEMA);
   ensureEventColumns(db);
   ensureMemoryColumns(db);
+  ensureUsageColumns(db);
   ensureTaskColumns(db);
   inited = true;
 }

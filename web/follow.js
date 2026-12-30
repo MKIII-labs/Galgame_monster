@@ -22,10 +22,10 @@ let _followBottom = true;
 const FOLLOW_SLOP = 40;          // 「贴着底」的容差（向上翻多少算离开）
 const FOLLOW_DEFAULTS = {
   atBottomSlop: 24,      // 判定「在底部」的像素容差
-  resumeSlop: 12,        // 用户向下滚到离底多少像素内，重新吸附
+  resumeSlop: 40,        // 用户向下滚到离底多少像素内，重新吸附（拖滚动条很难停在 12px 内）
   snapScreens: 1.15,     // 离底超过多少屏：直接瞬移
   tau: 55,               // 缓动时间常数（ms）；越小越快
-  quietMs: 72,           // 尺寸变化后忽略 scroll 事件的窗口
+  tightSlop: 96,         // 离底这么近时直接贴底：避免流式增长率下缓动稳态滞后裁掉最新行
   maxStep: 2200,         // 单帧最大位移，防止切回标签页时一步飞出去
 };
 /* ------------------------------------------------------------
@@ -85,8 +85,10 @@ function gmFollowCreate(options) {
     }
     const dt = state.lastTs ? Math.min(64, ts - state.lastTs) : 16.7;
     state.lastTs = ts;
-    if (dist > opt.snapScreens * el.clientHeight) {
-      writeTop(max);                       // 跨屏跳转：瞬移，不做长距离动画
+    // 跨屏跳转瞬移；离底很近时直接贴紧——流式持续长高时缓动会有稳定滞后，
+    // 最新一两行会被裁在视口底部之外（看着像「没跟到底」）。
+    if (dist > opt.snapScreens * el.clientHeight || dist <= opt.tightSlop) {
+      writeTop(max);
     } else {
       const k = 1 - Math.exp(-dt / opt.tau);
       const step = Math.min(dist, Math.max(0.5, dist * k), opt.maxStep);
@@ -123,14 +125,13 @@ function gmFollowCreate(options) {
     stop();
     setPinned(false, reason || 'user');
   }
-  /* 尺寸变化：先记一个静默窗口（这段时间的 scroll 事件不算用户意图），
-     再把已经越过底部的 scrollTop 拉回来；跟随中则重新对齐目标。 */
+  /* 尺寸变化：把已经越过底部的 scrollTop 拉回来；跟随中则重新对齐目标。
+     这里不能再刷静默窗口：流式期间每次内容长高都会走到这里，窗口会一直续期，
+     用户拖滚动条 / 键盘翻页产生的真实上翻会被当成布局变化吞掉。
+     程序写入靠 expected 记账过滤，内容变矮的回弹由 onScroll 的 clampLike 识别。 */
   function noteResize(opts) {
     const el = box();
     if (!el) return;
-    // 静默窗口只服务于「跟随中自己写 scrollTop」；未跟随时没有程序滚动，
-    // 不能因为流式内容不断长高就一直刷新窗口，否则用户滚回底部的操作会被忽略。
-    if (state.pinned) state.quietUntil = performance.now() + opt.quietMs;
     const max = maxTop(el);
     state.lastMaxTop = max;
     if (el.scrollTop > max) writeTop(max);
@@ -417,8 +418,10 @@ function syncBottomBtn() {
   if (!btn) return;
   const empty = !!$('#empty');
   // 未跟随（用户上翻 / 主动暂停）时始终给出口：即使离底很近，也需要一个
-  // 「重新吸附」的按钮；跟随时才按「贴底」隐藏。
-  btn.classList.toggle('off', empty || (followPinned() && nearBottom()));
+  // 「重新吸附」的按钮。跟随中只要不在过程聚焦停驻，就始终隐藏——流式内容
+  // 一次长高很多时，缓动追平前的一两帧不能把按钮闪出来。
+  const holding = typeof _procHold !== 'undefined' && _procHold;
+  btn.classList.toggle('off', empty || (followPinned() && (!holding || nearBottom())));
 }
 /* 记「读到哪」而不是只记像素：
    - 在底部：只记 atBottom，切回直接贴底（内容变高/变矮都不会偏上）；
@@ -642,7 +645,8 @@ function resumeProcessFollow() {
     procSetScroll(body, body.scrollHeight);      // 立刻停到最新一步
   }
 }
-/* 用户手动展开 / 上翻过过程后，新步骤不再抢滚动位置。 */
+/* 显式暂停某个过程折叠的步骤跟随（真实上翻由 watchProcessScroll 判定；
+   展开折叠本身不应暂停，否则过程步骤自动跟随会一展开就失效）。 */
 function pauseProcessFollow(fold) {
   const body = fold && fold.querySelector ? fold.querySelector('.process-fold-body') : null;
   if (body) _procFollow.set(body, false);
@@ -887,11 +891,30 @@ function bindChatFollow() {
   // 用户一旦主动滚动 / 按键 / 拖滚动条，立即停止「恢复位置的延迟校准」，
   // 否则迟到的图片加载会把用户刚滚到的位置再拽回去。
   ['wheel', 'touchstart', 'pointerdown', 'mousedown', 'keydown'].forEach((type) => {
-    box.addEventListener(type, () => {
+    box.addEventListener(type, (e) => {
       _restoreSeq += 1;
       _procHold = false;                 // 用户接管滚动：退出过程聚焦
+      // 拖原生滚动条：按下目标就是滚动容器本身。流式输出时每帧程序写入会和
+      // 用户的 scroll 事件抢时间，等 scroll 事件再判断可能已被写回底部，所以这里先解除吸附。
+      if ((type === 'pointerdown' || type === 'mousedown') && e && e.target === box
+          && CHAT_FOLLOW && CHAT_FOLLOW.isPinned()) {
+        CHAT_FOLLOW.unpin('scrollbar');
+      }
     }, { capture: true, passive: type !== 'keydown' });
   });
+  // 键盘上翻：PageUp / Home / Shift+Space 不会触发 wheel 事件，而滚动事件可能被
+  // 流式输出的程序写入覆盖，等不到 scroll-up 判断就已被拉回底部。焦点在对话区
+  // （或页面空白）时直接解除吸附，让浏览器接管这次翻页。
+  document.addEventListener('keydown', (e) => {
+    if (!e || e.defaultPrevented || !CHAT_FOLLOW || !CHAT_FOLLOW.isPinned()) return;
+    const t = e.target;
+    const tag = (t && t.tagName) || '';
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tag))) return;
+    if (t && t.closest && t.closest('#modal, .modal, .monaco-editor, .ide-editor')) return;
+    if (!(t === document.body || t === document.documentElement || box.contains(t))) return;
+    const up = e.key === 'PageUp' || e.key === 'Home' || (e.key === ' ' && e.shiftKey);
+    if (up) CHAT_FOLLOW.unpin('key-up');
+  }, true);
   watchProcessScroll();
   const btn = $('#btn-bottom');
   if (btn) btn.onclick = () => scrollToBottomSmooth();

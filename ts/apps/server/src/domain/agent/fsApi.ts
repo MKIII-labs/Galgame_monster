@@ -81,6 +81,91 @@ interface WriteTextResult {
   mtime: number;
   conflict?: boolean;
 }
+/** 会话工作区相对路径解析结果（Codex 风格：精确 → 项目根/上下文基目录 → 路径后缀）。 */
+export interface WorkspacePathHit {
+  path: string;
+  matched: "exact" | "base" | "suffix" | "absolute" | "ambiguous" | "none";
+  base?: string;
+  candidates?: string[];
+}
+function normLookupRel(raw: unknown): string {
+  let p = String(raw ?? "").trim().replace(/\\/g, "/");
+  if (p.toLowerCase().startsWith("file://")) p = p.slice(7);
+  return p.replace(/^\.\/+/, "").replace(/\/{2,}/g, "/").replace(/\/+$/, "");
+}
+function fileRelIfExists(sandbox: unknown, rel: unknown): string {
+  try {
+    const abs = resolvePath(sandbox, rel);
+    if (!existsSync(abs) || isDirectory(abs)) return "";
+    return relPath(sandbox, abs);
+  } catch {
+    return "";
+  }
+}
+function baseRelOf(sandbox: unknown, base: unknown): string {
+  const raw = String(base ?? "").trim().replace(/\\/g, "/");
+  if (!raw) return "";
+  if (!/^[A-Za-z]:\//.test(raw) && raw.split("/").includes("..")) return "";
+  try {
+    const root = realPath(cleanSandbox(sandbox));
+    const abs = realPath(resolvePath(sandbox, raw));
+    if (abs !== root && !abs.startsWith(root + sep)) return "";
+    if (!isDirectory(abs)) return "";
+    return relPath(sandbox, abs);
+  } catch {
+    return "";
+  }
+}
+function suffixBase(matched: string, rel: string): string {
+  const m = matched.replace(/\\/g, "/");
+  const r = normLookupRel(rel);
+  // 裸文件名（make_bgm.py）命中的目录只是文件所在子目录，不能当项目根记下来；
+  // 带目录后缀（工程/make_bgm.py）的前缀才是项目根。
+  if (!r || !r.includes("/") || m.length <= r.length || !m.toLowerCase().endsWith("/" + r.toLowerCase())) return "";
+  return m.slice(0, m.length - r.length - 1).replace(/\/+$/, "");
+}
+/** 解析聊天里写入的相对文件路径。
+ * 1) 沙箱根精确命中；2) 会话项目根 / 同消息绝对链接的祖先目录；3) 沙箱内按路径后缀唯一匹配。
+ * 对应 Codex 的文件引用协议（绝对 / 工作区相对 / 裸文件名或路径后缀）；
+ * 沙箱可能是一个大目录（如资料库），所以需要项目根基目录与后缀兜底。 */
+export async function resolveWorkspacePath(
+  sandbox: unknown, rawPath: unknown, basesIn: unknown = [],
+): Promise<WorkspacePathHit> {
+  sandboxRoot(sandbox);
+  const raw = String(rawPath ?? "").trim().replace(/\\/g, "/");
+  if (!raw) return { path: "", matched: "none" };
+  if (/^[A-Za-z]:\//.test(raw) || raw.startsWith("/")) {
+    const hit = fileRelIfExists(sandbox, raw);
+    if (hit) return { path: hit, matched: "absolute" };
+  }
+  const rel = normLookupRel(raw);
+  if (!rel || rel.split("/").includes("..")) return { path: "", matched: "none" };
+  const direct = fileRelIfExists(sandbox, rel);
+  if (direct) return { path: direct, matched: "exact" };
+  const bases = Array.isArray(basesIn)
+    ? Array.from(new Set(basesIn.map((b) => baseRelOf(sandbox, b)).filter(Boolean)))
+    : [];
+  for (const b of bases) {
+    const hit = fileRelIfExists(sandbox, b + "/" + rel);
+    if (hit) return { path: hit, matched: "base", base: b };
+  }
+  const files = await flatFiles(sandbox, 0);
+  const lower = rel.toLowerCase();
+  let cands = Array.from(new Set(files.filter((f) => {
+    const lf = f.toLowerCase();
+    return lf === lower || lf.endsWith("/" + lower);
+  })));
+  if (cands.length > 1) {
+    const scoped = cands.filter((f) => bases.some((b) => f.toLowerCase().startsWith(b.toLowerCase() + "/")));
+    if (scoped.length) cands = scoped;
+  }
+  if (cands.length === 1) {
+    const base = suffixBase(cands[0], rel);
+    return base ? { path: cands[0], matched: "suffix", base } : { path: cands[0], matched: "suffix" };
+  }
+  if (cands.length > 1) return { path: "", matched: "ambiguous", candidates: cands.slice(0, 12) };
+  return { path: "", matched: "none" };
+}
 /** 保存文本到文件（保持原编码与行尾；base_mtime 不一致时返回 conflict，不覆盖；原子写）。 */
 export function writeText(sandbox: unknown, rel: unknown, content: unknown, baseMtime: unknown = null,): WriteTextResult {
   const p = resolvePath(sandbox, rel);

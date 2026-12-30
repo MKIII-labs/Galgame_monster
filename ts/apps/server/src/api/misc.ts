@@ -6,9 +6,12 @@ import { statSync } from "node:fs";
 import { homedir, release } from "node:os";
 import { join, resolve } from "node:path";
 import { APP_VERSION, DATA_DIR, ROOT } from "@gm/shared";
-import { jsonResponse } from "../http.ts";
+import { jsonResponse, textResponse } from "../http.ts";
 import { route } from "../router.ts";
-import { aggregateUsage } from "../domain/usage.ts";
+import { loadConfig } from "../domain/config.ts";
+import {
+  queryUsage, usageCallsPage, usageExportCsv, type UsageCallsParams,
+} from "../domain/usage.ts";
 import * as eventsBus from "../domain/eventsBus.ts";
 import * as sessionStatus from "../domain/sessionStatus.ts";
 import { currentContext } from "../domain/context.ts";
@@ -23,14 +26,43 @@ import {
 } from "../domain/winContextMenu.ts";
 type Dict = Record<string, unknown>;
 const HEARTBEAT_SEC = 15;
-route("/api/usage", ["GET"])(async (h) => {
-  const qs = h.url.searchParams;
-  let mode = (qs.get("mode") ?? "day").trim();
-  if (mode !== "day" && mode !== "month") mode = "day";
-  let span = Number.parseInt(qs.get("span") ?? "30", 10);
-  if (!Number.isFinite(span)) span = 30;
-  span = Math.max(1, Math.min(span, 366));
-  return jsonResponse(aggregateUsage(mode, span), 200, h.req);
+function usageQueryParams(qs: URLSearchParams): UsageCallsParams {
+  const str = (key: string): string | undefined => {
+    const v = (qs.get(key) ?? "").trim();
+    return v || undefined;
+  };
+  const num = (key: string): number | undefined => {
+    const raw = qs.get(key);
+    if (raw === null || raw === "") return undefined;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : undefined;
+  };
+  const cfg = loadConfig();
+  const budget = Math.max(0, parseInt(String(cfg["usage_daily_tokens"] ?? 0), 10) || 0);
+  return {
+    range: str("range"), from: str("from"), to: str("to"), granularity: str("granularity"),
+    mode: str("mode"), span: num("span"),
+    model: str("model"), session_id: str("session_id"), source: str("source"), api: str("api"), endpoint: str("endpoint"),
+    daily_budget: budget, page: num("page"), page_size: num("page_size"), sort: str("sort"), order: str("order"),
+  };
+}
+route("/api/usage", ["GET"])((h) => {
+  const p = usageQueryParams(h.url.searchParams);
+  return jsonResponse({ ok: true, ...queryUsage(p) }, 200, h.req);
+});
+route("/api/usage/calls", ["GET"])((h) => {
+  const p = usageQueryParams(h.url.searchParams);
+  return jsonResponse(usageCallsPage(p), 200, h.req);
+});
+route("/api/usage/export", ["GET"])((h) => {
+  const p = usageQueryParams(h.url.searchParams);
+  const csv = usageExportCsv(p);
+  const stamp = new Date().toISOString().slice(0, 10);
+  const from = p.from || p.range || "range";
+  const to = p.to || stamp;
+  return textResponse(csv, 200, "text/csv; charset=utf-8", {
+    "Content-Disposition": `attachment; filename="usage-${from}-${to}.csv"`,
+  });
 });
 route("/api/pending", ["GET"])(async (h) => (jsonResponse({ ok: true, pending: sessionStatus.snapshot() }, 200, h.req)
 ));

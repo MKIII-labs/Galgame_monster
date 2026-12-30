@@ -13,7 +13,7 @@ import { existsSync } from "node:fs";
 import { cleanSandbox } from "../domain/agent.ts";
 import {
   flatFiles, imageMime, invalidateTree, openDefaultEntry, openInVscode, readBytes, readText,
-  revealEntry, revertHunks, treeDir, treeRev, writeText,
+  resolveWorkspacePath, revealEntry, revertHunks, treeDir, treeRev, writeText,
 } from "../domain/agent/fsApi.ts";
 // Phase 3：写路由改走 WriteService；旧 fsApi 函数保留给回滚分支与回退测试
 import { isDirectory, resolvePath } from "../domain/agent/sandbox.ts";
@@ -434,6 +434,20 @@ route("/api/sandbox/exists")(async (h) => {
   try {
     const abs = resolvePath(g.sandbox, rel);
     return jsonResponse({ ok: true, exists: existsSync(abs) }, 200, h.req);
+  } catch (e) {
+    return bad(e);
+  }
+});
+route("/api/sandbox/resolve")(async (h) => {
+  const body = await h.body();
+  const g = guard(body);
+  if (g instanceof Response) return g;
+  const raw = str(body["path"]).trim();
+  if (!raw) return jsonResponse({ ok: true, path: "", matched: "none" }, 200, h.req);
+  try {
+    const bases = Array.isArray(body["bases"]) ? body["bases"] : [];
+    const out = await resolveWorkspacePath(g.sandbox, raw, bases);
+    return jsonResponse({ ok: true, ...out }, 200, h.req);
   } catch (e) {
     return bad(e);
   }

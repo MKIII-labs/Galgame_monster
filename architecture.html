@@ -214,14 +214,14 @@ footer .foot-inner{max-width:880px;margin:0 auto}
 
 <header class="hero">
   <div class="hero-inner">
-    <div class="eyebrow">项目说明书 · 复刻版 · 2026-12-28</div>
+    <div class="eyebrow">项目说明书 · 复刻版 · 2026-12-30</div>
     <h1>Galgame Monster：把本地 AI 工作台从零搭起来</h1>
     <p class="lead">写给项目发起者的一份完整手册：不需要会写代码，也能看懂系统怎么运转、有哪些模块、按什么顺序开发、每一步做到什么程度算合格，并把整个项目复刻出来。</p>
     <ul class="hero-meta">
       <li>适用平台：Windows 桌面</li>
       <li>数据位置：只在本机</li>
       <li>模型接口：由使用者自己提供</li>
-      <li>说明书基线：版本 3.13.0 + 未发布改动（2026-12-28）</li>
+      <li>说明书基线：版本 3.14.0（2026-12-30）</li>
     </ul>
     <div class="hero-actions">
       <a class="btn primary" href="#roadmap">查看复刻路线图</a>
@@ -1390,13 +1390,13 @@ footer .foot-inner{max-width:880px;margin:0 auto}
         </div>
       </div>
 
-      <h3>5.2 当前参考基线（2026-12-28 实测）</h3>
+      <h3>5.2 当前参考基线（2026-12-30 实测）</h3>
       <div class="table-wrap">
         <table>
           <thead><tr><th style="width:230px">检查项</th><th style="width:190px">本次参考结果</th><th>怎么理解 / 什么时候重跑</th></tr></thead>
           <tbody>
             <tr><td>后台类型检查（严格模式，含未使用检查）</td><td>0 错误</td><td>每次改后台代码必跑快。</td></tr>
-            <tr><td>后台单元测试</td><td>1021 项通过 / 0 失败（148 个文件）</td><td>核心逻辑回归；功能或测试数量变化后更新基线，不要照抄旧数字。</td></tr>
+            <tr><td>后台单元测试</td><td>1036 项通过 / 0 失败（149 个文件）</td><td>核心逻辑回归；功能或测试数量变化后更新基线，不要照抄旧数字。</td></tr>
             <tr><td>界面脚本语法检查</td><td>155 个文件通过</td><td>每次改界面脚本必跑快；不含第三方内置库。</td></tr>
             <tr><td>界面配色 / 对比度 / 触控检查</td><td>64 项对比度 + 触控 + 字面量棘轮检查通过</td><td>每次改样式或界面结构必跑快。</td></tr>
             <tr><td>IDE 自动化门禁</td><td>隔离 parity 126/126（跳过 1）、IDE UX 74/74、IDE 收尾门禁 21/21（含 diff 性能预算）、快捷键单测 93/93、布局探针 PASS、流式单折叠回放 PASS</td><td>P0–P6 与 VS Code 对齐改动后必跑；历史 LOC / IDE-CI / SUS 目标仍未达成，如实记录。</td></tr>
@@ -1617,7 +1617,7 @@ footer .foot-inner{max-width:880px;margin:0 auto}
         </ul>
       </div>
 
-      <h3 id="limits">G. 当前已知限制（截至 2026-12-28）</h3>
+      <h3 id="limits">G. 当前已知限制（截至 2026-12-30）</h3>
       <div class="grid cols-2">
         <div class="card">
           <h4>平台与运行</h4>
@@ -1645,7 +1645,7 @@ footer .foot-inner{max-width:880px;margin:0 auto}
 
     <footer>
       <div class="foot-inner">
-        <p><strong>Galgame Monster · 项目说明书（复刻版）</strong>　更新于 2026-12-28，对应版本 3.13.0 + 未发布改动；开发者向架构与机制说明见 <code>readme.md</code>，版本变更见 <code>CHANGELOG.md</code>。</p>
+        <p><strong>Galgame Monster · 项目说明书（复刻版）</strong>　更新于 2026-12-30，对应版本 3.14.0；开发者向架构与机制说明见 <code>readme.md</code>，版本变更见 <code>CHANGELOG.md</code>。</p>
         <p>使用建议：先读全局蓝图与路线图，再按 00–15 逐阶段推进；遇到说法冲突，以实际运行结果和当前功能为准，并顺手修正文档。需要打印时可直接使用浏览器打印功能。</p>
       </div>
     </footer>

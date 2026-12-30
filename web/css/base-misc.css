@@ -45,6 +45,62 @@
 .usage-tables td { color: var(--text); }
 .usage-empty { color: var(--text-dim); font-size: var(--fs-sm); padding: 18px 0; text-align: center; }
 .usage-chart > .usage-empty { height: 100%; display: grid; place-items: center; padding: 0; }
+/* 用量统计升级：范围 / 筛选 / 对比图 / 占比 / 分页明细 */
+.usage-modal-card { width: min(1120px, 96vw); }
+.usage-modal-head { flex-wrap: wrap; gap: 8px; align-items: center; }
+.usage-head-extra { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-left: auto; }
+.usage-custom-range { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: var(--fs-xs); color: var(--text-dim); }
+.usage-custom-range input[type="date"] { width: 132px; height: 30px; padding: 2px 6px; font-size: var(--fs-xs); }
+.usage-range-sep { color: var(--text-mute); }
+.usage-filter-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end; margin: 0 0 12px; }
+.usage-filter-row label { display: flex; flex-direction: column; gap: 3px; min-width: 120px; flex: 1 1 130px; font-size: var(--fs-xs); color: var(--text-dim); }
+.usage-filter-row select { width: 100%; height: 30px; padding: 2px 6px; font-size: var(--fs-xs); }
+.usage-alerts { display: flex; flex-direction: column; gap: 6px; margin: 0 0 10px; }
+.usage-alert { padding: 8px 12px; border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius-md); background: var(--bg-side); font-size: var(--fs-sm); color: var(--text-dim); }
+.usage-alert.warn { border-left-color: var(--warn); color: var(--warn); background: var(--warn-soft); }
+.usage-alert.danger { border-left-color: var(--danger); color: var(--danger); background: var(--danger-soft); }
+.usage-quality { margin: 0 0 12px; padding: 8px 12px; border: 1px dashed var(--border); border-radius: var(--radius-md); background: var(--bg-side); font-size: var(--fs-xs); color: var(--text-dim); line-height: 1.6; }
+.usage-quality b { color: var(--text-dim); font-weight: var(--fw-bold); }
+.usage-quality ul { margin: 4px 0 0; padding-left: 18px; }
+.usage-chart-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.usage-chart-cell { min-width: 0; }
+.usage-chart-sm { height: 240px; }
+.usage-calls-panel { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--border); }
+.usage-calls-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.usage-calls-head .usage-h3 { margin: 0; }
+.usage-calls-count { margin-left: 8px; font-size: var(--fs-xs); font-weight: var(--fw-normal); color: var(--text-dim); }
+.usage-calls-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: var(--fs-xs); color: var(--text-dim); }
+.usage-calls-tools label { display: inline-flex; align-items: center; gap: 4px; }
+.usage-select-sm { height: 28px; padding: 0 6px; font-size: var(--fs-xs); width: auto; }
+.usage-columns-panel { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 8px 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-side); font-size: var(--fs-xs); }
+.usage-columns-panel label { display: inline-flex; align-items: center; gap: 4px; color: var(--text); }
+.usage-anomaly-note { margin: 6px 0; font-size: var(--fs-xs); color: var(--text-dim); line-height: 1.6; }
+.usage-calls-table { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elevated); }
+.usage-calls-table table { width: 100%; min-width: 760px; border-collapse: collapse; font-size: var(--fs-sm); }
+.usage-calls-table th, .usage-calls-table td { padding: 6px 10px; border-bottom: 1px solid var(--border-subtle); text-align: right; font-variant-numeric: tabular-nums; }
+.usage-calls-table th:first-child, .usage-calls-table td:first-child,
+.usage-calls-table th:nth-child(2), .usage-calls-table td:nth-child(2),
+.usage-calls-table th:nth-child(3), .usage-calls-table td:nth-child(3),
+.usage-calls-table th:nth-child(4), .usage-calls-table td:nth-child(4) { text-align: left; }
+.usage-calls-table th { color: var(--text-dim); font-weight: var(--fw-bold); white-space: nowrap; background: var(--bg-side); }
+.usage-calls-table td { color: var(--text); }
+.usage-calls-table th.usage-sort { cursor: pointer; user-select: none; }
+.usage-calls-table th.usage-sort:hover { color: var(--text); }
+.usage-calls-table .usage-sort-mark { margin-left: 3px; color: var(--accent); font-size: var(--fs-2xs); }
+.usage-calls-table tr.usage-call-anomaly td { background: var(--warn-soft); }
+.usage-calls-table tr.usage-call-anomaly td:first-child { border-left: 3px solid var(--warn); }
+.usage-flag { display: inline-block; margin: 1px 2px 1px 0; padding: 0 6px; border: 1px solid var(--warn-line); border-radius: var(--radius-pill); color: var(--warn); font-size: var(--fs-2xs); white-space: nowrap; }
+.usage-flag.danger { border-color: var(--danger-line); color: var(--danger); }
+.usage-calls-empty { padding: 16px; text-align: center; color: var(--text-dim); font-size: var(--fs-sm); }
+.usage-pager { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; font-size: var(--fs-xs); color: var(--text-dim); }
+.usage-pager-btns { display: inline-flex; align-items: center; gap: 6px; }
+.usage-pager-btns button { min-width: 28px; height: 28px; padding: 0 8px; }
+.usage-pager-btns button:disabled { opacity: .45; cursor: default; }
+@media (max-width: 760px) {
+  .usage-chart-row { grid-template-columns: minmax(0, 1fr); }
+  .usage-head-extra { margin-left: 0; }
+  .usage-custom-range input[type="date"] { width: 118px; }
+}
 .observe-groups { display: flex; flex-direction: column; gap: 8px; }
 .observe-group { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: 100%; padding: 10px 12px; text-align: left; cursor: pointer; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-hover); color: var(--text); font: inherit; transition: border-color var(--t) var(--ease), background var(--t) var(--ease); }
 .observe-group:hover { border-color: var(--accent); }

@@ -1,16 +1,47 @@
 # 变更记录
 
-> 本文件保存原 README 的版本变更记录（3.6.0 – 3.13.0），供版本追溯；当前架构与开发说明见 [readme.md](readme.md)。
+> 本文件保存版本变更记录（3.6.0 – 3.14.0），供版本追溯；当前架构与开发说明见 [readme.md](readme.md)。
 > 规则：每次 push 前全量核对 README 与实际实现；未发布改动也先记在这里，发版后归入对应版本。
 
-## 未发布改动（3.13.0 之后，2026-12-26 ~ 12-28，工作树）
+## 3.14.0（2026-12-30）
 
-- 代码减量 Phase 1–3：TS / Web / CSS 等价合并、公共 helper 收口、设置页按需加载、补齐 Monaco tsWorker（提交 `129f7f2`、`d5da24a`）。
-- 性能与稳定性：用户消息增量落库、静态资源长缓存扩展、关机兜底、rebuild id 兜底、收尾增量落库与 IDE 旧目标清理（`da62e13`、`3a9d379`）。
-- 计划卡提示词重设计（全链路）：重写 `PLAN_PROMPT`、`update_plan`/`plan_patch` 描述与 planner 草案提示词；`plannerBrief` 保留 planner 的 risks / decisions 注入主上下文；同一批文件带入 P0-a 会话级工具解锁（`ad37832`）。
-- 文档重构：`readme.md` 重写为开发者向架构与机制说明书（模块地图 / 启动与请求链 / 对话内核 / 上下文工程 / 工具与审批 / 计划与子代理 / 前端与 IDE / 数据模型 / 扩展与二次开发 / 二次开发契约清单）；原版本变更记录迁至 `CHANGELOG.md`；`build_release.py` 发布包同步纳入 `CHANGELOG.md`；同步更新 `architecture.html` 复刻手册（Python 角色修正、事件溯源/线程账本/检查点、计划提示词、文档分工、2026-12-28 基线与源码启动命令）。
-- 输出上限放宽：`chat_max_tokens` 默认 8192 → 128000；设置页取消 65536 输入上限（移除 `max` 与保存 clamp，可填任意非负整数），实际仍受上下文窗口 25% 比例夹紧；新增单测 `util_config.test.ts`（TS 单测 1021 / 148 文件）。
-- 笔记关系图谱对齐 Obsidian：新增主区全幅图谱（`web/notes-graph.js` + `web/css/notes-graph.css`，随 `notes-css` 组懒加载），保留右栏预览并加「放大查看」（停靠态进入自动展开、离开恢复）；支持全局/局部图（深度 1–5）、搜索语法（`-` / 引号 / `OR` / 括号 / `file:` / `path:` / `tag:` / `content:`）、标签/附件/仅现有/孤立/排除筛选、搜索式颜色分组、箭头/文字淡出阈值/节点大小/连线粗细、中心力/排斥力/连线拉力/连线距离、时间流逝动画、悬停邻居高亮与浮层、点击打开/缺失创建、右键菜单、键盘导航、专注全屏、PNG 导出、布局与设置持久化；后端 `notes.graph({rich,text})` 增补标签解析（frontmatter + 正文 `#tag`，去代码/标题/纯数字，兼容 BOM）、附件节点（非 `.md` 文件按链接匹配）、`created/updated` 与可选正文，默认 `graph()` 结构不变（`/api/notes/graph` 支持 `{rich,text}`）；补充单测（标签/BOM/附件/rich 与默认轻量兼容），Web 脚本 155 文件。
+**用量统计与 Token 明细**
+
+- `usage_events` 新增 `prompt/completion/total/cached/api/endpoint` 归一化列与模型/来源/通道/端点索引；旧库首次启动自动 `ALTER TABLE` + 用 `json_extract` 回填历史（缺 `total` 用输入+输出补齐、缺 `api` 按来源归对话/视觉、补全会话/模型并记录 `usage_backfill_v1` 统计）。
+- `domain/usage.ts` 聚合改走 SQLite 分组查询（不再逐条读 JSON 流水），查询结果 8 秒短缓存、写入即失效，`todayTotal` 改 SQL 汇总；支持今日 / 本周 / 本月 / 近 7 天 / 近 30 天 / 近 12 个月 / 自定义 `from~to`，自动按小时/日/月分桶并连续补零，兼容旧 `mode/span`。
+- 新增模型、任务来源、会话、接入通道、端点筛选与分组；`/api/usage` 扩展返回对比、预测、峰值预警、异常统计、数据口径与筛选项；新增 `/api/usage/calls`（分页/排序/过滤/异常标注）与 `/api/usage/export`（带 BOM 的中文表头 CSV）。
+- 用量弹窗重构（`web/settings/usage.js` + `web/index.html` + `web/css/base-misc.css`）：范围 tabs + 自定义日期、四个筛选下拉、预警/异常/历史口径提示、按模型趋势图、本周期 vs 上一周期对比图、模型占比环图、输入输出柱图、分组汇总表；调用明细支持服务端分页（20/50/100）、表头排序、自定义显示列（localStorage）、异常高亮（单次偏高阈值 `max(50k, P95×2)`、合计不一致、缓存>输入、元数据缺失、无有效用量）与 CSV 导出。旧版归档仅计入汇总、不进调用明细（界面已注明）。
+- 新增单测 `usage_query.test.ts`（范围/过滤/分页排序/异常/预测预警对比/CSV/旧库迁移回填）。
+
+**右侧检查器与壳层视觉**
+
+- 参考 VS Code Secondary Sidebar / Linear 重做右侧检查器（`web/index.html`、`web/css/shell.css`、`web/ui-shell.js`）：标题栏（当前页签图标/标题/副标题/收起）+ 56px 左侧图标导航轨 + 卡片式内容；概览升级为「上下文窗口」环形进度/已用上限/剩余/构成清单卡片与「近 7 天用量」总量/调用数/迷你柱状/输入输出缓存三格卡片；计划、变更、工具、旁注统一卡片化；移动端底部抽屉改横向可滚动页签；默认宽度 320→360px（旧默认自动迁移，min 300 / max 560）。
+- 壳层视觉更新与交互修复（`6062b56`）：悬浮半透明顶栏、内联提问卡不置顶、IDE 批注与预览交互等。
+- 设置页与帮助文档同步：新增搜索语义排序设置、移除失效的超时字段、补全笔记图谱/IDE 多编辑组/批注/内置浏览器/纯对话只读工具/Markdown/配置历史/用量统计等说明。
+- 配置历史交互重做（`web/settings/history.js` + CSS）：差异改为所在行下方原地展开、单条展开居中滚动并缓存；快照列表默认折叠最近 5 条，可展开全部/收起。
+
+**对话、路径与交互**
+
+- 智能窗口跟随重构（`web/follow.js`）：修复流式期间 PageUp/拖滚动条上翻被尺寸静默窗口吞掉、内容突增时回底按钮闪现、持续输出滞后约 40px、离底 12px 重吸附过严、展开过程折叠后自动跟随失效、空会话残留贴底状态；新增滚轮/键盘/滚动条上翻解除吸附、选区暂停、流式贴底阈值与 40px 恢复吸附；真实用户旅程 29/29。
+- 路径跳转对齐 Codex 路线（`domain/agent/fsApi.ts`、`api/sandbox.ts`、`web/chat.js`）：新增 `/api/sandbox/resolve`，相对路径按「沙箱根精确 → 同消息/会话推导的项目根 → 路径后缀唯一匹配」解析，歧义返回候选、带 `..` 直接拒绝；修复子目录内 `工程/xxx.py` 双击找不到文件。
+- 删除 Trae 扩写并整合进「再具体一点」（`ef0ba44`）：compose 接口/校验/前端交互瘦身。
+- 计划卡提示词重设计（`ad37832`）：重写 `PLAN_PROMPT`、`update_plan`/`plan_patch` 描述与 planner 草案提示词；`plannerBrief` 保留 risks/decisions 注入主上下文。
+- 输出上限放宽：`chat_max_tokens` 默认 8192 → 128000；设置页取消 65536 输入上限（实际仍受上下文窗口 25% 夹紧）。
+- 审计与代码治理：`48b4238` 处理审计 A1–A11（硬编码上限/默认值/预截断/配置透传等）；复核更新 `codebase-audit-2026-12-29.html`（A12 待配置化、A13 已修正、B/C 标注仍存在并注明暂不删除）。
+
+**IDE、搜索与知识**
+
+- IDE 拆分编辑器交互设计更新（`1d57c5d`）：拆分方向菜单、可视化布局预设、分隔条拖拽与空组处理等。
+- 联网搜索质量与可信度（`6450157`）：query planner 支持 `recency` / `domains` / `site:` / `-site:`，多问句与对比对象拆 facet；检索按 facet 保底选取，深度检索对弱结果/未覆盖子问题定向补搜；Bocha/Tavily 透传时效与域名过滤、其余服务商客户端域名过滤；抓取新增主内容提取与 GitHub blob 转 raw 直读；网页按不可信数据声明并去重跨来源重复引句；`web_search` 新增可选 `recency` / `domains`（主聊天与子代理均支持）。
+- 笔记关系图谱对齐 Obsidian：新增主区全幅图谱（`web/notes-graph.js` + `web/css/notes-graph.css`，随 `notes-css` 组懒加载），支持全局/局部图（深度 1–5）、搜索语法（`-` / 引号 / `OR` / 括号 / `file:` / `path:` / `tag:` / `content:`）、标签/附件/仅现有/孤立/排除筛选、搜索式颜色分组、箭头/文字淡出阈值/节点大小/连线粗细、中心/排斥/拉力/距离、时间流逝动画、悬停邻居高亮、点击打开/缺失创建、右键菜单、键盘导航、专注全屏、PNG 导出、布局与设置持久化；后端 `notes.graph({rich,text})` 增补标签解析（frontmatter + 正文 `#tag`，去代码/标题/纯数字，兼容 BOM）、附件节点、`created/updated` 与可选正文，默认 `graph()` 结构不变（`/api/notes/graph` 支持 `{rich,text}`）。
+
+**工程与文档**
+
+- 代码减量 Phase 1–3（`129f7f2`、`d5da24a`）：TS / Web / CSS 等价合并、公共 helper 收口、设置页按需加载、补齐 Monaco tsWorker。
+- 性能与稳定性（`da62e13`、`3a9d379`）：用户消息增量落库、静态资源长缓存扩展、关机兜底、rebuild id 兜底、收尾增量落库与 IDE 旧目标清理。
+- 文档重构：`readme.md` 重写为开发者向架构与机制说明书；原版本变更记录迁至 `CHANGELOG.md`；`build_release.py` 同步纳入 `CHANGELOG.md`；同步更新 `architecture.html` 复刻手册（基线更新为 2026-12-30 / 3.14.0）。
+- 版本单一源升至 3.14.0：`version.json`、`desktop/package.json`、`desktop/package-lock.json`、`scripts/exe_meta.py`、`app/store.py`、`ts/packages/shared/src/paths.ts`、`architecture.html`、README 同步。
+- 测试基线：`tsc --noEmit --noUnusedLocals --noUnusedParameters` 0 error；TS 单测 **1036 pass / 0 fail**（149 文件）；`check_web_syntax.mjs` 155 文件、`check_ui_tokens.mjs` 64 项 + 字面量棘轮通过；集成冒烟与专项真实 UI 旅程（跟随 29/29、用量 13/13、检查器 11/11、路径跳转 9/9）。
 
 ---
 

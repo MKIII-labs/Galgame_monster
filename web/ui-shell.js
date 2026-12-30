@@ -74,7 +74,15 @@
   const inspBackdrop = $('#insp-backdrop');
   const INSP_OPEN_KEY = 'gm.inspectorOpen';
   const INSP_WIDTH_KEY = 'gm.inspectorW';
-  const INSP_W = { min: 280, max: 520, def: 320 };
+  const INSP_W = { min: 300, max: 560, def: 360 };
+  const INSP_TAB_META = {
+    overview: { title: '概览', sub: '上下文与近 7 天用量', icon: '#i-panel' },
+    today: { title: '今日', sub: '日程、进行中与待办', icon: '#i-workbench' },
+    plan: { title: '计划', sub: '当前任务执行计划', icon: '#i-bulb' },
+    changes: { title: '变更', sub: '本轮待审阅文件', icon: '#i-code' },
+    tools: { title: '工具', sub: '最近一次回复的调用', icon: '#i-toolbox' },
+    aside: { title: '旁注', sub: '本会话划词提问', icon: '#i-note' },
+  };
   let activeTab = 'overview';
   let usageAt = 0;
   let usageLoading = false;
@@ -112,6 +120,8 @@
   (function restoreInspWidth() {
     let w = 0;
     try { w = Number(localStorage.getItem(INSP_WIDTH_KEY)) || 0; } catch (e) { w = 0; }
+    // 旧默认 320 在升级后的卡片布局里偏挤；未手动加宽的旧默认值直接迁到新默认 360
+    if (w === 320) w = INSP_W.def;
     if (w) applyInspWidth(w);
   })();
   function setTabBadge(name, n) {
@@ -122,6 +132,13 @@
   }
   function selectTab(name) {
     activeTab = name;
+    const meta = INSP_TAB_META[name] || INSP_TAB_META.overview;
+    const headTitle = $('#insp-head-title');
+    const headSub = $('#insp-head-sub');
+    const headIcon = $('#insp-head-icon-use');
+    if (headTitle) headTitle.textContent = meta.title;
+    if (headSub) headSub.textContent = meta.sub;
+    if (headIcon) headIcon.setAttribute('href', meta.icon);
     $$('.insp-tab').forEach((b) => {
       const on = b.dataset.itab === name;
       b.classList.toggle('active', on);
@@ -146,24 +163,64 @@
     const bar = $('#insp-ctx-bar');
     const text = $('#insp-ctx-text');
     if (!bar || !text) return;
+    const ring = $('#insp-ctx-ring');
+    const pill = $('#insp-ctx-pill');
+    const pctEl = $('#insp-ctx-pct');
+    const usedEl = $('#insp-ctx-used');
+    const limitEl = $('#insp-ctx-limit');
+    const remainEl = $('#insp-ctx-remain');
+    const setPct = (pct, level) => {
+      if (ring) {
+        ring.style.setProperty('--pct', String(pct));
+        ring.classList.toggle('warn', level === 'warn');
+        ring.classList.toggle('danger', level === 'danger');
+      }
+      if (pill) {
+        pill.classList.toggle('warn', level === 'warn');
+        pill.classList.toggle('danger', level === 'danger');
+      }
+    };
     if (!ctx) {
       bar.style.width = '0%';
       bar.classList.remove('warn', 'danger');
+      setPct(0, '');
+      if (pctEl) pctEl.textContent = '—';
+      if (usedEl) usedEl.textContent = '—';
+      if (limitEl) limitEl.textContent = '—';
+      if (remainEl) remainEl.textContent = '—';
+      if (pill) pill.textContent = '暂无数据';
       text.textContent = '还没有上下文数据。';
+      if (insp && !insp.classList.contains('hidden') && activeTab === 'overview') loadCtxParts();
       return;
     }
     if (!ctx.limit) {
       bar.style.width = '0%';
       bar.classList.remove('warn', 'danger');
+      setPct(0, '');
+      if (pctEl) pctEl.textContent = '∞';
+      if (usedEl) usedEl.textContent = fmt(ctx.used);
+      if (limitEl) limitEl.textContent = '不限';
+      if (remainEl) remainEl.textContent = '—';
+      if (pill) pill.textContent = '不限';
       text.textContent = '上下文不限（窗口上限为 0）。';
       return;
     }
     const pct = Math.max(0, Math.min(100, Number(ctx.pct) || 0));
+    const level = pct >= 90 ? 'danger' : (pct >= 70 ? 'warn' : '');
     bar.style.width = pct + '%';
-    bar.classList.toggle('warn', pct >= 70 && pct < 90);
-    bar.classList.toggle('danger', pct >= 90);
-    text.textContent = `已用 ${fmt(ctx.used)} / ${fmt(ctx.limit)}（${Math.round(pct)}%）\n`
+    bar.classList.toggle('warn', level === 'warn');
+    bar.classList.toggle('danger', level === 'danger');
+    setPct(pct, level);
+    const pctText = Math.round(pct) + '%';
+    if (pctEl) pctEl.textContent = pctText;
+    if (usedEl) usedEl.textContent = fmt(ctx.used);
+    if (limitEl) limitEl.textContent = fmt(ctx.limit);
+    if (remainEl) remainEl.textContent = fmt(ctx.remain);
+    if (pill) pill.textContent = pctText + ' 已用';
+    text.textContent = `已用 ${fmt(ctx.used)} / ${fmt(ctx.limit)}（${pctText}）\n`
       + `剩余 ${fmt(ctx.remain)} tokens`;
+    // 会话数据往往晚于检查器打开：上下文一更新就顺手刷新构成，避免一直空着
+    if (insp && !insp.classList.contains('hidden') && activeTab === 'overview') loadCtxParts();
   }
   window.uiInspectorSetContext = setContext;
   /* ---------- 概览：上下文分项 ---------- */
@@ -175,13 +232,17 @@
       ['图片', parts.image], ];
     const total = Math.max(1, rows.reduce((s, r) => s + (Number(r[1]) || 0), 0));
     let html = '';
+    let idx = 0;
     rows.forEach(([name, v]) => {
       const n = Number(v) || 0;
       if (!n) return;
       const w = Math.min(100, Math.round(n * 100 / total));
-      html += '<div class="ctx-part"><span class="ctx-part-name">' + name + '</span>'
+      html += '<div class="ctx-part" title="' + escapeHtml(name + ' · ' + fmt(n) + ' tokens（' + w + '%）') + '">'
+        + '<span class="ctx-part-dot c' + (idx % 5) + '"></span>'
+        + '<span class="ctx-part-name">' + name + '</span>'
         + '<span class="ctx-part-bar"><i style="width:' + w + '%"></i></span>'
         + '<span class="ctx-part-val">' + fmt(n) + '</span></div>';
+      idx += 1;
     });
     box.innerHTML = html || '<p class="insp-text">本轮还没有可拆分的内容。</p>';
   }
@@ -317,19 +378,40 @@
     if (!el || usageLoading) return;
     if (Date.now() - usageAt < 30000) return;
     usageLoading = true;
-    if (!usageAt) el.textContent = '读取中…';
+    if (!usageAt) el.innerHTML = '<p class="insp-text">读取中…</p>';
     try {
       const res = await fetch('/api/usage?mode=day&span=7', {
         headers: authHeaders(),
       });
       const data = await res.json();
       const s = (data && data.summary) || {};
-      el.textContent = `总 ${fmt(s.total)} tokens\n`
-        + `输入 ${fmt(s.prompt)} · 输出 ${fmt(s.completion)}\n`
-        + `调用 ${fmt(s.calls)} 次 · 缓存命中 ${fmt(s.cached)}`;
+      if (!Number(s.calls)) {
+        el.innerHTML = '<p class="insp-text">近 7 天还没有用量记录。</p>';
+        usageAt = Date.now();
+        return;
+      }
+      const daily = Array.isArray(data.daily) ? data.daily : [];
+      const max = daily.reduce((m, d) => Math.max(m, Number(d.total) || 0), 0);
+      const bars = daily.map((d) => {
+        const v = Number(d.total) || 0;
+        const h = max > 0 ? Math.max(4, Math.round(v * 100 / max)) : 4;
+        const lab = String(d.bucket || '').slice(5);
+        return '<span class="insp-spark-bar" title="' + escapeHtml(lab + ' · ' + fmt(v) + ' tokens') + '">'
+          + '<i style="height:' + h + '%"></i></span>';
+      }).join('');
+      const hit = Number(s.prompt) ? Math.round((Number(s.cached) || 0) * 1000 / Number(s.prompt)) / 10 : null;
+      el.innerHTML = '<div class="insp-usage-top">'
+        + '<div class="insp-usage-total"><b>' + fmt(s.total) + '</b><span>tokens</span></div>'
+        + '<span class="insp-usage-badge">' + fmt(s.calls) + ' 次调用</span></div>'
+        + (bars ? '<div class="insp-spark" aria-hidden="true">' + bars + '</div>' : '')
+        + '<div class="insp-usage-grid">'
+        + '<div><span>输入</span><b>' + fmt(s.prompt) + '</b></div>'
+        + '<div><span>输出</span><b>' + fmt(s.completion) + '</b></div>'
+        + '<div><span>缓存命中</span><b>' + (hit == null ? '—' : hit + '%') + '</b></div>'
+        + '</div>';
       usageAt = Date.now();
     } catch (e) {
-      el.textContent = '读取失败：' + ((e && e.message) || e);
+      el.innerHTML = '<p class="insp-text">读取失败：' + escapeHtml(String((e && e.message) || e)) + '</p>';
     } finally {
       usageLoading = false;
     }

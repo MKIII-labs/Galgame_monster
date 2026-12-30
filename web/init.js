@@ -9,8 +9,8 @@ function onLibReady(name) {
   if (name === 'echarts') {
     const m = $('#usage-modal');
     if (isOpen(m)) {
-      const t = $('#usage-modal .tab.active');
-      openUsage(t ? t.dataset.usageRange : 'day7');
+      if (typeof usageRedrawCharts === 'function') usageRedrawCharts();
+      else openUsage('day7');
     }
     return;
   }
@@ -700,8 +700,7 @@ async function init() {
     t.onclick = () => openUsage(t.dataset.usageRange);
   });
   window.addEventListener('resize', () => {
-    if (usageChart) usageChart.resize();
-    if (usageBars) usageBars.resize();
+    [usageChart, usageBars, usageCompare, usageShare].forEach((c) => { try { if (c) c.resize(); } catch (e) { /* 忽略 */ } });
   });
   // 双击会话名可重命名
   $('#session-list').addEventListener('dblclick', (e) => {

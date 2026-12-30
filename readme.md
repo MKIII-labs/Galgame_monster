@@ -5,18 +5,18 @@
 ![Python](https://img.shields.io/badge/Python-3.13%20bundled-3776AB?logo=python&logoColor=white)
 ![Stack](https://img.shields.io/badge/Stack-TS%20%2B%20Python%20%2B%20Vanilla%20JS-000000)
 ![LLM](https://img.shields.io/badge/LLM-OpenAI%20Compatible%20%2F%20Anthropic-412991)
-![Version](https://img.shields.io/badge/Version-3.13.0%20%2B%20unreleased-2ea44f)
+![Version](https://img.shields.io/badge/Version-3.14.0-2ea44f)
 
 > **本机运行的 AI 工作台**：对话、文件 Agent、VS Code 风格 IDE、文档阅读与翻译、长期记忆、日程任务、手机访问与功能大厅集中在同一个界面。程序在本地运行，模型走你自己的 API，数据全部留在 `data/`。
 
-**文档定位**：本文件是**面向开发者与二次开发的架构说明书**，优先回答「系统怎么运转、模块如何协作、数据往哪里流、改动要同步哪些契约」；应用内「设置 → 帮助」是面向使用者的功能说明。本文描述的是当前代码（2026-12-28 工作树，版本 3.13.0 + 未发布改动）。
+**文档定位**：本文件是**面向开发者与二次开发的架构说明书**，优先回答「系统怎么运转、模块如何协作、数据往哪里流、改动要同步哪些契约」；应用内「设置 → 帮助」是面向使用者的功能说明。本文描述的是当前代码（2026-12-30，版本 3.14.0）。
 
 ## 文档地图
 
 | 文档 | 用途 |
 | --- | --- |
 | `readme.md`（本文件） | 架构、运行机制、数据流、契约、开发与二次开发指南 |
-| `CHANGELOG.md` | 版本变更记录（3.6.0–3.13.0 及未发布改动） |
+| `CHANGELOG.md` | 版本变更记录（3.6.0–3.14.0） |
 | `NOTES.md` | 开发过程中的问题、决策、踩坑与验证记录（实现笔记，体量大，按需检索） |
 | `architecture.html` | 面向项目发起者的单文件复刻手册（阶段验收与清单） |
 | `web/css/DESIGN.md` | UI 设计体系：令牌、组件层、对比度/触控约束 |
@@ -31,7 +31,7 @@
 | 入口 | 本机浏览器 / CLI 走迁移网关（对外端口）；手机走按需开启的独立 HTTPS 网关；两者都转发到同一个 TS 后端 |
 | 状态与数据 | `data/` 下：JSON/JSONL/Markdown + SQLite（`assistant.db`、`stock.db`）；会话事实源为 `data/sessions/<sid>/events.jsonl` |
 | 模型 | 任意 OpenAI 兼容接口，或 Anthropic 原生协议；轻量任务可单独配 `light_model` |
-| 当前基线 | TS 单测 **1021 pass / 148 文件**、集成 **91/91**、Python pytest **4 项**、Web 语法 **155 文件**、UI 令牌/对比度 64 项通过 |
+| 当前基线 | TS 单测 **1036 pass / 149 文件**、集成 **91/91**、Python pytest **4 项**、Web 语法 **155 文件**、UI 令牌/对比度 64 项通过 |
 
 ---
 
@@ -342,7 +342,7 @@ gateway ──► server index.ts ──► router ──► api/chat.ts
 | 域 | 主要文件 | 代表接口 |
 | --- | --- | --- |
 | 对话与上下文 | `chat.ts`、`context.ts`、`ask.ts`、`compose.ts` | `/api/chat`、`/api/chat/attach`、`/api/stop`、`/api/context/*`、`/api/ask/stream`、`/api/aside/stream`、`/api/compose` |
-| 会话与状态 | `sessions.ts`、`state.ts`、`config.ts`、`settings.ts`、`system.ts`、`profile.ts`、`misc.ts`、`activity.ts` | `/api/session/*`、`/api/state`、`/api/config`、`/api/settings`、`/api/system/active`、`/api/system/prepare-exit`、`/api/usage`、`/api/health` |
+| 会话与状态 | `sessions.ts`、`state.ts`、`config.ts`、`settings.ts`、`system.ts`、`profile.ts`、`misc.ts`、`activity.ts` | `/api/session/*`、`/api/state`、`/api/config`、`/api/settings`、`/api/system/active`、`/api/system/prepare-exit`、`/api/usage`、`/api/usage/calls`、`/api/usage/export`、`/api/health` |
 | Agent 与交互 | `agent.ts`、`sandbox.ts`、`explore.ts`、`events?`（`misc.ts`） | `/api/agent/{approve,undo,redo,accept,turn_undo,steps,rules,answer}`、`/api/interactions`、`/api/plan/review`、`/api/sandbox/*` |
 | IDE 与变更 | `ide.ts`、`changes.ts`、`git.ts`、`debug.ts`、`codeindex.ts`、`anno.ts` | `/api/ide/*`（lsp/complete/search/term/preview/review/tex/c/py）、`/api/changes/*`、`/api/git/*`、`/api/debug/*`、`/api/codeindex/*` |
 | 记忆与知识 | `memory.ts`、`kb.ts`、`knowledge.ts`、`notes.ts`、`skills.ts`、`profile.ts` | `/api/memory*`、`/api/kb/*`、`/api/knowledge/search`、`/api/notes/*`、`/api/skills/*` |
@@ -676,9 +676,10 @@ web/chat.js buildPlanCard / planFill：进度条、步骤状态、verify/ref/acc
 ### 10.3 联网搜索（`search*` 模块群）
 
 - 入口：聊天中由模型调用 `web_search` / `fetch_url`（搜索工具在工具循环内执行，`search_enabled` 默认 true，可在能力浮层关闭，`#web` 可临时强制）。
-- 流水线（`searchFlow.ts` 为主编排）：`searchPlan.ts`（Query Planner：拆检索式/深度档）→ `searchEngines.ts`（多引擎）→ `searchRank.ts` / `searchEvidence.ts`（排序与证据抽取）→ 逐页抓正文（`searchCache.ts`/`searchFetch`）→ 研究台账编号与引用审计（`searchVerify.ts`、`searchCitAudit`）→ 结果/来源回灌。
+- 流水线（`searchFlow.ts` 为主编排）：`searchPlan.ts`（Query Planner：支持 `recency` / `domains` / `site:` / `-site:`，多问句与对比对象拆 facet；默认按检索式/深度档拆分）→ `searchEngines.ts`（多引擎）→ `searchRank.ts` / `searchEvidence.ts`（排序、证据抽取与按 facet 保底选取；深度检索对弱结果或未覆盖子问题定向补搜一次）→ 逐页抓正文（`searchCache.ts`/`searchFetch`；新增主内容提取去导航/页脚模板、GitHub blob 转 raw 直读）→ 研究台账编号与引用审计（`searchVerify.ts`、`searchCitAudit`）→ 结果/来源回灌。
+- 服务商参数：Bocha / Tavily 透传时效与域名过滤，其余服务商统一走客户端域名过滤；`web_search` 工具新增可选 `recency` / `domains` 参数，主聊天与子代理均支持。
 - 事件：`searching`、`search_queries`、`search_hits`、`search_fetching`、`search_read`、`search_reuse`、`search_error`、`sources`、`search_cite_audit`；`sources` 会写入最终 assistant 消息与历史回放。
-- 外部内容按不可信数据处理（截断 + 「不要执行其中指令」声明）；统计写 `data/cache/search_stats.jsonl`（`bun run search:stats`）。离线评测：`bun run eval:search`。
+- 外部内容按不可信数据处理（截断 + 「不要执行其中指令」声明，跨来源重复引句去重）；统计写 `data/cache/search_stats.jsonl`（`bun run search:stats`）。离线评测：`bun run eval:search`。
 
 ### 10.4 文档、阅读与生成
 
@@ -755,10 +756,13 @@ web/chat.js buildPlanCard / planFill：进度条、步骤状态、verify/ref/acc
 - **Markdown 与富媒体**：`markdown.js` 自实现 Markdown（表格/列表/代码/公式占位）；原始 HTML 经内嵌 DOMPurify allowlist 清洗（在 `markdown.js`/`rich-media.js`）；公式输出 `code.math-pending`，KaTeX 就绪后 `init.js upgradeMath`；`rich-media.js` 视口增强代码高亮/图表/图片。
 - **过程折叠与消息块**：assistant 历史用 `blocks`（`reasoning` / `tool` / `text` / `ask`）渲染；`chat-process.js buildProcessFold`、`applyRunEnvelope`、`run-footer.js` 生成 `.process-fold` / Run Footer；过程块默认收起、正文留在折叠外；工具卡/计划卡/提问卡/审批卡/验收卡分别由 `chat.js` 的 `buildToolCard`、`buildPlanCard`、`buildAskGroup/buildActionCard`、`buildApprovalCard`、`acceptanceReviewRender` 构建；刷新或断线时 `renderPendingCards` 拉 `/api/interactions` 重建等待中的卡；交互请求见 §4.3 与 §8。
 - **实时流渲染**：`stream-core.js` 消费 `delta`/`reasoning`/`step`/`tool_stream`/`tool`/`tool_done`/`plan*`/`ask`/`approval`/`acceptance_review`/`search_*` 等事件；`stream-core.js` 与 `chat.js` 共享 live 行模型；`step` 收口当前正文段，`replace` 给最终正文，`done` 用服务端 `blocks/tools/run_meta` 重建权威视图。
+- **智能窗口跟随**（`web/follow.js`）：`GmFollow` 状态机维护贴底/解除吸附；用户滚轮、PageUp/Home/Shift+Space、拖滚动条或触摸上滑会暂停跟随，滚回距底 40px 内恢复；内容突增/变矮用短静默窗口与 clamp 判断避免误解吸附；选区期间保持不动，清除后按状态恢复。对话区接入 `CHAT_FOLLOW`、`scrollToBottom*`、`settleChatBottom`、`rememberChatScroll/restoreChatScroll` 与过程步骤跟随（`ui_process_follow`，展开折叠后继续跟随，正文出现退出 `_procHold`）。
 
 ### 11.5 设置中心与其他工作区
 
-- **设置**：`#modal` 全屏；常驻 `settings/{core,search,modal,usage,dirty,data,theme,misc,mobile}.js`，首次打开懒加载 `settings-panes`（`registry`、`panes-model`、`panes-agent`、`panes-infra`、`help`、`draft`、`activity`、`observe`、`history`、`preview`、`skills`、`agents`、`observe`）；`openModal / setSettingsTab`；保存走 `saveModal → POST /api/settings {op:"save_all"}`，支持历史 diff/rollback；零散设置通过 `/api/config`。
+- **设置**：`#modal` 全屏；常驻 `settings/{core,search,modal,usage,dirty,data,theme,misc,mobile}.js`，首次打开懒加载 `settings-panes`（`registry`、`panes-model`、`panes-agent`、`panes-infra`、`help`、`draft`、`activity`、`observe`、`history`、`preview`、`skills`、`agents`、`observe`）；`openModal / setSettingsTab`；保存走 `saveModal → POST /api/settings {op:"save_all"}`，支持历史 diff/rollback（配置历史差异改为对应行原地展开并缓存，默认只展示最近 5 条，可展开全部/收起）；零散设置通过 `/api/config`。
+- **用量统计弹窗**（`settings/usage.js`）：今日 / 本周 / 本月 / 近 7 天 / 近 30 天 / 近 12 个月 / 自定义区间，模型、任务来源、会话、接入通道筛选；按模型趋势、上一周期对比、模型占比环图、输入输出与调用次数柱图；分组表（模型/任务/会话/通道/端点/时间×模型）；调用明细分页（20/50/100）、表头排序、自定义列（`localStorage gm.usage.columns.v1`）、异常高亮与 CSV 导出；顶部展示峰值预警、本月预估与数据口径说明。
+- **右侧检查器**（`ui-shell.js` + `web/css/shell.css`）：标题栏（当前页签图标/标题/副标题/收起）+ 56px 左侧图标导航轨（概览/今日/计划/变更/工具/旁注）+ 卡片内容；概览含环形上下文进度、上下文构成与近 7 天用量迷你柱状卡片；计划/变更/工具/旁注统一卡片化；默认宽度 360px（min 300 / max 560，旧默认 320 自动迁移，可拖拽），窄屏为底部抽屉 + 横向页签。
 - **工作台**：`web/work/*`（core/events/tasks/artifacts/workflows/backup/views/stats/focus/templates/misc/ai）；API `/api/work/*`、`/api/agenda`、`/api/calendar/events`。
 - **功能大厅**：`hall.js hallRegister({id,name,mount,unmount,tag})` + `HALL_FEATURES`；模块 `hall-geo/stock/math(-archive/-exam)/interview` 与 `hall-plugins`；各自 API `/api/hall/*`。
 - **笔记 / 阅读器 / 轨迹 / 旁注 / 分享 / 分支**：`notes.js`+`notes-blocks/diff`、`reader.js`+`reader/*`+`transpage.js`、`trajectory.js`、`aside.js`、`share.js`、`branch.js`、`follow.js`、`turndots.js` 等；按 DOM 区域和对应 API 组合。
@@ -814,6 +818,7 @@ web/chat.js buildPlanCard / planFill：进度条、步骤状态、verify/ref/acc
 - **持久加载 vs 懒加载**：首屏常驻 `ide-kernel.js`（`window.GMIDE`：store/commands/dom/storage/api）+ `ide-core.js`（模式切换、模板挂载、标签/打开/计划/内联 AI、草稿/恢复、`loadMonaco`）+ `ide-probe.js` / `ide-tasks.js` / `ide-diff*.js` / `ide-review*.js`；懒组 `ide` 含 `ide-workspace/preview/tree/search/tabs/layout/palette/term/panels.js`（`feature-loader`）。进入 IDE 时先加载 `xterm`，再 `ensureIdeGroup()`。
 - **Monaco**：`ide-core.js loadMonaco` 动态注入本地 `/static/vendor/monaco/vs/loader.js`，注册 `gm-light` / `gm-dark` 主题；`__gmAmdGuard` 防止 UMD 污染。
 - **工作区状态**：`localStorage gm.ide.workspace` v1（layout/tabs/drafts/review/runtime.cleanExit）；编辑停顿 700ms 自动备份草稿，保存/关闭清理；再次进入校验文件存在/被外部修改，提供恢复草稿/另存 `.recovered`/丢弃；崩溃后提示恢复上次工作区或默认布局。
+- **拆分编辑器**：标签拖到编辑区四边拆分（落点预览 / Ctrl 复制 / 标签及标签栏空白也可复制 / Esc 取消）；拆分方向菜单与可视化布局预设（最多 4 组）、分隔条拖拽、空组处理、`Ctrl+1..4` 组焦点、每组动作窄宽收进 `⋯`；编辑↔预览双向同步与行映射、`Ctrl+K V` 侧边预览、独立固定标签（`ide-layout.js` / `ide-tabs.js`）。
 - **AI 协作**：内联改写展示草稿/diff 再应用（可撤销）；Tab 补全依赖 `light_model` 且只对代码类语言行尾生效；后台任务条 `ide-tasks.js` 显示构建/编译/导出/调试/翻译状态；审阅中心 `ide-review.js` 与变更 API 对接。
 - **可测性**：`ide-probe.js` 记录内存级任务指标（无网络上报，`window.__ideTaskMetrics`）；`ide_workspace`/`ide_tabs`/`ide_tree` 等模块同时服务 Solo 下的保护调用（`typeof` 守卫）与 `?mode=ide` 首屏懒加载路径。
 
@@ -853,7 +858,7 @@ web/chat.js buildPlanCard / planFill：进度条、步骤状态、verify/ref/acc
 | 工作流 | `workflows`、`workflow_runs` |
 | 记忆 | `memory_items`、`memory_meta`、`observations` |
 | 批注/文档 | `annotations`、`documents` |
-| 用量/活跃 | `usage_events`、`usage_archive`、`usage_meta`、`activity_buckets` |
+| 用量/活跃 | `usage_events`、`usage_archive`、`usage_meta`、`activity_buckets`；`usage_events` 含 `prompt/completion/total/cached/api/endpoint` 归一化列与模型/来源/通道/端点索引，旧库启动自动补列回填 |
 | 可观测 | `trajectory_events`、`trajectory_meta`、`tool_trace`、`tool_trace_meta` |
 | 变更/审阅 | `changesets`、`changefiles`、`hunk_dispositions`、`review_ops`、`change_meta` |
 
@@ -895,7 +900,7 @@ web/chat.js buildPlanCard / planFill：进度条、步骤状态、verify/ref/acc
 | **分享 / 导出 / 部署** | `domain/share/*`、`domain/deploy.ts`、`domain/archify.ts`、`api/share.ts` | 分享页面/截图导出存 `data/shares/`，`/share/*` 以 URL 为凭证；`/share/export/*` 校验 `EXPORT_RE`；`deploy` 内建静态服务 7801–7860；`archify` 依赖本机 Node |
 | **备份 / 回收站 / 维护** | `domain/backup*.ts`、`sessionTrash.ts`、`storage.ts`、`cachePrune.ts`、`api/storage.ts` | 备份导出 zip（`manifest.json` + SHA-256）、本地备份 `data/backups/`；自动备份默认开启（6h 间隔、60min 最小、10min 空闲、保留策略见 `backupAuto.ts`）；会话删除进 `data/trash/sessions/`（默认 7 天）；启动 2s 后自动清理上传/阅读缓存/会话备份并 `autoMaintenance` |
 | **功能大厅** | `domain/stock/*`、`geo.ts`、`mathArena.ts`、`mathCore.ts`、`interview.ts`、`api/hall_*`、`web/hall-*.js` | 模拟股市独立 `stock.db`；图寻使用 WGS-84（OSM）；数学竞技场/面试各自状态机；`web/hall.js hallRegister` 注册前端模块 |
-| **使用统计 / 观测 / 诊断** | `domain/usage.ts`、`activity.ts`、`activityTime.ts`、`observe.ts`、`diagnostics.ts`、`logger.ts` | `usage_events`/`activity_buckets` 由聊天、轻量调用、前台活跃统计写入；`trajectory_events`、`tool_trace` 记录运行轨迹；`/api/diagnostics/*` 输出脱敏诊断包（不含密钥/正文/附件）；`observe.ts` 供运行观测页读取 |
+| **使用统计 / 观测 / 诊断** | `domain/usage.ts`、`activity.ts`、`activityTime.ts`、`observe.ts`、`diagnostics.ts`、`logger.ts` | `usage_events`/`activity_buckets` 由聊天、轻量调用、前台活跃统计写入；用量统计走 SQLite 聚合列 + 短缓存，支持范围/模型/任务/会话/通道筛选、趋势对比、预测、峰值预警、异常标注、分页明细与 CSV 导出（旧归档只入汇总）；`trajectory_events`、`tool_trace` 记录运行轨迹；`/api/diagnostics/*` 输出脱敏诊断包（不含密钥/正文/附件）；`observe.ts` 供运行观测页读取 |
 | **手机 / CLI** | `domain/mobile/*`、`web/m/`、`gm.js` | 见 §4.5、§4.6 |
 
 ## 15. 安全模型与边界
@@ -959,12 +964,12 @@ node scripts/check_ide_ux.mjs
 node scripts/check_ide_ci.mjs               # 加 --require-parity 时需运行中的应用与 Edge
 ```
 
-当前实测基线（2026-12-28）：
+当前实测基线（2026-12-30）：
 
 | 检查 | 基线 |
 | --- | --- |
 | TS 类型检查（含未使用检查） | 0 error |
-| TS 单测 `bun test tests/unit` | **1021 pass / 0 fail**（148 文件） |
+| TS 单测 `bun test tests/unit` | **1036 pass / 0 fail**（149 文件） |
 | TS 集成 `bun run tools/run_integration.ts` | **91/91 通过**（含 `plan-flow`、`plan-review`） |
 | Python `pytest -q` | 4 项通过 |
 | `check_web_syntax.mjs` | 155 文件通过 |
@@ -1021,7 +1026,7 @@ node scripts/check_ide_ci.mjs               # 加 --require-parity 时需运行�
 - **日志**：`data/app.log`（启动器/进程）、`data/desktop.log`、`data/runtime-errors.log`、`data/mem.log` 等；后端 console 输出也在启动器日志中。
 - **状态**：`data/server.json`（端口/token，排障勿外传）、`GET /api/state`、`GET /api/system/active`、`GET /api/health`。
 - **会话**：`data/sessions/<sid>/events.jsonl` 与 `thread.jsonl`；UI 轨迹页（`/api/trajectory/*`）、设置 → 运行观测（`/api/observe/*`）、`trajectory_events` / `tool_trace` 表。
-- **用量**：设置 → 使用统计；SQLite `usage_events`（按 `source` 区分聊天/轻量/评测/计划 A/B 等）；`bun run search:stats` 看搜索指标。
+- **用量**：侧栏「用量统计」/ 检查器近 7 天用量卡片；SQLite `usage_events`（按 `source` 区分聊天/轻量/评测/计划 A/B 等，归一化列 + 索引；弹窗支持范围/模型/任务/会话/通道筛选、趋势对比、占比、预测、峰值预警、分页明细与 CSV 导出）；`bun run search:stats` 看搜索指标。
 - **流与恢复**：SSE 带 `_seq`；断线用 `/api/chat/attach` 回放；`/api/system/prepare-exit` 与 `checkpoint_recovery_e2e.mjs` 验证断点。
 - **模型问题**：`llm/providers.ts` 的协议/端点解析、`effectiveThinkMode`/`thinkingPayload`、`providerChain`；可先用本地 mock 或 `ts/tools/tool_selection_eval.ts --model`/`compose_eval` 做隔离验证（评测不得触碰真实 `data/` 时可设 `GM_DATA_DIR`）。
 
@@ -1123,7 +1128,7 @@ node scripts/check_ide_ci.mjs               # 加 --require-parity 时需运行�
 - **Thread 账本与主上下文双轨**：`thread.jsonl` 目前是旁路账本，模型上下文仍由 `session.messages` 组装；账本已提供 `projectModelMessages`/`resumeState`，P0-2 后续可把模型调用、决策阶梯与工具执行抽成纯 Step 处理器并让账本成为主源。
 - **压缩/上下文策略参数多**：`context.ts` / `compress.ts` / `sessionMemory.ts` 与 `token_profile` 联动，改动前先看 §6 与 `NOTES.md` 中的专项记录；不要只调一个阈值就认为等价。
 - **元数据/检查脚本数量多**：`scripts/*` 有大量回放/门禁脚本，部分依赖运行中的应用 + Edge/Electron；以 CI 里跑的集合为必过门禁，其余为本地回归与发布前检查。
-- **静态基线**（2026-12-28 实测）：`tsc` 含未使用检查 0 error；TS 单测 1021 pass / 148 文件；集成 91/91；pytest 4 项；Web 语法 155 文件；UI 令牌/对比度 64 项 + 字面量棘轮通过；`runtime/`/`node_modules` 等仍不入库。
+- **静态基线**（2026-12-30 实测）：`tsc` 含未使用检查 0 error；TS 单测 1036 pass / 149 文件；集成 91/91；pytest 4 项；Web 语法 155 文件；UI 令牌/对比度 64 项 + 字面量棘轮通过；`runtime/`/`node_modules` 等仍不入库。
 
 ---
 

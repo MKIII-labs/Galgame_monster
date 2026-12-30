@@ -182,7 +182,7 @@ function buildSearchPane() {
   });
   pane.innerHTML =
     setGroupHtml('联网搜索', '联网 搜索 检索 provider 密钥') +
-    hintHtml('开启输入框里的「联网搜索」后，会先把问题改写成多个检索式并行搜索，必要时抓取网页正文，再把结果作为参考资料交给模型，并展示引用来源。完整说明见「帮助 → 联网搜索」。', '联网 搜索 检索 引用 来源') +
+    hintHtml('开启输入框里的「联网搜索」后，会按子问题 / 对比对象拆成多个检索式并行搜索，按子问题保底覆盖，必要时抓取命中网页的主内容并抽取带行号的证据，再把资料交给模型并展示引用来源；支持 site: / -site: 与时间、域名过滤。网页内容按不可信外部数据隔离，完整说明见「帮助 → 联网搜索」。', '联网 搜索 检索 引用 来源 子问题 覆盖 过滤 site') +
     checkRowHtml('search-modsearch', '启用 modsearch（免注册引擎链 + 云端抓页）', 'modsearch 开关 启用 免注册') +
     hintHtml('关闭后不调用任何免注册引擎，也不会把网页发给 Firecrawl 云端抓取；'
       + '已保存的「自动」会回落到聊天自带搜索 / 博查。', 'modsearch 关闭 开关') +
@@ -215,8 +215,9 @@ function buildSearchPane() {
     hintHtml('密钥显示 *** 表示已配置；保持 *** 保存不会覆盖，清空即删除。', '密钥 *** 脱敏') +
     '</div>' +
     setGroupHtml('检索行为', '检索 条数 抓取') +
-    checkRowHtml('search-research', '深度检索（默认开启：放宽来源条数 / 正文长度，弱结果自动补搜一次）', '深度 研究 检索 补搜') +
+    checkRowHtml('search-research', '深度检索（默认开启：放宽来源条数 / 正文长度，弱结果或子问题未覆盖时自动补搜一次）', '深度 研究 检索 补搜') +
     checkRowHtml('search-cache', '复用检索缓存（同一 provider + 检索式在 TTL 内直接复用）', '缓存 cache 检索') +
+    checkRowHtml('search-semantic', '语义排序（本地向量模型就绪时，在关键词评分上叠加语义相似度；失败自动回退词法）', '语义 排序 重排 向量 semantic') +
     checkRowHtml('search-cite-nli', '引用语义校验（小模型判断结论是否被原文支持；会增加 5–20s）', '引用 语义 nli 校验 小模型') +
     checkRowHtml('search-fetch', '抓取正文（对命中网页取正文，而不是只有摘要）', '抓取 正文 网页') +
     checkRowHtml('search-fetch-cloud', '抓正文优先用云端浏览器（Firecrawl，可读 JS 渲染页面；URL 会发给 Firecrawl）', '抓取 云端 firecrawl js') +
@@ -224,8 +225,6 @@ function buildSearchPane() {
     '<input id="search-fetch-count" class="field-input" type="number" min="1" max="10">' +
     labelHtml('抓正文方式', '抓取 正文 jina 直连 reader') +
     '<select id="search-fetch-reader" class="field-input"><option value="jina">Jina（正文干净；失败自动回落直连）</option><option value="direct">直连（更快，部分 JS 页面可能抓不全）</option></select>' +
-    labelHtml('一次搜索抓正文的整体等待上限（秒）', '抓取 超时 等待 上限 timeout') +
-    '<input id="search-fetch-total" class="field-input" type="number" min="1" max="120">' +
     setGroupHtml('信息量上限', '合并 条数 字数 上限') +
     labelHtml('每个检索式取多少条（1–20）', '条数 结果 数量 count 检索式') +
     '<input id="search-count" class="field-input" type="number" min="1" max="20">' +
@@ -260,12 +259,12 @@ function buildSearchPane() {
   q('count').value = cfg.search_count || 8;
   q('research').checked = cfg.search_research_enabled !== false;
   q('cache').checked = cfg.search_cache_enabled !== false;
+  q('semantic').checked = cfg.search_semantic_rank !== false;
   q('cite-nli').checked = !!cfg.search_cite_nli;
   q('fetch').checked = cfg.search_fetch !== false;
   q('fetch-cloud').checked = cfg.search_fetch_cloud !== false;
   q('fetch-count').value = cfg.search_fetch_count || 4;
   q('fetch-reader').value = cfg.search_fetch_reader || 'jina';
-  q('fetch-total').value = cfg.search_fetch_total_timeout || 30;
   q('merged-max').value = cfg.search_merged_max || 12;
   q('fetch-chars').value = cfg.search_fetch_chars || 2500;
   q('research-merged').value = cfg.search_research_merged_max || 20;
@@ -299,7 +298,6 @@ function buildSearchPane() {
     const off = !q('fetch').checked;
     q('fetch-count').disabled = off;
     q('fetch-reader').disabled = off;
-    q('fetch-total').disabled = off;
   };
   q('fetch').onchange = syncFetch;
   syncFetch();
@@ -326,12 +324,12 @@ function buildSearchPane() {
     search_count: num(q('count').value, 8),
     search_research_enabled: q('research').checked,
     search_cache_enabled: q('cache').checked,
+    search_semantic_rank: q('semantic').checked,
     search_cite_nli: q('cite-nli').checked,
     search_fetch: q('fetch').checked,
     search_fetch_cloud: q('fetch-cloud').checked,
     search_fetch_count: num(q('fetch-count').value, 4),
     search_fetch_reader: q('fetch-reader').value || 'jina',
-    search_fetch_total_timeout: Math.max(1, num(q('fetch-total').value, 30)),
     search_merged_max: Math.max(1, num(q('merged-max').value, 12)),
     search_fetch_chars: Math.max(500, num(q('fetch-chars').value, 2500)),
     search_research_merged_max: Math.max(0, num(q('research-merged').value, 20)),

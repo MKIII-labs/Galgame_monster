@@ -3827,7 +3827,74 @@ function parsePathSelection(raw) {
   if (!PATH_EXT_RE.test(path)) return null;
   return { path: path, line: line };
 }
-async function openPathFromText(raw) {
+/* 会话工作目录 / 相对路径解析（Codex 风格）：
+   聊天里的相对路径先按 沙箱根 → 会话项目根 / 同消息绝对链接的祖先目录 → 沙箱内路径后缀
+   依次找。解析成功的项目根记进 localStorage，后续同会话的相对路径优先按它解析。 */
+const CHAT_PATH_BASE_KEY = 'gm.chat.pathbase.v1';
+function chatPathBaseMap() {
+  try {
+    const obj = JSON.parse(localStorage.getItem(CHAT_PATH_BASE_KEY) || '{}');
+    return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : {};
+  } catch (e) { return {}; }
+}
+function chatPathBaseGet(sid) {
+  return String(chatPathBaseMap()[String(sid || '')] || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+}
+function chatPathBaseSet(sid, base) {
+  const id = String(sid || '');
+  const b = String(base || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  if (!id || !b) return;
+  const map = chatPathBaseMap();
+  if (map[id] === b) return;
+  map[id] = b;
+  try { localStorage.setItem(CHAT_PATH_BASE_KEY, JSON.stringify(map)); } catch (e) { /* 存储不可用时忽略 */ }
+}
+/* 同一条消息里的绝对文件链接（如已生成的成片）所在目录及其祖先，作为相对路径的候选项目根。 */
+function chatPathMessageBases(el, sandbox) {
+  const out = [];
+  const root = String(sandbox || '').replace(/\\/g, '/').replace(/\/+$/, '');
+  const row = el && el.closest ? el.closest('.msg') : null;
+  if (!row || !root) return out;
+  const addDirs = (file) => {
+    const p = String(file || '').replace(/\\/g, '/');
+    if (!/^[A-Za-z]:\//.test(p) || p.toLowerCase().indexOf(root.toLowerCase() + '/') !== 0) return;
+    const parts = p.slice(root.length + 1).split('/').filter(Boolean);
+    parts.pop();
+    while (parts.length) {
+      const dir = parts.join('/');
+      if (dir && !out.includes(dir)) out.push(dir);
+      parts.pop();
+    }
+  };
+  row.querySelectorAll('a.file-link[data-file]').forEach((a) => addDirs(a.dataset && a.dataset.file));
+  return out;
+}
+async function resolveChatRelativePath(rel, el) {
+  const s = curSession();
+  const sid = String(state.sessions.current || '');
+  const sb = (s && s.sandbox) || '';
+  const rawRel = String(rel || '').replace(/\\/g, '/');
+  if (!sid || !sb || !rawRel || /^[A-Za-z]:\//.test(rawRel)) return { path: rawRel, resolved: false };
+  const bases = [];
+  // 当前消息里的绝对链接（本次项目）优先于上次记住的项目根，避免跨项目同名误开。
+  chatPathMessageBases(el, sb).forEach((b) => { if (!bases.includes(b)) bases.push(b); });
+  const saved = chatPathBaseGet(sid);
+  if (saved && !bases.includes(saved)) bases.push(saved);
+  try {
+    const r = await api('/api/sandbox/resolve', { session_id: sid, path: rawRel, bases: bases.slice(0, 8) });
+    if (r && r.ok) {
+      if (r.path) {
+        if (r.base) chatPathBaseSet(sid, r.base);
+        return { path: String(r.path), resolved: true };
+      }
+      if (Array.isArray(r.candidates) && r.candidates.length) {
+        return { path: '', resolved: false, ambiguous: true, candidates: r.candidates.map(String) };
+      }
+    }
+  } catch (e) { /* 网络异常 / 旧服务端：保持原行为 */ }
+  return { path: rawRel, resolved: false };
+}
+async function openPathFromText(raw, el) {
   const hit = parsePathSelection(raw);
   if (!hit) return false;
   const s = curSession();
@@ -3838,6 +3905,13 @@ async function openPathFromText(raw) {
     if (rel.toLowerCase().indexOf(root.toLowerCase() + '/') === 0) {
       rel = rel.slice(root.length + 1);     // 沙箱内的绝对路径 → 相对路径，树里才能定位
     }
+  } else if (sb && rel) {
+    const res = await resolveChatRelativePath(rel, el);
+    if (res.ambiguous) {
+      toast('找到多个同名文件，无法确定要打开哪个：' + res.candidates.slice(0, 4).join('、'), 'error');
+      return true;
+    }
+    if (res.resolved) rel = res.path;
   }
   if (typeof setUiMode !== 'function' || typeof openIdeFile !== 'function') return false;
   try {
@@ -3870,7 +3944,7 @@ function onChatPathDblClick(e) {
   }
   if (!parsePathSelection(text)) return;
   e.preventDefault();
-  openPathFromText(text);
+  openPathFromText(text, code || e.target);
 }
 /* Trae 式文件链接：回答里 `[名](file:///绝对路径#L12)` 单击在 IDE 打开。
    沙箱内的绝对路径先转成相对路径；沙箱外的文件不打开（IDE 只认沙箱内）。 */
@@ -3889,6 +3963,13 @@ async function openFileLink(a) {
       toast('这个文件不在当前沙箱内，无法在 IDE 打开');
       return;
     }
+  } else if (sb && rel) {
+    const res = await resolveChatRelativePath(rel, a);
+    if (res.ambiguous) {
+      toast('找到多个同名文件，无法确定要打开哪个：' + res.candidates.slice(0, 4).join('、'), 'error');
+      return;
+    }
+    if (res.resolved) rel = res.path;
   }
   if (typeof setUiMode !== 'function' || typeof openIdeFile !== 'function') return;
   try {
@@ -8621,6 +8702,10 @@ function renderMessages(fromIndex, forceWindow, opts) {
     chat._msgSid = '';                         // 空会话不再沿用窗口起点
     if (window.disposeRichMedia) window.disposeRichMedia();   // 清掉旧图表 / iframe 引用
     chat.innerHTML = EMPTY_HTML;
+    // 首屏不参与贴底：从别的会话切到空会话时要解除上一轮的跟随，
+    // 否则首页内容长高（输入区展开 / 最近会话加载）会被 follow() 滚到底部。
+    if (CHAT_FOLLOW) CHAT_FOLLOW.setPinned(false, 'empty');
+    _followBottom = false;
     chat.scrollTop = 0;                        // 新会话首屏从顶部开始（手机上内容会超出视口）
     const bottomBtn = $('#btn-bottom');
     if (bottomBtn) bottomBtn.classList.add('off');
