@@ -37,7 +37,7 @@ export function ttlFor(intent = "general", freshness = "", defaultTtl: unknown =
   let base = Number.parseInt(String(defaultTtl || 3600), 10);
   if (!Number.isFinite(base)) base = 3600;
   base = Math.max(60, base);
-  if (freshness === "hour" || freshness === "day" || intent === "fresh" || intent === "news") {
+  if (freshness || intent === "fresh" || intent === "news") {
     return Math.min(base, 15 * 60);
   }
   if (intent === "docs" || intent === "academic" || intent === "howto") return Math.min(Math.max(base, 60 * 60), 12 * 3600);

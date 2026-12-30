@@ -7,7 +7,7 @@
  *
  * 主聊天、子代理、工作流共用这一条链路；事件由调用方提供的 emit 推给前端。
  */
-import { getSearchConf, searchMulti, fetchPages, buildSearchContext, slimItems } from "./search.ts";
+import { getSearchConf, searchMulti, fetchPages, buildSearchContext, slimItems, selectFacetAware } from "./search.ts";
 import { fallbackQuery, plan as planQueries } from "./searchPlan.ts";
 import { rankHits, semanticScoresAsync } from "./searchRank.ts";
 import * as searchStats from "./searchStats.ts";
@@ -25,6 +25,10 @@ interface SearchFlowCtx {
   researchMode?: boolean;
   /** 研究闸门任务用 agent_research_fetch_count；缺省用 search_fetch_count。 */
   fetchLimit?: number | null;
+  /** 可选：显式时效过滤 day / week / month / year（工具参数传入）。 */
+  recency?: unknown;
+  /** 可选：限定/排除域名（工具参数传入，如 ["github.com", "-pinterest.com"]）。 */
+  domains?: unknown;
 }
 interface SearchFlowResult {
   ok: boolean;
@@ -59,8 +63,8 @@ export async function runSearchFlow(queries: unknown[], ctx: SearchFlowCtx,): Pr
     ?? (cfg["search_research_enabled"] === undefined ? true : Boolean(cfg["search_research_enabled"]));
   const conf = getSearchConf(cfg);
   const t0 = Date.now();
-  // 1) Query Planner：用规划后的检索式替换模型原始输入（可扩到 5 条）
-  const plan = planQueries(ctx.userText ?? "", queries, cfg);
+  // 1) Query Planner：用规划后的检索式替换模型原始输入（可扩到 5 条），并带上 facet / 域名 / recency
+  const plan = planQueries(ctx.userText ?? "", queries, cfg, null, { recency: ctx.recency, domains: ctx.domains });
   let qs = plan.queries.length ? plan.queries : queries.map((q) => strOf(q)).filter(Boolean);
   if (!qs.length) {
     return { ok: false, text: "缺少 queries：请给 1–3 个关键词式检索式。", items: [], hits: [], queries: [], pages: [] };
@@ -68,13 +72,21 @@ export async function runSearchFlow(queries: unknown[], ctx: SearchFlowCtx,): Pr
   const mergedMax = research
     ? intOf(cfg["search_research_merged_max"], 20)
     : intOf(cfg["search_merged_max"], 12);
+  const searchOpts = {
+    facets: plan.facets,
+    includeDomains: plan.includeDomains,
+    excludeDomains: plan.excludeDomains,
+  };
   emit({ type: "searching" });
-  emit({ type: "search_queries", queries: qs });
+  emit({
+    type: "search_queries", queries: qs, intent: plan.intent, freshness: plan.freshness,
+    facets: plan.facets, include_domains: plan.includeDomains, exclude_domains: plan.excludeDomains,
+  });
   // 2) 检索
   let hits: Dict[] = [];
   try {
     hits = await searchMulti(qs, conf.provider, conf.url, conf.key, conf.count,
-      stopped, mergedMax, plan.intent, plan.freshness,);
+      stopped, mergedMax, plan.intent, plan.freshness, searchOpts,);
   } catch (e) {
     const msg = strOf((e as Error)?.message ?? e) || "联网搜索失败";
     if (!stopped()) emit({ type: "search_error", message: "联网搜索失败：" + msg });
@@ -83,18 +95,30 @@ export async function runSearchFlow(queries: unknown[], ctx: SearchFlowCtx,): Pr
   if (stopped()) {
     return { ok: false, text: "已停止本轮搜索。", items: [], hits: [], queries: qs, pages: [] };
   }
-  // 3) 深度检索档：首轮结果偏弱时用 Planner 给一个定向补搜式再试一次
-  if (research && hitsWeak(hits)) {
-    const fq = fallbackQuery(plan, ctx.userText ?? "");
-    if (fq) {
+  // 3) 深度检索档：结果偏弱，或某个子问题 / 对比实体没有任何命中时，定向补搜一次
+  const covered = new Set(hits.map((h) => strOf(h["facet"]) || "main"));
+  const uncovered = plan.facets.filter((f) => !covered.has(f.id));
+  if (research && (hitsWeak(hits) || uncovered.length > 0)) {
+    const targetFacet = uncovered[0] || null;
+    const fq = targetFacet
+      ? fallbackQuery({ ...plan, queries: targetFacet.queries.slice(0, 1) }, ctx.userText ?? "")
+      : fallbackQuery(plan, ctx.userText ?? "");
+    if (fq && !qs.includes(fq)) {
       emit({ type: "search_queries", queries: [fq] });
       try {
         const extra = await searchMulti([fq], conf.provider, conf.url, conf.key, conf.count,
-          stopped, mergedMax, plan.intent, plan.freshness,);
+          stopped, mergedMax, plan.intent, plan.freshness, {
+            ...searchOpts,
+            facets: targetFacet ? [{ id: targetFacet.id, queries: [fq] }] : undefined,
+          },);
         if (extra.length) {
+          for (const row of extra) if (targetFacet) row["facet"] = targetFacet.id;
           const merged = [...hits, ...extra];
           const sem = await semanticScoresAsync([...qs, fq], merged);
-          hits = rankHits(merged, [...qs, fq], plan.intent, plan.freshness, mergedMax, sem,);
+          const mergedFacets = plan.facets.map((f) => (targetFacet && f.id === targetFacet.id
+            ? { ...f, queries: [...f.queries, fq] } : f));
+          const ranked = rankHits(merged, [...qs, fq], plan.intent, plan.freshness, null, sem);
+          hits = selectFacetAware(ranked, Math.max(1, mergedMax), mergedFacets);
           qs = [...qs, fq];
         }
       } catch {

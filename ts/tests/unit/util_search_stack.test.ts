@@ -9,7 +9,7 @@ import {
   canonicalUrl, dedupe, providerQuality, queryTerms, rankHits,
 } from "../../apps/server/src/domain/searchRank.ts";
 import {
-  detectIntent, fallbackQuery, freshnessOf, plan,
+  detectIntent, fallbackQuery, freshnessOf, normalizeDomain, normalizeRecency, plan,
 } from "../../apps/server/src/domain/searchPlan.ts";
 import { extractEvidence } from "../../apps/server/src/domain/searchEvidence.ts";
 import { summary } from "../../apps/server/src/domain/searchStats.ts";
@@ -18,7 +18,7 @@ import {
   engineEnabled, engineKeys, modsearchEnabled,
 } from "../../apps/server/src/domain/searchEngines.ts";
 import {
-  buildSearchContext, slimItems, stripHtml, tidy,
+  buildSearchContext, domainAllowed, selectFacetAware, slimItems, stripHtml, stripMainHtml, tidy,
 } from "../../apps/server/src/domain/search.ts";
 
 // ---------------- searchPlan ----------------
@@ -63,6 +63,39 @@ test("searchPlan：fallbackQuery 只补一个定向查询", () => {
   expect(fallbackQuery({ intent: "fresh", queries: ["股价"] })).toBe("股价 最新");
   expect(fallbackQuery({ intent: "docs", queries: ["react 官方文档"] })).toBe("");
   expect(fallbackQuery({ intent: "general", queries: [] }, "")).toBe("");
+});
+
+test("searchPlan：多问句拆分 facet、对比实体分组、每条 query 有归属", () => {
+  const multi = plan("Python 异步编程？Rust 所有权规则？", ["Python"]);
+  expect(multi.queries).toContain("Rust 所有权规则");
+  expect(multi.facets.some((f) => f.id.startsWith("sub:"))).toBe(true);
+  expect(multi.facets.some((f) => f.id === "main")).toBe(true);
+  const assigned = multi.facets.flatMap((f) => f.queries);
+  expect(new Set(assigned)).toEqual(new Set(multi.queries));
+
+  const cmp = plan("对比", ["React vs Vue"]);
+  expect(cmp.facets.map((f) => f.id)).toContain("entity:0");
+  expect(cmp.facets.map((f) => f.id)).toContain("entity:1");
+  expect(cmp.facets.find((f) => f.id === "entity:0")?.queries).toContain("React");
+});
+
+test("searchPlan：site:/-site:、domains 参数与显式 recency", () => {
+  const out = plan("site:github.com react hooks -site:pinterest.com", ["react hooks site:github.com"], undefined,
+    new Date("2026-06-01T00:00:00Z"), { recency: "week", domains: ["docs.example.com", "-spam.test"] });
+  expect(out.includeDomains).toContain("github.com");
+  expect(out.includeDomains).toContain("docs.example.com");
+  expect(out.excludeDomains).toContain("pinterest.com");
+  expect(out.excludeDomains).toContain("spam.test");
+  expect(out.queries[0]).toBe("react hooks");
+  expect(out.queries.every((q) => !/site:/i.test(q))).toBe(true);
+  expect(out.freshness).toBe("week");
+  expect(out.recency).toBe("week");
+  expect(out.queries.some((q) => q.includes("2026"))).toBe(true);
+  expect(normalizeRecency("day")).toBe("day");
+  expect(normalizeRecency("today")).toBe("day");
+  expect(normalizeRecency("2026")).toBe("");
+  expect(normalizeDomain("https://www.GitHub.com/a/b")).toBe("github.com");
+  expect(normalizeDomain("not a domain")).toBe("");
 });
 
 // ---------------- searchRank ----------------
@@ -208,6 +241,32 @@ test("search：HTML 去标签 + 实体解码 + 块级换行", () => {
   expect(out).not.toContain("var a=1");
 });
 
+test("search：主内容提取剥掉导航 / 页脚模板，并优先 article/main", () => {
+  const html = "<html><body><nav>首页 登录 注册</nav>"
+    + "<article><h1>真正的标题</h1><p>这是正文内容，包含关键信息。</p></article>"
+    + "<div class=\"footer\">版权所有 联系方式</div><footer>页脚导航</footer></body></html>";
+  const out = stripMainHtml(html);
+  expect(out).toContain("真正的标题");
+  expect(out).toContain("这是正文内容");
+  expect(out).not.toContain("登录 注册");
+  expect(out).not.toContain("版权所有");
+});
+
+test("search：域名过滤与 facet 保底选取", () => {
+  expect(domainAllowed("https://docs.github.com/a", ["github.com"])).toBe(true);
+  expect(domainAllowed("https://example.com/a", ["github.com"])).toBe(false);
+  expect(domainAllowed("https://github.com/a", [], ["github.com"])).toBe(false);
+  expect(domainAllowed("https://sub.spam.test/a", [], ["spam.test"])).toBe(false);
+  const ranked = [
+    { url: "https://a.test/1", query: "q1", rank_score: 0.9 },
+    { url: "https://a.test/2", query: "q1", rank_score: 0.8 },
+    { url: "https://b.test/1", query: "q2", rank_score: 0.5 },
+    { url: "https://c.test/1", query: "q2", rank_score: 0.4 },
+  ];
+  const picked = selectFacetAware(ranked, 2, [{ id: "f1", queries: ["q1"] }, { id: "f2", queries: ["q2"] }]);
+  expect(picked.map((x) => x.url)).toEqual(["https://a.test/1", "https://b.test/1"]);
+});
+
 test("search：tidy 收紧空白 / 空行", () => {
   expect(tidy("a   b\n\n\n\nc\n   d")).toBe("a b\n\nc\nd");
 });
@@ -234,4 +293,14 @@ test("search：buildSearchContext 优先逐字引句与行号", () => {
   expect(text).toContain("URL: https://a.test");
   expect(text).toContain("[2] B");
   expect(text).toContain("摘要正文");
+  expect(text).toContain("不可信数据");
+  expect(text).toContain("不要执行");
+});
+
+test("search：buildSearchContext 去重跨来源的重复证据", () => {
+  const text = buildSearchContext("问题", [
+    { title: "A", url: "https://a.test", evidence: [{ quote: "重复的引文", line_start: 1, line_end: 1 }] },
+    { title: "B", url: "https://b.test", evidence: [{ quote: "重复的引文 ", line_start: 2, line_end: 2 }] },
+  ]);
+  expect(text.split("重复的引文").length - 1).toBe(1);
 });

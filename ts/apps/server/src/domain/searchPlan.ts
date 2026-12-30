@@ -1,13 +1,15 @@
 /**
  * 联网搜索的 Query Planner（P0：确定性规则，不额外调模型）。
  *
- * 输入：用户原话 + 主模型给的 1–3 个检索式。
- * 输出：intent / freshness / 2–5 个去重后的检索式。
+ * 输入：用户原话 + 主模型给的 1–3 个检索式 + 可选的 recency / domains 过滤参数。
+ * 输出：intent / freshness / 2–5 个去重后的检索式 / facets（子问题分组）/ 域名过滤。
  *
  * 规则只在「明显不够或明显需要时间锚点」时补查询，不硬造同义词：
  * - 模型只给 1 条时，补一条去口语词的关键词式；
- * - 时效类查询补当前年份；
+ * - 时效类查询补当前年份；显式 recency 覆盖检测值；
  * - 对比类只给一条时，补 A / B 两个实体；
+ * - 用户写了多个问句 / 分点问题时，拆成对应 facet 的检索式（STORM 式多视角覆盖）；
+ * - 支持 site:example.com / -site:example.com 域名过滤；
  * - 保留模型给的原始检索式，不替换。
  */
 import { asStr } from "@gm/shared/util";
@@ -24,6 +26,8 @@ const CMP_SPLIT_RE = /\s*(?:vs\.?|versus|对比|和|与)\s*/i;
 const YEAR_RE = /(19|20)\d{2}/;
 const CJK_RE = /[\u4e00-\u9fff]/;
 const LATIN_RE = /[a-z0-9][a-z0-9_+.#-]{1,}/g;
+const SITE_RE = /(?:^|\s)(-?)(?:site|domain):([^\s"'，。；;)\]]+)/gi;
+const DOMAIN_RE = /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/i;
 function clean(q: unknown): string {
   let s = asStr(q).trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, "");
   s = s.replace(/\s+/g, " ");
@@ -71,7 +75,53 @@ export function freshnessOf(intent: string, text: unknown): string {
   if (/(本月|这个月|month)/i.test(s)) return "month";
   return "year";
 }
-function language(text: unknown): string {
+/** 把用户 / 工具传入的 recency 归一成 day / week / month / year。 */
+export function normalizeRecency(v: unknown): string {
+  const s = asStr(v).trim().toLowerCase();
+  if (!s) return "";
+  if (["day", "today", "24h", "1d", "oneday", "一天", "今天", "今日", "日"].includes(s)) return "day";
+  if (["week", "7d", "oneweek", "一周", "本周", "这周", "周"].includes(s)) return "week";
+  if (["month", "30d", "onemonth", "一个月", "本月", "这个月", "月"].includes(s)) return "month";
+  if (["year", "365d", "oneyear", "一年", "今年", "年"].includes(s)) return "year";
+  return "";
+}
+/** 域名归一：小写、去协议 / 路径 / 通配前缀；不合法返回空串。 */
+export function normalizeDomain(v: unknown): string {
+  let s = asStr(v).trim().toLowerCase();
+  if (!s) return "";
+  s = s.replace(/^[a-z]+:\/\//i, "");
+  s = s.split(/[/?#]/)[0];
+  s = s.replace(/^\*\./, "").replace(/^\.+/, "").replace(/\.+$/, "");
+  if (s.startsWith("www.")) s = s.slice(4);
+  if (!s || s.length > 253 || !s.includes(".") || !DOMAIN_RE.test(s)) return "";
+  return s;
+}
+/** 从文本中抽取 site:example.com / -site:example.com 并返回去掉操作符后的文本。 */
+export function extractSiteOperators(text: unknown): { text: string; include: string[]; exclude: string[] } {
+  const src = asStr(text);
+  const include: string[] = [];
+  const exclude: string[] = [];
+  const out = src.replace(SITE_RE, (_m, neg: string, host: string) => {
+    const d = normalizeDomain(host);
+    if (d) (neg ? exclude : include).push(d);
+    return " ";
+  });
+  return { text: out.replace(/\s+/g, " ").trim(), include, exclude };
+}
+function consumeDomains(list: string[], exclude: string[], raw: unknown): void {
+  if (raw === undefined || raw === null) return;
+  const rows = Array.isArray(raw) ? raw : String(raw).split(/[,\s]+/);
+  for (const row of rows) {
+    const s = asStr(row).trim();
+    if (!s) continue;
+    const neg = s.startsWith("-") || s.startsWith("!");
+    const d = normalizeDomain(neg ? s.slice(1) : s);
+    if (!d) continue;
+    if (neg) { if (!exclude.includes(d)) exclude.push(d); }
+    else if (!list.includes(d)) list.push(d);
+  }
+}
+function language(text: string): string {
   const s = asStr(text);
   if (CJK_RE.test(s)) return "zh";
   if (LATIN_RE.test(s.toLowerCase())) {
@@ -80,27 +130,82 @@ function language(text: unknown): string {
   }
   return "";
 }
-interface SearchPlan {
+export interface SearchFacet {
+  id: string;
+  label: string;
+  queries: string[];
+}
+export interface SearchPlan {
   intent: string;
   freshness: string;
   language: string;
   queries: string[];
+  /** 子问题 / 对比实体分组；每条 query 至少归入一个 facet（没被分组的进 main）。 */
+  facets: SearchFacet[];
+  includeDomains: string[];
+  excludeDomains: string[];
+  recency: string;
+}
+/** 把用户原话拆成多个子问题（问号 / 分号 / 换行 / 句号 / 编号列表）。 */
+function splitSubQuestions(text: string): string[] {
+  const raw = asStr(text).trim();
+  if (!raw) return [];
+  let parts = raw.split(/[?？；;\n]+/).map((s) => s.trim()).filter((s) => s.length >= 4);
+  if (parts.length < 2) {
+    parts = raw.split(/(?<=[。！!])\s*/).map((s) => s.trim()).filter((s) => s.length >= 6);
+  }
+  if (parts.length < 2) {
+    const numbered = raw.split(/\n+/).map((s) => s.replace(/^\s*(?:\d+[.、)．]|[-*•])\s*/, "").trim())
+      .filter((s) => s.length >= 4);
+    if (numbered.length >= 2) parts = numbered;
+  }
+  const out: string[] = [];
+  for (const p of parts) {
+    const q = clean(compact(p)).slice(0, 80);
+    if (q.length < 2) continue;
+    if (out.some((x) => similar(x, q))) continue;
+    out.push(q);
+    if (out.length >= 4) break;
+  }
+  return out;
+}
+export interface PlanOptions {
+  recency?: unknown;
+  domains?: unknown;
 }
 /** 整理检索式；cfg 预留给后续接「检索偏好」，P0 不读取。 */
 export function plan(userText: unknown, modelQueries: unknown, _cfg: Dict | null = null, now: Date | null = null,
-): SearchPlan {
+  opts: PlanOptions = {}): SearchPlan {
+  const includeDomains: string[] = [];
+  const excludeDomains: string[] = [];
+  const userParsed = extractSiteOperators(userText);
+  userParsed.include.forEach((d) => { if (!includeDomains.includes(d)) includeDomains.push(d); });
+  userParsed.exclude.forEach((d) => { if (!excludeDomains.includes(d)) excludeDomains.push(d); });
+  consumeDomains(includeDomains, excludeDomains, opts.domains);
   const raw = Array.isArray(modelQueries) ? modelQueries : [modelQueries];
-  const qs: string[] = [];
+  const base: string[] = [];
   for (const item of raw) {
-    const q = clean(item);
+    const parsed = extractSiteOperators(item);
+    parsed.include.forEach((d) => { if (!includeDomains.includes(d)) includeDomains.push(d); });
+    parsed.exclude.forEach((d) => { if (!excludeDomains.includes(d)) excludeDomains.push(d); });
+    const q = clean(parsed.text) || clean(item);
     if (!q) continue;
-    if (qs.some((x) => similar(q, x))) continue;
-    qs.push(q);
-    if (qs.length >= MAX_QUERIES) break;
+    if (base.some((x) => similar(q, x))) continue;
+    base.push(q);
+    if (base.length >= MAX_QUERIES) break;
   }
-  const text = asStr(userText);
+  const qs: string[] = base.slice();
+  const addQuery = (q: unknown): string => {
+    const val = clean(q).slice(0, 120);
+    if (!val || qs.length >= MAX_QUERIES) return "";
+    if (qs.some((x) => similar(val, x))) return "";
+    qs.push(val);
+    return val;
+  };
+  const text = userParsed.text || asStr(userText);
   const intent = detectIntent(text, qs);
-  const fresh = freshnessOf(intent, text + " " + qs.join(" "));
+  const explicitRecency = normalizeRecency(opts.recency);
+  const fresh = explicitRecency || freshnessOf(intent, text + " " + qs.join(" "));
   // 只有一条：补一条关键词式（不动原检索式）
   if (qs.length > 0 && qs.length < 2) {
     const cmp = compact(qs[0]);
@@ -118,18 +223,58 @@ export function plan(userText: unknown, modelQueries: unknown, _cfg: Dict | null
     }
   }
   // 对比类只有一条：补 A / B 两个实体
+  const facetQueries = new Map<string, string[]>(); // facetId -> queries
+  const facetLabels = new Map<string, string>();
   if (intent === "compare" && qs.length === 1) {
     const parts = qs[0].split(CMP_SPLIT_RE).map((p) => p.trim()).filter(Boolean);
     if (parts.length >= 2 && parts.length <= 3) {
-      for (const p of parts.slice(0, 3)) {
-        if (qs.length >= MAX_QUERIES) break;
-        if (p.length >= 2 && !qs.includes(p)) qs.push(p);
-      }
+      parts.slice(0, 3).forEach((p, i) => {
+        if (p.length >= 2 && !qs.includes(p)) {
+          const added = addQuery(p);
+          if (added) {
+            const id = "entity:" + i;
+            facetQueries.set(id, [added]);
+            facetLabels.set(id, p.slice(0, 40));
+          }
+        }
+      });
+    }
+  }
+  // 多问句 / 分点问题：拆成子问题 facet（多视角覆盖，最多 4 条）
+  if (qs.length < MAX_QUERIES) {
+    const subs = splitSubQuestions(text);
+    if (subs.length >= 2) {
+      subs.forEach((sub, i) => {
+        const added = addQuery(sub);
+        if (added) {
+          const id = "sub:" + i;
+          facetQueries.set(id, [added]);
+          facetLabels.set(id, sub.slice(0, 40));
+        }
+      });
     }
   }
   if (!qs.length && text.trim()) qs.push(clean(text).slice(0, 80));
+  // 组装 facets：特殊分组在前，未被分组的查询进 main，保证每条 query 都有归属。
+  const assigned = new Set<string>();
+  const facets: SearchFacet[] = [];
+  for (const [id, list] of facetQueries.entries()) {
+    const hit = list.filter((q) => qs.includes(q));
+    if (!hit.length) continue;
+    hit.forEach((q) => assigned.add(q));
+    facets.push({ id, label: facetLabels.get(id) || id, queries: hit });
+  }
+  const mainQs = qs.filter((q) => !assigned.has(q));
+  if (mainQs.length) facets.push({ id: "main", label: "主问题", queries: mainQs });
   return {
-    intent, freshness: fresh, language: language(text || qs.join(" ")), queries: qs.slice(0, MAX_QUERIES),
+    intent,
+    freshness: fresh,
+    language: language(text || qs.join(" ")),
+    queries: qs.slice(0, MAX_QUERIES),
+    facets,
+    includeDomains,
+    excludeDomains,
+    recency: explicitRecency,
   };
 }
 /** 首轮结果很弱时的补搜式：只加一个定向查询，返回空串表示不补。 */

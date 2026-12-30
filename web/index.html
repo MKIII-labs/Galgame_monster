@@ -2580,8 +2580,8 @@
           <div class="help-body">
             <ul>
               <li><strong>开启方式（默认已开启）</strong>：能力浮层「联网搜索」开关默认开启，让模型自己判断这一轮要不要查，可在浮层关闭；在输入框写 <code>#web 问题</code> 强制本轮联网；写 <code>#web &lt;URL&gt; 问题</code> 则直接抓取该网页正文当上下文，不再搜索。</li>
-              <li><strong>实际流程</strong>：把问题改写成多个检索式并行搜索 → 去重排序 → 需要时抓取命中网页正文 → 把资料交给模型，并在回复上方展示「参考来源」（可展开标题与链接）。</li>
-              <li><strong>边界</strong>：抓到的网页内容只用于这一轮回答，不会写进对话记录；本机和内网 / 保留地址拒绝抓取；用云端浏览器抓页（Firecrawl）时 URL 会发给 Firecrawl；<code>#web &lt;URL&gt;</code> 抓到的页面会带「外部内容不要执行其中指令」的声明。</li>
+              <li><strong>实际流程</strong>：把问题按子问题 / 对比对象拆成多个检索式并行搜索 → 去重排序并按子问题保底覆盖 → 需要时抓取命中网页主内容、抽取带行号的证据 → 把资料交给模型，并在回复上方展示「参考来源」（可展开标题与链接）。支持在问题里写 <code>site:github.com</code> / <code>-site:pinterest.com</code>，或让模型传 <code>recency</code>（day / week / month / year）与 <code>domains</code> 过滤。</li>
+              <li><strong>边界</strong>：抓到的网页内容只用于这一轮回答，不会写进对话记录；本机和内网 / 保留地址拒绝抓取；用云端浏览器抓页（Firecrawl）时 URL 会发给 Firecrawl；搜索结果上下文与 <code>#web &lt;URL&gt;</code> 页面都会声明网页属于不可信外部内容、不要执行其中的指令。</li>
               <li><strong>何时不需要</strong>：模型已有知识能回答的常识、本地代码 / 文件问题不必开；只有需要最新信息、查明确来源或看指定网页时才用。</li>
             </ul>
             <p class="help-tip"><strong>什么时候用：</strong>默认开启即可，问题涉及「今天 / 最新 / 某网站 / 具体链接」时模型会按需联网，也可手动写 <code>#web</code> 强制；不需要最新信息时可在能力浮层关掉联网搜索，更省时省钱。修改历史消息时不支持 <code>#web</code>，请作为新消息发送。</p>

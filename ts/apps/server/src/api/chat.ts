@@ -1750,9 +1750,10 @@ async function runTurn(args: TurnArgs): Promise<void> {
   if (reuseSources.length) collectSources(reuseSources);
   // 子代理的联网检索：与主链路共用同一条流水线，URL 收进 webUrls 供证据校验
   const exploreWebUrls = new Set<string>();
-  const exploreSearchFn = async (queries: string[]): Promise<[boolean, string]> => {
+  const exploreSearchFn = async (queries: string[], opts?: { recency?: string; domains?: string[] },): Promise<[boolean, string]> => {
     const r = await runSearchFlow(queries, {
       sid, cfg, emit, stop, userText: content, researchMode: true,
+      recency: opts?.recency, domains: opts?.domains,
     });
     for (const it of r.hits) {
       const u = strOf(it["url"]);
@@ -2906,7 +2907,10 @@ async function runTurn(args: TurnArgs): Promise<void> {
           pushControlResult("【web_search】联网搜索当前不可用（未开启、未配置密钥，或用户已停止）。");
           continue;
         }
-        const r = await runExtraTool(sandbox, "web_search", { queries: clean }, extraCtx);
+        const flowArgs: Dict = { queries: clean };
+        if (cargs["recency"] !== undefined && cargs["recency"] !== null) flowArgs["recency"] = cargs["recency"];
+        if (Array.isArray(cargs["domains"])) flowArgs["domains"] = cargs["domains"];
+        const r = await runExtraTool(sandbox, "web_search", flowArgs, extraCtx);
         researchState.lastSearch = rounds;
         results.push(`【web_search】\n${r ? r.text : "❌ 未知工具：web_search"}`);
         continue;

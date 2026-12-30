@@ -257,8 +257,11 @@ function webSearchSchema(): Dict {
   return {
     type: "function", function: {
       name: "web_search", description: "联网搜索：1–3 个关键词式检索式。结果里的 [n] 是台账全局编号", parameters: {
-        type: "object", properties: { queries: { type: "array", items: { type: "string" } } }, required: ["queries"],
-        additionalProperties: false,
+        type: "object", properties: {
+          queries: { type: "array", items: { type: "string" } },
+          recency: { type: "string", enum: ["day", "week", "month", "year"], description: "可选：时效过滤" },
+          domains: { type: "array", items: { type: "string" }, description: "可选：限定或排除域名，如 [\"github.com\", \"-pinterest.com\"]" },
+        }, required: ["queries"], additionalProperties: false,
       },
     },
   };
@@ -693,7 +696,7 @@ interface ChatResult {
 export type ChatFn = (ctx: ExploreCtx, messages: Dict[], schemas: Dict[], stop: StopEvent | null, model?: string,
 ) => Promise<ChatResult>;
 type WriteToolFn = (name: string, args: Dict,) => [boolean, string] | Promise<[boolean, string]>;
-type SearchFn = (queries: string[],) => [boolean, string] | Promise<[boolean, string]>;
+type SearchFn = (queries: string[], opts?: { recency?: string; domains?: string[] },) => [boolean, string] | Promise<[boolean, string]>;
 interface ChainEntry {
   name: string;
   kind: "openai" | "anthropic" | null;
@@ -1433,10 +1436,13 @@ async function runOne(q: Dict, ctx: ExploreCtx, cache: ReadCache, budget: Budget
               continue;
             }
             const queries = Array.isArray(args["queries"]) ? args["queries"] as unknown[] : [];
+            const searchOpts: { recency?: string; domains?: string[] } = {};
+            if (typeof args["recency"] === "string" && args["recency"].trim()) searchOpts.recency = args["recency"].trim();
+            if (Array.isArray(args["domains"])) searchOpts.domains = (args["domains"] as unknown[]).map((x) => String(x));
             let okw: boolean;
             let out: string;
             try {
-              const res = await fn(queries.map((x) => String(x)));
+              const res = await fn(queries.map((x) => String(x)), searchOpts);
               okw = Boolean(res[0]);
               out = String(res[1] ?? "");
             } catch (e) {

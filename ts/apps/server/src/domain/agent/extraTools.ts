@@ -230,8 +230,11 @@ function mediaSchemas(): Dict[] {
 function netSchemas(searchReady: boolean): Dict[] {
   const out: Dict[] = [];
   if (searchReady) {
-    out.push(fnTool("web_search", "联网搜索：1–3 个关键词式检索式。结果里的 [n] 是研究台账的全局编号", {
+    out.push(fnTool("web_search", "联网搜索：1–3 个关键词式检索式（覆盖不同子问题）。结果里的 [n] 是研究台账的全局编号；"
+      + "需要最新资料或限定站点时传 recency / domains", {
         queries: { type: "array", items: { type: "string" } },
+        recency: { type: "string", enum: ["day", "week", "month", "year"], description: "可选：只看最近一天 / 一周 / 一月 / 一年" },
+        domains: { type: "array", items: { type: "string" }, description: "可选：限定或排除域名，如 [\"github.com\", \"-pinterest.com\"]" },
       }, ["queries"]));
   }
   out.push(fnTool("fetch_url", "抓取一个 http(s) 页面的可读正文；只做只读 GET，拒绝本机与内网地址", {
@@ -503,6 +506,7 @@ export async function runExtraTool(sandbox: unknown, name: string, argsIn: unkno
       const r = await runSearchFlow(queries, {
         sid: ctx.sid, cfg: ctx.cfg ?? {}, emit: ctx.emit, stop: ctx.stop, userText: ctx.userText,
         researchMode: ctx.researchMode, fetchLimit: ctx.fetchLimit,
+        recency: a["recency"], domains: a["domains"],
       });
       if (r.pages?.length) {
         try {

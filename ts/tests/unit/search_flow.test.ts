@@ -103,6 +103,23 @@ test("弱结果补搜：research 档追加一次定向检索", async () => {
   expect(calls.length).toBeGreaterThanOrEqual(2);
 });
 
+test("recency / domains：传给服务商 freshness，客户端按域名过滤", async () => {
+  mode = "ok";
+  calls.length = 0;
+  const { events, emit } = collector();
+  const r = await runSearchFlow(["唯一查询xyz"], {
+    sid: "s_flow_filter", cfg: cfg(), emit, userText: "最新科技新闻",
+    recency: "day", domains: ["docs.example"],
+  });
+  expect(r.ok).toBe(true);
+  expect(calls.length).toBeGreaterThan(0);
+  expect(calls[0].body["freshness"]).toBe("oneDay");
+  expect(r.hits.map((x) => x["url"])).toEqual(["https://docs.example/a"]);
+  const planEvent = events.find((e) => e["type"] === "search_queries");
+  expect(planEvent?.["freshness"]).toBe("day");
+  expect(planEvent?.["include_domains"]).toEqual(["docs.example"]);
+});
+
 test("搜索服务失败：search_error + 明确文本", async () => {
   mode = "fail";
   calls.length = 0;
