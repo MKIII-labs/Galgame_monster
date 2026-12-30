@@ -3,7 +3,7 @@
  * 只做「文本协议 → 统一调用结构」的转换，不执行任何工具。
  */
 import {
-  MAX_CALLS_PER_ROUND, firstArg, loadsLoose, metaNormalize, normalizeArgs, normalizeToolName,
+  firstArg, loadsLoose, metaNormalize, normalizeArgs, normalizeToolName,
 } from "./registry.ts";
 import { isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
@@ -75,7 +75,7 @@ function ndjsonObjects(text: unknown): Dict[] {
   }
   return out;
 }
-/** 把控制块内容解析成调用列表（去重、只取前 N 条）。 */
+/** 把控制块内容解析成调用列表（去重，不限制条数）。 */
 export function parseCalls(blockText: unknown): ToolCall[] {
   let raw = String(blockText ?? "").trim().replace(/^\s*(?:json|tool)\s*/i, "").trim();
   if (raw.startsWith("<")) raw = raw.replace(/^<[^>]*>/, "").trim();
@@ -92,7 +92,7 @@ export function parseCalls(blockText: unknown): ToolCall[] {
   if (!Array.isArray(data)) return [];
   const out: ToolCall[] = [];
   const seen = new Set<string>();
-  for (const item of data.slice(0, MAX_CALLS_PER_ROUND)) {
+  for (const item of data) {
     const call = normalizeCall(item);
     if (!call) continue;
     const key = stable(call);

@@ -9,7 +9,7 @@
 - 性能与稳定性：用户消息增量落库、静态资源长缓存扩展、关机兜底、rebuild id 兜底、收尾增量落库与 IDE 旧目标清理（`da62e13`、`3a9d379`）。
 - 计划卡提示词重设计（全链路）：重写 `PLAN_PROMPT`、`update_plan`/`plan_patch` 描述与 planner 草案提示词；`plannerBrief` 保留 planner 的 risks / decisions 注入主上下文；同一批文件带入 P0-a 会话级工具解锁（`ad37832`）。
 - 文档重构：`readme.md` 重写为开发者向架构与机制说明书（模块地图 / 启动与请求链 / 对话内核 / 上下文工程 / 工具与审批 / 计划与子代理 / 前端与 IDE / 数据模型 / 扩展与二次开发 / 二次开发契约清单）；原版本变更记录迁至 `CHANGELOG.md`；`build_release.py` 发布包同步纳入 `CHANGELOG.md`；同步更新 `architecture.html` 复刻手册（Python 角色修正、事件溯源/线程账本/检查点、计划提示词、文档分工、2026-12-28 基线与源码启动命令）。
-- 输出上限放宽：`chat_max_tokens` 默认 8192 → 65536；设置页取消 65536 输入上限（移除 `max` 与保存 clamp，可填任意非负整数），实际仍受上下文窗口 25% 比例夹紧；新增单测 `util_config.test.ts`（TS 单测 1021 / 148 文件）。
+- 输出上限放宽：`chat_max_tokens` 默认 8192 → 128000；设置页取消 65536 输入上限（移除 `max` 与保存 clamp，可填任意非负整数），实际仍受上下文窗口 25% 比例夹紧；新增单测 `util_config.test.ts`（TS 单测 1021 / 148 文件）。
 - 笔记关系图谱对齐 Obsidian：新增主区全幅图谱（`web/notes-graph.js` + `web/css/notes-graph.css`，随 `notes-css` 组懒加载），保留右栏预览并加「放大查看」（停靠态进入自动展开、离开恢复）；支持全局/局部图（深度 1–5）、搜索语法（`-` / 引号 / `OR` / 括号 / `file:` / `path:` / `tag:` / `content:`）、标签/附件/仅现有/孤立/排除筛选、搜索式颜色分组、箭头/文字淡出阈值/节点大小/连线粗细、中心力/排斥力/连线拉力/连线距离、时间流逝动画、悬停邻居高亮与浮层、点击打开/缺失创建、右键菜单、键盘导航、专注全屏、PNG 导出、布局与设置持久化；后端 `notes.graph({rich,text})` 增补标签解析（frontmatter + 正文 `#tag`，去代码/标题/纯数字，兼容 BOM）、附件节点（非 `.md` 文件按链接匹配）、`created/updated` 与可选正文，默认 `graph()` 结构不变（`/api/notes/graph` 支持 `{rich,text}`）；补充单测（标签/BOM/附件/rich 与默认轻量兼容），Web 脚本 155 文件。
 
 ---

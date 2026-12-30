@@ -10,7 +10,7 @@ const PROVIDER_META = {
   vision: { title: '视觉模型', desc: '用于图像识别', hint: '支持 DashScope 原生协议，或 OpenAI 兼容的视觉接口', protocol: true },
 };
 // 上下文输入已迁到独立面板，这里保留元素引用供聊天预设读写
-const chatCtx = { limitEl: null, reserveEl: null };
+const chatCtx = { limitEl: null };
 /* ---- 设置页：工作副本、脏状态、页签记忆与默认值 ---- */
 let draftCfg = null;
 let draftProfile = null;
@@ -124,6 +124,7 @@ const STATIC_RESET_KEYS = {
     'agent_script_agents', 'agent_script_agent_calls', 'agent_write_isolation',
     'agent_worktree_isolation',
     'agent_native_vision',
+    'agent_native_vision_max',
   ] },
 };
 const SECRET_SETTING_KEY = /(^|_)(api_key|sessdata)$/;

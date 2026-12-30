@@ -222,7 +222,6 @@
       "visual_check",
       "write_file"
     ],
-    "max_calls_per_round": 10,
     "meta": {
       "agent": {
         "actions": {
@@ -1197,7 +1196,7 @@
             "type": "string"
           },
           "timeout": {
-            "description": "超时秒数，默认 60，最大 600",
+            "description": "超时秒数，默认 60，可填任意正整数（不设上限）；0 = 用默认值，负数 = 不限",
             "type": "integer"
           },
           "wait": {
@@ -2122,11 +2121,9 @@
     "chat_max_tokens": 8192,
     "chat_model": "",
     "chat_native_tools": true,
-    "chat_output_headroom": 8192,
     "chat_output_window_ratio": 0.25,
     "chat_payload_msg_window": 24,
     "chat_presets": {},
-    "chat_reserve_output": 16384,
     "chat_retry_backoff_max_ms": 10000,
     "chat_retry_backoff_ms": 500,
     "chat_retry_jitter": 0.1,
@@ -2207,7 +2204,6 @@
     "local_context_limit": 12000,
     "local_keep_ratio": 0.35,
     "local_max_range_tokens": 10000,
-    "local_reserve_output": 2048,
     "local_summary_tokens": 2048,
     "lsp_enabled": true,
     "mcp_enabled": false,

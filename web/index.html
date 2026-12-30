@@ -1716,7 +1716,7 @@
         <div class="snav-group">
           <div class="snav-group-title">常用</div>
           <button class="snav-btn active" data-tab="chat" data-search="模型 接口 api 密钥 key 预设 余额 视觉 识图 vision"><svg class="ic"><use href="#i-chat"/></svg>模型接入</button>
-          <button class="snav-btn" data-tab="context" data-search="上下文 token 容量 预留 省费 压缩 记忆 检索 context"><svg class="ic"><use href="#i-brain"/></svg>上下文与记忆</button>
+          <button class="snav-btn" data-tab="context" data-search="上下文 token 容量 输出上限 省费 压缩 记忆 检索 context"><svg class="ic"><use href="#i-brain"/></svg>上下文与记忆</button>
           <button class="snav-btn" data-tab="search" data-search="联网 检索 搜索 bocha 服务商 抓取 数据源"><svg class="ic"><use href="#i-globe"/></svg>联网与检索</button>
         </div>
         <div class="snav-group">
@@ -1994,6 +1994,12 @@
           <p class="hint" data-search="原生视觉 图片 附图 文字描述">
             开启后 see_image 会把沙箱图片（缩到 1024）附到本轮上下文，模型直接看像素；
             本轮结束释放。关闭则只返回文字描述。需要聊天模型支持图片输入。
+          </p>
+          <label class="field-label" data-search="原生视觉 图片 张数 上限 附图">一回合最多附几张图（0 = 不限）</label>
+          <input id="agent-native-vision-max" class="field-input" type="number" min="0" step="1">
+          <p class="hint" data-search="原生视觉 图片 张数 上限 附图 去重">
+            统计一次提问里通过 see_image / 附件回看 / 渲染截图自动附进主模型上下文的图片数（同路径去重）；
+            默认 8，0 = 不限。用户自己发送的图片不计入这个上限。
           </p>
           <div id="agents-list" class="rule-list"></div>
           <div id="agents-editor" class="hidden">
@@ -2514,7 +2520,7 @@
           <div class="help-body">
             <ul>
               <li><strong>圆环是什么</strong>：最新一条回复右下角的小圆环，表示当前对话占用了多少上下文。只有「模型上下文窗口」填了具体值（如 128000）才显示并按窗口压缩；填 0 = 不限，隐藏圆环、不做窗口压缩，只受请求体字符上限兜底。</li>
-              <li><strong>自动压缩</strong>：已用达到可用提示词预算（窗口 80% 与「窗口 − 输出上限 − 余量」取小）时，后台把较早对话总结成摘要，本轮照常发送、下一轮生效；发送前发现「已用 + 预留」超过窗口会同步再压一次，压缩后仍超则本轮临时省略较早消息，本地原文不删除。</li>
+              <li><strong>自动压缩</strong>：已用达到可用提示词预算（窗口 × 压缩比例 与「窗口 − 输出上限」取小）时，后台把较早对话总结成摘要，本轮照常发送、下一轮生效；发送前发现「已用 + 输出上限」超过窗口会同步再压一次，压缩后仍超则本轮临时省略较早消息，本地原文不删除。</li>
               <li><strong>手动压缩 / 恢复</strong>：点圆环或设置里的「压缩」先确认再执行；摘要按「请求 / 概念 / 文件 / 错误 / 待办 / 当前 / 下一步 / 上下文」结构化并保留最初请求和当前计划。点百分比打开详情可以「恢复原文」撤销压缩，也能看占用构成和逐轮 token。</li>
               <li><strong>省费相关</strong>：会话工作记忆默认开启（后台轻量摘要，覆盖待压区间时可零 API 复用）；微压缩默认开启（60% 预算后摘要单条 ≥3000 token 的工具结果，只影响本次请求，原文和落盘句柄都还在）。</li>
               <li><strong>填错窗口的后果</strong>：填得比真实值大 → 压缩太晚，可能真报超限；填得比真实值小 → 压缩过早，浪费可用窗口。</li>

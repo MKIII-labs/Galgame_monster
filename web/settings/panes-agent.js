@@ -185,7 +185,7 @@ function buildAgentPane() {
     setGroupHtml('命令执行与审计', '命令 超时 run_command 秒 不限 外联 网络 审计 连接') +
     labelHtml('命令默认超时（秒）', '命令 超时 秒 不限') +
     limitRow('agent-cmd-timeout', intVal(cfg.agent_cmd_timeout, 60)) +
-    hintHtml('模型没自己指定超时就用这个值（默认 60 秒）。' +
+    hintHtml('模型没自己指定超时就用这个值（默认 60 秒，可填任意正整数、不设上限）。' +
              '装依赖、跑测试这类慢命令可以调大；填 0 = 不限，直到命令自己结束或你点停止——' +
              '卡死的命令也会一直占住这一轮。', '命令 超时 秒 不限') +
     checkRowHtml('agent-net-audit',

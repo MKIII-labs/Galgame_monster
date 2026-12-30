@@ -28,6 +28,13 @@ test("agent: parse_calls 与 Python 一致", () => {
   }
 });
 
+test("agent: parseCalls 不限制单轮调用条数（超过 10 条全部保留）", () => {
+  const calls = Array.from({ length: 12 }, (_, i) => ({
+    tool: "read_file", args: { path: `f${i}.txt` },
+  }));
+  expect(parseCalls(JSON.stringify({ calls })).length).toBe(12);
+});
+
 test("agent: is_known_tool 与 Python 一致", () => {
   for (const c of f["is_known_tool"]) {
     expect(isKnownTool(c.input)).toBe(c.out);

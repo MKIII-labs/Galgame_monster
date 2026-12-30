@@ -6,6 +6,8 @@
 import { join } from "node:path";
 import { ROOT } from "@gm/shared";
 import { clipText } from "../textclip.ts";
+import { loadConfig } from "../config.ts";
+import { TOOL_RESULT_MAX } from "./toolResults.ts";
 import {
   codeContext, findSymbol, impactTool, listDir, listStepsTool, readFile, readFiles,
   readToolResultNotice, recoverFile, redoStep, repoMap, searchCode, searchFiles, undoStep,
@@ -23,7 +25,20 @@ import type {
   RunScriptOptions, RunWorkflowScriptOptions, ScriptStats, WorkflowScriptStats,
 } from "./exec.ts";
 type Dict = Record<string, unknown>;
-const MAX_RESULT_CHARS = 20000;
+/** 单条工具结果的内联上限：跟配置 tool_result_max 走（0 = 不截断），默认 30000。 */
+function resultLimit(): number {
+  try {
+    const raw = loadConfig()["tool_result_max"];
+    if (raw === undefined || raw === null) return TOOL_RESULT_MAX;
+    return Math.max(0, Math.trunc(Number(raw)) || 0);
+  } catch {
+    return TOOL_RESULT_MAX;
+  }
+}
+function clipResult(text: string): string {
+  const max = resultLimit();
+  return max > 0 ? clipText(text, max, "\n…（结果过长已截断）") : text;
+}
 /** MCP 元工具（不依赖沙箱，与具体 server 无关）。 */
 const MCP_META_TOOLS = new Set(["mcp_list_servers", "mcp_list_tools", "mcp_list_resources", "mcp_read_resource", ]);
 /** 是不是 MCP 工具：元工具，或 `mcp__<server>__<tool>` 暴露名。 */
@@ -35,7 +50,7 @@ export function isMcpTool(name: unknown): boolean {
  * 执行 MCP 工具：元工具走本地实现，具体工具转发给 server。
  * 失败一律转成可读文本（❌ 开头并经协议包装），不向调用方抛异常。
  */
-export async function runMcpTool(name: string, args: unknown): Promise<string> {
+export async function runMcpTool(name: string, args: unknown, opts: { raw?: boolean } = {}): Promise<string> {
   const a = args && typeof args === "object" && !Array.isArray(args) ? (args as Dict) : {};
   const low = String(name ?? "").trim().toLowerCase();
   let text: string;
@@ -48,8 +63,8 @@ export async function runMcpTool(name: string, args: unknown): Promise<string> {
   } catch (e) {
     text = `❌ MCP 调用失败：${(e as Error)?.message || String(e)}`;
   }
-  text = clipText(wrapToolResult(text, name, a), MAX_RESULT_CHARS, "\n…（结果过长已截断）");
-  return text;
+  const wrapped = wrapToolResult(text, name, a);
+  return opts.raw ? wrapped : clipResult(wrapped);
 }
 /** 可能触发模型正则回溯 / 超大扫描的只读工具：在子进程里执行，带硬超时与 kill。 */
 const ISOLATED_READ_TOOLS = new Set([
@@ -149,9 +164,7 @@ export function runReadTool(sandbox: unknown, name: string, args: unknown, caps:
     return toolError(TOOL_ERROR, "工具执行出错：" + msg, name, a);
   }
   const wrapped = wrapToolResult(text, name, a);
-  return opts.raw
-    ? wrapped
-    : clipText(wrapped, MAX_RESULT_CHARS, "\n…（结果过长已截断）");
+  return opts.raw ? wrapped : clipResult(wrapped);
 }
 /**
  * Computer Use 工具执行入口：桌面操作走异步后端，浏览器路径走外部命令桥。
@@ -233,12 +246,10 @@ export function toolResultOk(text: unknown, name = ""): boolean {
   }
   return !isError(text);
 }
-/** 写类工具的统一收尾：失败补协议、超长截断（与 runReadTool 一致）。 */
+/** 写类工具的统一收尾：失败补协议、超长按配置截断（与 runReadTool 一致）。 */
 export function finalizeToolText(text: unknown, name: string, args: unknown, opts: { raw?: boolean } = {},): string {
   const a = args && typeof args === "object" && !Array.isArray(args) ? (args as Dict) : {};
   const wrapped = wrapToolResult(text, name, a);
-  // raw：主循环要先按原文落盘再截断（spill 不能吃二手内容），其它调用方仍按 20k 截断
-  return opts.raw
-    ? wrapped
-    : clipText(wrapped, MAX_RESULT_CHARS, "\n…（结果过长已截断）");
+  // raw：主循环要先按原文落盘再截断（spill 不能吃二手内容），其它调用方按 tool_result_max 截断
+  return opts.raw ? wrapped : clipResult(wrapped);
 }

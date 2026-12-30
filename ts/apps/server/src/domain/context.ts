@@ -72,7 +72,7 @@ const COMPRESS_KEEP_MIN = 8;
 /** 按 token 预算保留时最多回溯多少条 */
 const COMPRESS_KEEP_MAX = 60;
 /** 保留最近约 25% 窗口的原文 */
-export const COMPRESS_KEEP_RATIO = 0.25;
+export const COMPRESS_KEEP_RATIO = 0.16;
 /** 最近几条 assistant 消息保留原文（更早的压成过程摘要） */
 export const HISTORY_PROCESS_KEEP_TURNS = 2;
 export const HISTORY_PROCESS_DIGEST = 240;
@@ -261,7 +261,6 @@ export function calibrateRatio(sess: Dict, systemPrompt = ""): number {
 interface SessionContext {
   used: number;
   limit: number;
-  reserve: number;
   remain: number;
   pct: number;
   ratio: number;
@@ -271,7 +270,7 @@ interface SessionContext {
   parts: Dict;
 }
 export function sessionContext(sess: Dict, systemPrompt = "", extraTokens = 0, toolsExtra = 0,): SessionContext {
-  const { limit, reserve } = contextLimits();
+  const { limit } = contextLimits();
   const cut = intOr(sess["summary_upto"]);
   const summary = strOf(sess["summary"]);
   const msgs = ((sess["messages"] as Dict[]) ?? []).slice(cut);
@@ -286,7 +285,7 @@ export function sessionContext(sess: Dict, systemPrompt = "", extraTokens = 0, t
   parts["image"] = intOr(extraTokens);
   parts["tools"] = intOr(toolsExtra);
   return {
-    used, limit, reserve, remain, pct, ratio: pyRoundTo(ratio, 3), compressed: Boolean(summary), unlimited: limit <= 0,
+    used, limit, remain, pct, ratio: pyRoundTo(ratio, 3), compressed: Boolean(summary), unlimited: limit <= 0,
     compress_marks: compressMarksFor(sess), parts,
   };
 }

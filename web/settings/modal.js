@@ -398,6 +398,7 @@ function fillStaticSettings(cfg, profile) {
   setV('agent-write-isolation', c.agent_write_isolation || 'serial');
   setV('agent-worktree-isolation', c.agent_worktree_isolation || 'auto');
   setC('agent-native-vision', c.agent_native_vision !== false);
+  setV('agent-native-vision-max', cfgVal('agent_native_vision_max', 8));
 }
 /* ============================================================
    设置页卡片：头部（标题 + 本节操作）/ 主体 / 折叠 / 页内锚点

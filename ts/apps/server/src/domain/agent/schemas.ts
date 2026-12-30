@@ -189,7 +189,7 @@ function runToolSchemas(): Dict[] {
         argv: {
           type: "array", items: { type: "string" }, description: "命令与参数，如 [\"python\",\"-m\",\"pytest\",\"-q\"]",
         }, cwd: { type: "string", description: "工作目录，沙箱内相对路径，默认沙箱根" },
-        timeout: { type: "integer", description: "超时秒数，默认 60，最大 600" },
+        timeout: { type: "integer", description: "超时秒数，默认 60，可填任意正整数（不设上限）；0 = 用默认值，负数 = 不限" },
       }, ["argv"]), fnTool("shell", "持久终端（PowerShell）：同一会话内 cd / 环境变量 / 后台进程都会保留。"
       + "适合管道、交互式命令、起 dev server 后再继续操作；"
       + "一次性命令优先用 run_command（更快、输出更干净）。"

@@ -148,6 +148,10 @@ function collectSettings() {
   if ($('#agent-native-vision')) {
     cfg.agent_native_vision = !!$('#agent-native-vision').checked;
   }
+  if ($('#agent-native-vision-max')) {
+    const n = parseInt($('#agent-native-vision-max').value, 10);
+    cfg.agent_native_vision_max = Number.isFinite(n) && n >= 0 ? n : 8;
+  }
   const profile = {
     // 旧字段 manual 在载入时已折算进 rules；保存后统一以 rules 为准
     rules: collectProfileRules(),

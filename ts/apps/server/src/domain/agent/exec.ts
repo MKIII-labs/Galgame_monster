@@ -25,7 +25,6 @@ import * as sandboxWin from "../sandboxWin.ts";
 import type { CodeDeps, CodeProcEvent, CodeProcess } from "../codeMode.ts";
 type Dict = Record<string, unknown>;
 export const CMD_DEFAULT_TIMEOUT = 60;
-const CMD_MAX_TIMEOUT = 600;
 const CMD_MAX_OUTPUT = 20000;
 /** 可执行白名单（不在名单里的一律拒绝） */
 const CMD_ALLOW_EXES = new Set(["python", "python3", "py", "node", "nodejs", "npm", "npx",
@@ -580,7 +579,6 @@ async function runCommandInner(sandbox: unknown, argsIn: unknown, opts: RunComma
   let timeout = toInt(args["timeout"] || opts.defaultTimeout || CMD_DEFAULT_TIMEOUT, CMD_DEFAULT_TIMEOUT);
   if (timeout < 0) timeout = 0;                       // -1 = 不限：等到它自己结束，或用户点停止
   else if (timeout === 0) timeout = CMD_DEFAULT_TIMEOUT;
-  else timeout = Math.min(timeout, CMD_MAX_TIMEOUT);
   const t0 = Date.now();
   // OS 级沙箱（agent_os_sandbox）：Windows 上把命令关进 AppContainer。
   // 容器 / 授权不可用时由 sandboxWin 明确回落普通子进程，不假装隔离成功。

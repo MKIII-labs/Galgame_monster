@@ -8,8 +8,10 @@ import { CONFIG_FILE } from "@gm/shared";
 import legacy from "../../../../packages/shared/src/generated/legacy-static.json";
 type Dict = Record<string, unknown>;
 export const DEFAULT_CONFIG = Object.assign({}, legacy.default_config, {
-  // 单次输出上限默认放宽到 65536（原 8192 对长回复/思考模型偏小）；设置页不再限制最大值。
-  chat_max_tokens: 65536,
+  // 单次输出上限默认放宽到 128000（原 8192 对长回复/思考模型偏小）；设置页不再限制最大值。
+  chat_max_tokens: 128000,
+  // 原生视觉：每回合工具附图上限（0 = 不限）；可在设置里修改。
+  agent_native_vision_max: 8,
   // 验收子代理默认关闭：仍可定义验收项，需要 finish 前独立复核时在设置里开启。
   agent_acceptance_review: false,
   backup_auto_enabled: true,
@@ -28,8 +30,6 @@ const API_PROVIDERS = legacy.api_providers as Record<
   string, { url_default: string; model_default: string; protocol_default: string }
 >;
 const LIST_KEYS = legacy.list_keys as string[];
-/** reserve 上限 */
-const MAX_RESERVE = 32000;
 /** 旧版键名兼容：deepseek_* / dashscope_* → chat_* / vision_* */
 const LEGACY_PREFIXES: Array<[string, string]> = [["deepseek", "chat"], ["dashscope", "vision"], ];
 const LEGACY_SUFFIXES = ["api_key", "url", "model", "protocol", "presets"];
@@ -185,7 +185,7 @@ function apiKindOfUrl(url: unknown, explicit: unknown): "openai" | "anthropic" {
   if (k === "openai" || k === "anthropic") return k;
   return String(url ?? "").toLowerCase().includes("anthropic") ? "anthropic" : "openai";
 }
-/** 单次请求真正生效的输出上限。 */
+/** 单次请求真正生效的输出上限：`min(chat_max_tokens, 窗口 × chat_output_window_ratio)`。 */
 export function effectiveOutputCap(limit: number | null = null, cfg: Dict = loadConfig()): number {
   let lim = limit;
   if (lim === null) lim = contextLimits(cfg).limit;
@@ -193,30 +193,21 @@ export function effectiveOutputCap(limit: number | null = null, cfg: Dict = load
   let ratio = Number.parseFloat(String(cfg["chat_output_window_ratio"] ?? 0.25));
   if (!Number.isFinite(ratio)) ratio = 0.25;
   if (lim > 0 && ratio > 0) {
-    const byRatio = Math.max(1024, Math.trunc(lim * Math.min(1, ratio)));
+    const byRatio = Math.max(1, Math.min(lim, Math.trunc(lim * Math.min(1, ratio))));
     cap = cap <= 0 ? byRatio : Math.min(cap, byRatio);
   }
   return Math.max(0, cap);
 }
-/** 可用提示词预算：`min(窗口*压缩阈值, 窗口 - 输出上限 - headroom)`。 */
+/** 可用提示词预算：`min(窗口 × compress_ratio, 窗口 − 输出上限)`；发送前 `已用 + 输出上限 > 窗口` 时同步压缩。 */
 export function requestBudget(cfg: Dict = loadConfig()): number {
   const { limit } = contextLimits(cfg);
   if (limit <= 0) return 0; // 不限窗口 = 没有提示词预算，压缩不触发
   let ratio = Number(cfg["compress_ratio"] || 0.8);
-  if (!Number.isFinite(ratio)) ratio = 0.8;
-  ratio = Math.max(0.3, Math.min(0.95, ratio));
+  if (!Number.isFinite(ratio) || ratio <= 0 || ratio >= 1) ratio = 0.8;
   const out = effectiveOutputCap(limit, cfg);
-  let headroom = 0;
-  const rawHead = cfg["chat_output_headroom"];
-  if (rawHead !== null && rawHead !== undefined && rawHead !== "") {
-    const n = Number(rawHead);
-    if (Number.isFinite(n)) headroom = Math.trunc(n);
-  }
   const byRatio = Math.trunc(limit * ratio);
-  const byWindow = limit - out - Math.max(0, headroom);
-  // 小窗口保底不能超过窗口的一半，否则预算会大于窗口本身
-  const floor = Math.max(512, Math.min(8000, Math.floor(limit / 2)));
-  return Math.max(floor, Math.min(byRatio, byWindow));
+  const byWindow = Math.max(0, limit - out);
+  return Math.max(0, Math.min(byRatio, byWindow));
 }
 /** 上下文窗口：只认用户填的 chat_context_limit（0 = 不限）。 */
 function modelContextLimit(cfg: Dict = loadConfig()): number {  const n = Number.parseInt(String(cfg["chat_context_limit"] ?? 0), 10);
@@ -224,7 +215,6 @@ function modelContextLimit(cfg: Dict = loadConfig()): number {  const n = Number
 }
 interface ContextLimits {
   limit: number;
-  reserve: number;
 }
 /** 思考参数模式：off / openai / deepseek / ollama；配置为空时按接口地址自动判断。 */
 export function effectiveThinkMode(url: unknown, cfg: Dict = loadConfig()): string {
@@ -269,14 +259,5 @@ export function contextLimits(cfg: Dict = loadConfig()): ContextLimits {
     const hl = Number.parseInt(String(cfg["hybrid_context_limit"] ?? 0), 10) || 0;
     if (hl > 0) limit = hl;
   }
-  if (limit <= 0) return { limit: 0, reserve: 0 };
-  const raw = lightChatIsLocal(cfg) ? cfg["local_reserve_output"] : cfg["chat_reserve_output"];
-  let reserve = 16384;
-  if (raw !== null && raw !== undefined && raw !== "") {
-    const n = Number.parseInt(String(raw), 10);
-    if (Number.isFinite(n)) reserve = n;
-  }
-  if (reserve < 0) reserve = 0;
-  reserve = Math.min(reserve, MAX_RESERVE, Math.max(0, Math.floor(limit / 2)));
-  return { limit, reserve };
+  return { limit: limit > 0 ? limit : 0 };
 }

@@ -17,7 +17,6 @@ interface AgentStatic {
   meta: Record<
     string, { desc: string; actions: Record<string, [string, string[], string | null]>; params: Dict }
   >;
-  max_calls_per_round: number;
 }
 const A = (legacyJson as unknown as { agent: AgentStatic }).agent;
 const TOOLS = new Set(A.tools);
@@ -29,7 +28,6 @@ const CAP_IDS = new Set(A.capability_ids);
 const META = A.meta;
 /** 插件运行时注册的工具（TS 侧暂为空；插件迁移后再接） */
 const PLUGIN_TOOLS = new Set<string>();
-export const MAX_CALLS_PER_ROUND = A.max_calls_per_round || 10;
 const EXTRA_RAW_TOOLS = new Set(["run_command", "render_check", "web_search", "audio_probe", "audio_compare",
   "see_image", "image_compare", "image_analyze", "read_tool_result",
   "find_symbol", "check_code", "set_reminder", "ask_user", ]);

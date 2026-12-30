@@ -394,7 +394,7 @@ gateway ──► server index.ts ──► router ──► api/chat.ts
 补充规则：
 
 - **轮次与续跑**：`agent_max_rounds=0` 表示不限工具轮数；`autoContinueReason` 在 Agent 模式下可自动续跑（`agent_auto_continue=-1` 默认开启、`agent_auto_continue_max=0` 不限次数）；无工具调用时会按需插入计划闸门、伪调用纠正、引用核验、未 `finish` 拉回（`FINISH_NUDGE`）、验收提醒、Stop Hook 等系统提示。
-- **单轮工具上限**：`MAX_CALLS_PER_ROUND=10`（`agent/registry.ts`）；只读工具支持同轮并行预取（`agent_tool_parallel=true`、`agent_prefetch_max=24`、并发 workers 默认 10）。
+- **只读工具并行预取**：只读工具支持同轮并行预取（`agent_tool_parallel=true`、`agent_prefetch_max=24`、并发 workers 默认 10）；单轮工具调用条数不设硬上限。
 - **最终消息合并**：`continue` 续写时会把上一段正文合并进同一条 assistant 消息，并偏移 `blocks` 的 `i/step`、写 `cont_marks`；正常恢复后的半成品也会以此方式补齐。
 - **后台任务不污染主对话**：`autoTitleAfterTurn`、`maybeUpdateSessionMemory`、`autoTldrAfterTurn` 都发生在落库之后；TL;DR 走独立轻量请求，不修改主消息/历史/缓存命中。
 
@@ -501,7 +501,7 @@ gateway ──► server index.ts ──► router ──► api/chat.ts
 | 历史预算兜底 | 估算仍超出请求预算 | `trimHistoryToBudget` 裁剪到预算 | `context.ts` |
 | 工具结果上限 / 折叠 | `tool_result_max=30000`；裁剪阈值 `tool_result_trim_tokens` 缺省 `max(20000, 0.45×(limit-reserve))`；`keep_recent=2`、`fold_chars=240` | 超长工具结果按头尾截断或折叠为摘要提示；只发一次 `warn{key:"context_fold"}` | `context.ts` `trimToolResults` |
 | 结果落盘（spill） | `tool_spill_max=12000` 字符 | 超限结果存到 `data/spills/` 并返回句柄；模型可 `read_tool_result` 取全文 | `agent/spill.ts` |
-| 输出预算 | `chat_context_limit=1000000`、`chat_reserve_output=16384`（reserve 上限 32000）、`chat_max_tokens=65536`（默认；设置页不限制上限）、`chat_output_window_ratio=0.25` | 请求可用预算 `min(窗口 × compress_ratio, 窗口 − 输出上限 − 余量)`；`chat_context_limit=0` = 完全不限 | `config.ts` `requestBudget` / `contextLimits` |
+| 输出预算 | `chat_context_limit=1000000`、`chat_max_tokens=128000`（默认；设置页不限制上限）、`chat_output_window_ratio=0.25`、`compress_ratio=0.8` | 实际输出上限 `min(chat_max_tokens, 窗口×25%)`；可用提示词预算 `min(窗口×compress_ratio, 窗口−输出上限)`；发送前 `已用+输出上限 > 窗口` 时同步压缩；`chat_context_limit=0` = 完全不限 | `config.ts` `requestBudget` / `contextLimits` |
 | 省费模式 | `token_profile=balanced`（默认） | 启用工作集压缩等省费策略；`quality` 保持与旧行为一致 | `config.ts`、`compress.ts` |
 
 > 压缩只影响**历史原文**，当前回合永远保留原文；模型仍可按需用 `read_file`、`read_tool_result` 取回细节。
@@ -528,7 +528,7 @@ gateway ──► server index.ts ──► router ──► api/chat.ts
   - `agentToolSchemas(cfg, opts)` 汇总读/写/命令/Git/计划/验收/finish + `extraTools` + 能力工具，按开关过滤（`lsp_enabled`、`workflow_enabled`、`agent_plan_enabled`、`agent_acceptance_enabled`）；
   - `withMcpSchemas()` 在异步版追加 MCP 工具；`dedupeToolSchemas()` 重名保留首份（避免上游 400 降级文本协议）；
   - schema 是模型参数约束的**唯一来源**：字段名、类型、枚举、必填以此为准，提示词中的说明需与之一致。
-- `agent/registry.ts`：工具名归一化（`normalizeToolName`）与参数别名归一化（`normalizeArgs`）；`validateArgs.ts` 校验 required/类型/enum/别名（`DEFAULTED_REQUIRED`、`REQUIRED_ALIASES`），在审批与 Hook 之前执行；单轮调用的硬上限 `MAX_CALLS_PER_ROUND` 默认 10。
+- `agent/registry.ts`：工具名归一化（`normalizeToolName`）与参数别名归一化（`normalizeArgs`）；`validateArgs.ts` 校验 required/类型/enum/别名（`DEFAULTED_REQUIRED`、`REQUIRED_ALIASES`），在审批与 Hook 之前执行。
 - 工具分组/隐藏与 `tool_search` 见 §6.3；`tool_search` 目录由 `searchToolGroups` 生成。
 - **协议**：`chat_native_tools=true` 默认走原生 function calling；不可用时前端/后端兼容文本协议 ```tool 代码块（`calls: [{tool, args}]`）。
 
@@ -551,7 +551,7 @@ gateway ──► server index.ts ──► router ──► api/chat.ts
 - 只读工具预取：`agent_tool_parallel=true`、`agent_prefetch_max=24`、`agent_prefetch_workers=10`；写操作、命令与持久 shell 走串行/命令闸。
 - **命令闸**（`exec.ts`）：可执行白名单 `CMD_ALLOW_EXES`、禁用列表 `CMD_DENY_EXES`、元字符限制、内联 flag 规则、`-m` 模块白名单、脚本扩展名；`cmdKind` 把命令分为 readonly / normal / high；`dangerousGit` 标记高危 Git；`cmdEnv` 丢弃含 `key/token/secret` 的环境变量；并发默认 `GM_CMD_PARALLEL=2`、脚本 `GM_SCRIPT_PARALLEL=1`。
 - **Shell 自由度**（`agent_shell_mode`，默认 `standard`）：`strict` 禁用管道/重定向；`standard` 允许管道与沙箱内重定向（每段过白名单）；`trusted` 才允许 `;` 串联。`run_command` 默认进 Windows AppContainer（`agent_os_sandbox=true`），不可用时静默回落普通执行；交互式 `shell`/IDE 终端是常驻 PowerShell 子进程，**不走 AppContainer**。
-- 外联审计由 `agent/agent_net_audit` / `netwatch.ts` 处理；命令超时 `agent_cmd_timeout=60s`。
+- 外联审计由 `agent/agent_net_audit` / `netwatch.ts` 处理；命令超时 `agent_cmd_timeout=60s`（可填任意正整数，不设上限；0 = 不限）。
 - 结果大小：命令输出按头尾采样；工具结果整体受 `tool_result_max=30000` 限制，超 `tool_spill_max=12000` 落盘（§6.2）。
 
 ### 7.3 审批档位、Guardian 与规则
@@ -696,7 +696,7 @@ web/chat.js buildPlanCard / planFill：进度条、步骤状态、verify/ref/acc
 ### 10.5 多模态：视觉、语音与附件
 
 - **视觉**：
-  - 对话原生视觉：用户图片以 OpenAI 多模态 `content` 直接发给聊天模型（多张）；重生成/修改/继续会重新附图；`agent_native_vision` 对 `see_image`/`attachment_read` 默认把原图附到本轮上下文（一轮去重后最多 8 张，本轮结束失效、不落库）；
+  - 对话原生视觉：用户图片以 OpenAI 多模态 `content` 直接发给聊天模型（多张）；重生成/修改/继续会重新附图；`agent_native_vision` 对 `see_image`/`attachment_read` 默认把原图附到本轮上下文（一轮去重后最多 `agent_native_vision_max` 张，默认 8、0 = 不限，本轮结束失效、不落库；设置页「子代理与流程」可改，用户自己发送的图片不计入该上限）；
   - 视觉 API（`vision.ts`）：支持 DashScope 原生与 OpenAI 兼容两种协议；`vision_prefer_api` 或聊天模型不可用时走 `recognize_image`；`image_history_keep` 控制历史附图数量。
 - **语音**（`speech.ts`、`sttWorker.ts`、`stt.ts`、`speechPolish*.ts`）：
   - 本地离线识别 `sherpa-onnx` 在 TS Worker 内运行（不阻塞事件循环）；SenseVoice 分段近实时为主链路，原始转写先落库；
@@ -1154,7 +1154,7 @@ node scripts/check_ide_ci.mjs               # 加 --require-parity 时需运行�
 
 | 分组 | 关键键（默认值以代码为准） | 说明 |
 | --- | --- | --- |
-| 模型接入 | `chat_kind`、`chat_url`、`chat_model`、`chat_api_key`、`chat_think_enabled=false`、`chat_think_level=high`、`chat_fallback`、`chat_context_limit=1000000`、`chat_reserve_output=16384`、`chat_max_tokens=65536`（默认；设置页不限制上限）、`chat_output_window_ratio=0.25`、`chat_stream_idle_timeout=300`、`chat_stream_stall_timeout=300`、`chat_retry_mode=always`、`chat_native_tools=true` | §5.4 |
+| 模型接入 | `chat_kind`、`chat_url`、`chat_model`、`chat_api_key`、`chat_think_enabled=false`、`chat_think_level=high`、`chat_fallback`、`chat_context_limit=1000000`、`chat_max_tokens=128000`（默认；设置页不限制上限）、`chat_output_window_ratio=0.25`、`chat_stream_idle_timeout=300`、`chat_stream_stall_timeout=300`、`chat_retry_mode=always`、`chat_native_tools=true` | §5.4 |
 | 轻量/辅助模型 | `hybrid_mode`、`light_url`、`light_model`、`light_api_key`、`vision_*`（`vision_prefer_api` 等） | 摘要/记忆挑选/微压缩/补全/识别；阅读器翻译固定主模型 |
 | 上下文与压缩 | `compress_ratio=0.8`、`compress_keep_ratio=0.16`、`compress_summary_tokens=8192`、`history_working_set_tokens=40000`、`history_working_set_sync_ratio`、`history_process_keep_turns=2`、`history_process_digest=240`、`history_rebuild_step=4`、`microcompact_enabled=true`、`microcompact_trigger_ratio=0.6`、`session_memory_enabled=true`、`token_profile=balanced`、`tool_result_max=30000`、`tool_spill_max=12000` | §6 |
 | Agent 执行 | `agent_enabled`、`agent_max_rounds=0`、`agent_cmd_timeout=60`、`agent_require_read=true`、`agent_tool_parallel=true`、`agent_prefetch_max=24`、`agent_explore_enabled=true`、`subagent_context_tokens=60000`、`agent_auto_continue=-1`、`agent_auto_continue_max=0`、`agent_plan_enabled`、`agent_acceptance_enabled`、`agent_acceptance_review=false`、`agent_acceptance_max_reviews=2`、`agent_plan_review=true`、`agent_auto_plan=true`、`agent_auto_review=false`、`agent_auto_route=true`、`agent_worktree_isolation=auto`、`agent_shell_mode=standard`、`agent_os_sandbox=true`、`agent_net_audit`、`agent_fail_streak=2`、`agent_research_gate=true`、`agent_research_min_searches=2` | §5、§7、§8、§9 |

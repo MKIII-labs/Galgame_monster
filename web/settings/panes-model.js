@@ -186,7 +186,6 @@ function buildApiPane(provider, host) {
     q('key').value = p.api_key === '***' ? q('key').value : (p.api_key || '');
     if (provider === 'chat') {
       if (p.context_limit != null && chatCtx.limitEl) chatCtx.limitEl.value = p.context_limit;
-      if (p.reserve_output != null && chatCtx.reserveEl) chatCtx.reserveEl.value = p.reserve_output;
     }
     if (meta.protocol && p.protocol) {
       const r = pane.querySelector('input[name="' + provider + '-proto"][value="' + p.protocol + '"]');
@@ -203,7 +202,6 @@ function buildApiPane(provider, host) {
     if (provider === 'chat') {
       // 0 = 自动，不能被 || 兜底成 128000（否则预设会把「自动」存成固定窗口）
       state.pendingPresets[provider][n].context_limit = chatCtx.limitEl ? (parseInt(chatCtx.limitEl.value, 10) || 0) : 0;
-      state.pendingPresets[provider][n].reserve_output = chatCtx.reserveEl ? (parseInt(chatCtx.reserveEl.value, 10) || 0) : 0;
     }
     if (meta.protocol) {
       const r = pane.querySelector('input[name="' + provider + '-proto"]:checked');
@@ -276,31 +274,29 @@ function buildContextPane() {
   pane.innerHTML =
     hintHtml('这一页管三件事：模型一次能装多少内容（进度圆环与压缩时机）、单次回答最多写多长、以及记忆怎么挑。填错不会报错，但压缩时机会不准。',
              '上下文 上限 token 压缩 估算 记忆') +
-    setGroupHtml('容量', 'token 上限 预留 容量') +
+    setGroupHtml('模型窗口与输出', 'token 上限 输出 容量 压缩') +
     labelHtml('模型上下文窗口（tokens，0 = 不限）', '上限 token 上下文 窗口 快捷 1m 128k') +
     '<input id="context-limit" class="field-input" type="number" min="0" step="1000"><div class="ctx-presets" data-search="快捷 1M 200K 128K 64K 不限"><button type="button" data-tok="0">不限</button>' +
     '<button type="button" data-tok="64000">64K</button><button type="button" data-tok="128000">128K</button><button type="button" data-tok="200000">200K</button>' +
     '<button type="button" data-tok="1000000">1M</button></div>' +
     hintHtml('模型一次能「看到」的总量（输入 + 输出都算）。点上面的快捷按钮直接填入：' +
-             '64K / 128K / 200K / 1M。<strong>0 = 不限</strong>：不做模型窗口猜测，也不按窗口触发压缩（只受请求体字符上限约束），进度圆环会隐藏；填了具体值才按它算压缩时机，填多少就是多少。' +
+             '64K / 128K / 200K / 1M。<strong>0 = 不限</strong>：不做模型窗口猜测，也不按窗口触发压缩（只受模型 / 服务商自身限制），进度圆环会隐藏；填了具体值才按它算压缩时机，填多少就是多少。' +
              '手填的话：128K 填 <code>128000</code>，1M 填 <code>1000000</code>（1000 token ≈ 1700 汉字）。',
              '上限 token 窗口 快捷 自动 不限') +
-    labelHtml('其中留给 AI 回答（tokens）', '预留 token 回复 输出') +
-    '<input id="context-reserve" class="field-input" type="number" min="0" step="256">' +
-    hintHtml('先从窗口里划出这一块，作为「同步压缩」的硬预留；默认 16384，常用 8192–16384。' +
-             '填 0 表示不预留。实际单次输出还会被 max_tokens 和窗口 25% 夹紧' +
-             '（窗口填 0 时不按窗口夹），所以这里不需要按回答长度去精确填。调大 → 更早触发同步压缩。',
-             '预留 token 回复 默认 16384') +
     labelHtml('单次输出上限 max_tokens（0 = 用服务商默认）', '输出 上限 max_tokens 截断 长度') +
     '<input id="chat-max-tokens" class="field-input" type="number" min="0" step="1024">' +
     hintHtml('单次模型调用最多生成多少 token，**硬截断**（思考模式的 reasoning 也计入）。' +
-             '设得太小，长回复会在写工具块之前被截断，表现为「话说到一半停了、没有执行工具」；默认 65536，可填任意非负整数（不设最大值）。填 0 表示不传，由服务商决定。实际还会被夹到窗口的 25%，' +
-             '避免「输入 + 输出」越过窗口（窗口填 0 时不受这条限制）。',
+             '设得太小，长回复会在写工具块之前被截断，表现为「话说到一半停了、没有执行工具」；默认 128000，可填任意非负整数（不设最大值）。填 0 表示不传，由服务商决定。实际还会被下面的「输出最多占窗口比例」夹紧（窗口填 0 或比例填 0 时不按窗口夹）。' +
+             '避免「输入 + 输出」越过窗口。',
              '输出 上限 截断 长度 max_tokens') +
+    labelHtml('输出最多占窗口比例（%，0 = 不限）', '输出 比例 窗口 25 上限') +
+    '<input id="chat-output-window-pct" class="field-input" type="number" min="0" max="100" step="1">' +
+    hintHtml('防止单次回答把整个窗口占满：实际输出上限 = min(单次输出上限, 窗口 × 该比例)，默认 25%。填 0 = 不按窗口比例限制（只看单次输出上限）；窗口填 0 时本项不生效。',
+             '输出 比例 窗口 25 上限') +
     '<p class="hint" id="ctx-calc" data-search="上下文 可用 80% 压缩 计算 换算"></p><details class="fold"><summary>填写说明与估算口径</summary><div class="fold-body">' +
-    '<p><strong>两者的关系</strong>：模型窗口 = 系统提示与聊天历史 + 本次回答。很多模型把输入和输出算在同一个窗口里，所以程序会先把单次输出夹到窗口的 25%，再额外留 8192 token 余量；「预留」只用于发送前的同步压缩硬上限。</p><p><strong>程序什么时候压缩</strong>：</p><ul>' +
-    '<li>已用达到<strong>可用提示词预算</strong>（窗口 80% 与「窗口 − 输出上限 − 余量」取小）：后台开始把较早的对话总结成摘要，本轮照常发送、不等待，下一轮生效。</li><li>发送前发现<strong>「已用 + 预留」超过窗口</strong>：同步再压一次；若压缩后仍超出，本轮只临时省略较早的消息再发送，本地原文不会被删除。</li></ul>' +
-    '<p><strong>窗口填 0（不限）时</strong>：不显示进度圆环、不按窗口做 25% 输出夹紧，也不会触发预压缩；只有请求体字符上限（默认 50 万字符）兜底。想要「快满了自动压缩」就填模型真实窗口。</p><p><strong>估算口径</strong>：中文约 0.6 token/字、英文约 0.3 token/字，再用接口返回的真实 usage 校准，' +
+    '<p><strong>两者的关系</strong>：模型窗口 = 系统提示与聊天历史 + 本次回答。很多模型把输入和输出算在同一个窗口里，所以程序会先按「输出最多占窗口比例」（默认 25%）夹紧单次输出；可用提示词预算取「窗口 × 压缩比例」与「窗口 − 输出上限」的较小值。</p><p><strong>程序什么时候压缩</strong>：</p><ul>' +
+    '<li>已用达到<strong>可用提示词预算</strong>：后台开始把较早的对话总结成摘要，本轮照常发送、不等待，下一轮生效。</li><li>发送前发现<strong>「已用 + 输出上限」超过窗口</strong>：同步再压一次；若压缩后仍超出，本轮只临时省略较早的消息再发送，本地原文不会被删除。</li></ul>' +
+    '<p><strong>窗口填 0（不限）时</strong>：不显示进度圆环、不按窗口做输出比例夹紧，也不会触发预压缩；只受模型 / 服务商自身限制。想要「快满了自动压缩」就填模型真实窗口。</p><p><strong>估算口径</strong>：中文约 0.6 token/字、英文约 0.3 token/字，再用接口返回的真实 usage 校准，' +
     '所以百分比是近似值。</p><p><strong>填错的后果</strong>：窗口填得比真实值大 → 进度条偏低、压缩太晚，可能真的报超限错误；填得比真实值小 → 压缩过早，浪费窗口。</p></div></details>' +
     setGroupHtml('省费模式', '省费 token 引用 句柄 前缀 缓存') +
     checkRowHtml('token-profile-balanced',
@@ -401,10 +397,10 @@ function buildContextPane() {
     return Number.isFinite(n) ? n : d;
   };
   q('context-limit').value = cfg.chat_context_limit != null ? cfg.chat_context_limit : 0;
-  q('context-reserve').value = cfg.chat_reserve_output != null ? cfg.chat_reserve_output : 16384;
-  q('chat-max-tokens').value = cfg.chat_max_tokens != null ? cfg.chat_max_tokens : 65536;
+  q('chat-max-tokens').value = cfg.chat_max_tokens != null ? cfg.chat_max_tokens : 128000;
+  q('chat-output-window-pct').value = Math.round((cfg.chat_output_window_ratio != null ? cfg.chat_output_window_ratio : 0.25) * 100);
   q('compress-ratio-pct').value = Math.round((cfg.compress_ratio || 0.8) * 100);
-  q('compress-keep-pct').value = Math.round((cfg.compress_keep_ratio || 0.16) * 100);
+  q('compress-keep-pct').value = Math.round((cfg.compress_keep_ratio != null ? cfg.compress_keep_ratio : 0.16) * 100);
   q('compress-summary-tokens').value = cfg.compress_summary_tokens != null
     ? cfg.compress_summary_tokens : 8192;
   q('memory-llm-pick').checked = !!cfg.memory_llm_pick;
@@ -430,32 +426,29 @@ function buildContextPane() {
     ? cfg.memory_organize_every : 20;
   q('memory-list-recent').value = cfg.memory_list_recent != null ? cfg.memory_list_recent : 40;
   chatCtx.limitEl = q('context-limit');
-  chatCtx.reserveEl = q('context-reserve');
   // 实时算式：把两个抽象数字变成「历史最多能用多少 / 什么时候压缩」
   const calcEl = q('ctx-calc');
   const fmt = (n) => Number(n || 0).toLocaleString('zh-CN');
   const updateCalc = () => {
     const limit = parseInt(q('context-limit').value, 10) || 0;
-    const reserve = Math.max(0, parseInt(q('context-reserve').value, 10) || 0);
     if (limit <= 0) {
-      calcEl.textContent = '已设为「不限」：不按窗口触发压缩、不显示进度圆环，只受请求体字符上限（默认 50 万字符）约束。';
+      calcEl.textContent = '已设为「不限」：不按窗口触发压缩、不显示进度圆环，只受请求体字符上限约束。';
       return;
     }
-    // 与后端 request_budget() 同一个口径：输出先按窗口 25% 夹紧，再留 headroom。
+    // 与后端 request_budget() 同一个口径：输出先按窗口比例夹紧，预算取窗口比例与「窗口 − 输出上限」较小值。
     const maxTok = Math.max(0, parseInt(q('chat-max-tokens').value, 10) || 0);
-    const ratioOut = Number(cfg.chat_output_window_ratio) || 0.25;
-    const headroom = Number(cfg.chat_output_headroom) || 8192;
-    const byRatioOut = ratioOut > 0 ? Math.max(1024, Math.floor(limit * ratioOut)) : 0;
+    const pctOut = Math.max(0, Math.min(100, intOr(q('chat-output-window-pct').value, 25)));
+    const ratioOut = pctOut / 100;
+    const byRatioOut = ratioOut > 0 ? Math.max(1, Math.min(limit, Math.floor(limit * Math.min(1, ratioOut)))) : 0;
     const out = maxTok > 0 ? (byRatioOut > 0 ? Math.min(maxTok, byRatioOut) : maxTok) : byRatioOut;
     const pct = Math.max(30, Math.min(95, parseInt(q('compress-ratio-pct').value, 10) || 80));
-    const floor = Math.max(512, Math.min(8000, Math.floor(limit / 2)));
-    const budget = Math.max(floor,
-      Math.min(Math.floor(limit * pct / 100), limit - out - headroom));
-    const hard = Math.max(0, limit - reserve);
-    calcEl.innerHTML = '单次输出实际上限 <strong>' + fmt(out) + '</strong> tokens（窗口的 25%）；' +
-      '可用提示词预算 <strong>' + fmt(budget) + '</strong> tokens（窗口 ' + pct + '% 与「窗口 − 输出 − ' +
-      fmt(headroom) + '」取小）；用到预算时后台预压缩，超过 <strong>' + fmt(hard) +
-      '</strong> tokens（窗口 − 预留）时同步压缩。';
+    const budget = Math.max(0, Math.min(Math.floor(limit * pct / 100), limit - out));
+    const hard = Math.max(0, limit - out);
+    calcEl.innerHTML = '单次输出实际上限 <strong>' + fmt(out) + '</strong> tokens' +
+      (pctOut > 0 ? '（窗口 ' + pctOut + '% 与 max_tokens 取小）' : '（不按窗口比例限制，仅 max_tokens）') + '；' +
+      '可用提示词预算 <strong>' + fmt(budget) + '</strong> tokens（窗口 ' + pct + '% 与「窗口 − 输出上限」取小）；' +
+      '用到预算时后台预压缩，已用 + 输出上限超过窗口（约 <strong>' + fmt(hard) +
+      '</strong> tokens）时同步压缩。';
   };
   q('context-limit').oninput = updateCalc;
   // 快捷容量：一键填入常见窗口，避免去记 128000 / 1000000 这种数字
@@ -465,16 +458,17 @@ function buildContextPane() {
       updateCalc();
     };
   });
-  q('context-reserve').oninput = updateCalc;
   q('chat-max-tokens').oninput = updateCalc;
+  q('chat-output-window-pct').oninput = updateCalc;
   q('compress-ratio-pct').oninput = updateCalc;
   updateCalc();
   pane._collect = () => ({
     // 0 是合法值（按模型自动），不能被 || 兜底吃掉
     chat_context_limit: Math.max(0, intOr(q('context-limit').value, 0)),
-    chat_reserve_output: Math.max(0, intOr(q('context-reserve').value, 0)),
     // 0 是合法值（不传 max_tokens），不能兜底成默认值；不再限制最大值
     chat_max_tokens: Math.max(0, intOr(q('chat-max-tokens').value, 0)),
+    chat_output_window_ratio: Math.max(0, Math.min(100,
+      intOr(q('chat-output-window-pct').value, 25))) / 100,
     memory_llm_pick: !!q('memory-llm-pick').checked,
     semantic_search: !!q('semantic-search').checked,
     session_memory_enabled: !!q('session-memory-enabled').checked,
@@ -497,7 +491,7 @@ function buildContextPane() {
     repo_summary_inject: !!q('repo-summary-inject').checked,
     anthropic_cache: q('anthropic-cache').checked,
     compress_keep_ratio: Math.max(0.05, Math.min(0.6,
-      intOr(q('compress-keep-pct').value, 25) / 100)),
+      intOr(q('compress-keep-pct').value, 16) / 100)),
     compress_summary_tokens: Math.max(0, intOr(q('compress-summary-tokens').value, 8192)),
   });
   return pane;

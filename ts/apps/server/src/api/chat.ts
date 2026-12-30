@@ -13,7 +13,7 @@ import { clipText } from "../domain/textclip.ts";
 import type { Session } from "@gm/shared";
 import { cleanSandbox } from "../domain/agent.ts";
 import { judgeCommand, judgeShell, judgeToolRule, judgeWrite, newApproval, normalizeApproval, waitApproval, approvalRemember, cancelPendingApprovals } from "../domain/agent/approvals.ts";
-import { MAX_CALLS_PER_ROUND, COMPUTER_TOOLS, normalizeArgs, normalizeToolName } from "../domain/agent/registry.ts";
+import { COMPUTER_TOOLS, normalizeArgs, normalizeToolName } from "../domain/agent/registry.ts";
 import {
   failureSignature, failureStreak,
 } from "../domain/agent/guard.ts";
@@ -159,8 +159,8 @@ const _RETRYABLE_STATES = new Set(["error", "timeout", "idle", "eof", "rate_limi
   "network", "http", "upload", "empty", ]);
 /** 富文档（PDF/Office）：检索台账只跟踪这类文件的行号定位，避免污染代码阅读。 */
 const RICH_DOC_FILE = /\.(pdf|docx?|pptx?|xlsx?|xlsm)$/i;
-/** 原生视觉：一轮最多把多少张图直接附进上下文（对齐 3.5.2 VISION_NATIVE_MAX）。 */
-const VISION_NATIVE_MAX = 8;
+/** 原生视觉：一轮最多把多少张图直接附进上下文（读配置 agent_native_vision_max，0 = 不限；缺省 8）。 */
+const DEFAULT_VISION_NATIVE_MAX = 8;
 /** 会产生截图的视觉工具：结果里的 .gm/screenshots 图自动附给主模型看。 */
 const VISUAL_SHOT_TOOLS = new Set(["render_check", "visual_check", "render_views"]);
 const SHOT_PATH_RE = /\.gm\/screenshots\/[A-Za-z0-9._-]+\.png/g;
@@ -1107,12 +1107,13 @@ async function runTurn(args: TurnArgs): Promise<void> {
   let obsCompress = 0;
   let obsOverflow = 0;
   let lastRoundUsage: Dict | null = null;
-  const { limit, reserve } = contextLimits(cfg);
+  const { limit } = contextLimits(cfg);
   // 不限窗口：预算给极大值，下面所有按预算压缩的分支自然失效
   const unlimited = limit <= 0;
   const reqBudget = unlimited ? 1e9 : requestBudget(cfg);
+  const outCap = effectiveOutputCap(limit, cfg);
   // 预压缩：到预算就在后台压，本轮照常发送；已超上限时跳过，交给同步兜底
-  if (!unlimited && ctx.used + reserve <= limit && ctx.used >= reqBudget) {
+  if (!unlimited && ctx.used + outCap <= limit && ctx.used >= reqBudget) {
     void maybePrecompress(sid, {
       systemTokens: intOf(ctx.parts["system"]), extraTokens: 0, systemPrompt: sysFixed, cfg,
     });
@@ -1129,8 +1130,8 @@ async function runTurn(args: TurnArgs): Promise<void> {
       void maybeCompactWorkingSet(sid, { systemPrompt: sysFixed, stop, cfg });
     }
   }
-  // 超限预判：上下文 + 为回复预留 超出上限时，先把较早的历史压缩成摘要
-  if ((!unlimited && ctx.used + reserve > limit) || wsHard) {
+  // 超限预判：已用 + 最大输出 超出窗口时，先把较早的历史压缩成摘要
+  if ((!unlimited && ctx.used + outCap > limit) || wsHard) {
     emit({ type: "compressing" });
     if (beginCompress(sid)) {
       try {
@@ -1153,7 +1154,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
         endCompress(sid);
       }
     }
-    if (!unlimited && ctx.used + reserve > limit) {
+    if (!unlimited && ctx.used > limit) {
       // 压缩后仍超限：只告警、不硬截断（硬截断会丢内容，风险更大）
       emit({
         type: "warn",
@@ -1260,7 +1261,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
   // 微压缩（对齐 CC 的 microcompact）：上下文到 60% 预算后，
   // 对单条过大的工具结果做一次轻量摘要；只改本次请求，不写回会话。
   try {
-    const mc = unlimited ? 0 : await microcompactMessages(messages, Math.max(1, limit - reserve), cfg, stop,);
+    const mc = unlimited ? 0 : await microcompactMessages(messages, Math.max(1, limit - outCap), cfg, stop,);
     if (mc) {
       emit({
         type: "warn",
@@ -1271,8 +1272,8 @@ async function runTurn(args: TurnArgs): Promise<void> {
     console.log(`[微压缩] 跳过：${(e as Error).message}`);
   }
   // 压缩失败 / 未配置密钥时的最后一道保险：临时裁到预算内再发，不写回会话
-  if (!unlimited && estimateMessagesTokens(messages) + reserve > limit) {
-    const [next, dropped] = trimHistoryToBudget(messages, Math.max(1, limit - reserve));
+  if (!unlimited && estimateMessagesTokens(messages) + outCap > limit) {
+    const [next, dropped] = trimHistoryToBudget(messages, Math.max(1, limit - outCap));
     if (dropped) {
       messages = next;
       emit({
@@ -1329,7 +1330,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
   }
   attachDynTail(messages, dynTail, clock);
   if (resumePending(row)) delete row["resume_pending"];
-  const maxOut = effectiveOutputCap(limit, cfg);
+  const maxOut = outCap;
   let thinkEnabled = body["think_enabled"];
   if (thinkEnabled === null || thinkEnabled === undefined) thinkEnabled = Boolean(cfg["chat_think_enabled"] ?? false);
   const thinkLevel = body["think_level"] || cfg["chat_think_level"] || "high";
@@ -1784,7 +1785,8 @@ async function runTurn(args: TurnArgs): Promise<void> {
     researchMode: deepSearch || researchState.task, fetchLimit: researchFetch, onPages: collectPages,
     worktreeIsolation: strOf(cfg["agent_worktree_isolation"]) || "auto", worktreeWriteTool: makeWorktreeWriteTool,
     worktreeApply: applyWorktree, exploreCtx: {
-      sandbox, allowOutside: true, searchFn: exploreSearchFn, webUrls: exploreWebUrls,
+      sandbox, allowOutside: true, maxAgents: intOf(cfg["agent_explore_max"], 8),
+      searchFn: exploreSearchFn, webUrls: exploreWebUrls,
       writeTool: makeWorktreeWriteTool(sandbox), forkPrefix: forkOn ? tailWithinTokens(messages, forkCap) : [],
       forkTokens: forkCap, verifyEvidence: cfg["agent_explore_verify"] !== false,
       allowWrite: cfg["agent_explore_write"] !== false, writeMax: intOf(cfg["agent_explore_write_max"], 16),
@@ -2049,7 +2051,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
     ? 256 : Math.trunc(Number(rawSpillMb)) || 0;
   const rawTrim = cfg["tool_result_trim_tokens"];
   // 默认阈值跟随模型窗口：固定 100k 在 32k/128k 窗口上要么太晚（先 400 再救）要么太早
-  const trimDefault = Math.max(20000, Math.trunc(Math.max(0, limit - reserve) * 0.45));
+  const trimDefault = Math.max(20000, Math.trunc(Math.max(0, limit - outCap) * 0.45));
   const trimTokens = rawTrim === undefined || rawTrim === null
     ? trimDefault : Math.trunc(Number(rawTrim)) || 0;
   const rawTrimTarget = cfg["tool_result_trim_target"];
@@ -2118,6 +2120,8 @@ async function runTurn(args: TurnArgs): Promise<void> {
   let turnBudgetHit = false;
   // 原生视觉附图：本轮去重 + 待附加到下一次请求的用户消息（不落库、不跨轮）
   const nativeVisionOn = cfg["agent_native_vision"] !== false && nativeChatVision;
+  const visionRaw = intOf(cfg["agent_native_vision_max"], DEFAULT_VISION_NATIVE_MAX);
+  const visionNativeMax = visionRaw > 0 ? visionRaw : 0; // 0 = 不限
   const visionSeen = new Map<string, number>();
   const visionPending: Dict[] = [];
   /** 原生视觉附图登记：跳过已见 / 超上限，返回本次新增图片与序号说明。 */
@@ -2126,7 +2130,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
     let over = false;
     for (const it of items) {
       if (visionSeen.has(it.path)) continue;
-      if (visionSeen.size >= VISION_NATIVE_MAX) { over = true; break; }
+      if (visionNativeMax > 0 && visionSeen.size >= visionNativeMax) { over = true; break; }
       visionSeen.set(it.path, visionSeen.size + 1);
       added.push(it);
     }
@@ -2703,7 +2707,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
     };
     const askCalls = calls.filter((c) => strOf(c["tool"]) === "ask_user");
     let askGroupDone = false;
-    const maxCalls = Math.min(calls.length, MAX_CALLS_PER_ROUND);
+    const maxCalls = calls.length;
     // 本轮实际下发的工具集合：执行期也按它校验，避免文本协议调用未挂载的工具
     const schemaToolName = (t: Dict): string => {
       const fn = isDict(t["function"]) ? (t["function"] as Dict) : t;
@@ -2837,7 +2841,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
               nativeToolText = `已把 ${added.length} 张图附到本轮上下文：${listing}。`
                 + "你可以直接看；本轮内一直可见。";
             } else if (over) {
-              nativeToolText = `本轮附图已达上限 ${VISION_NATIVE_MAX} 张；`
+              nativeToolText = `本轮附图已达上限 ${visionNativeMax} 张；`
                 + "先用已有图片，或结束本轮后再看新的。";
             } else {
               nativeToolText = "这些图已经在本轮上下文里（"
@@ -2853,8 +2857,8 @@ async function runTurn(args: TurnArgs): Promise<void> {
             const seenAt = visionSeen.get(akey);
             if (seenAt) {
               nativeToolText = `附件 ${att.id} 已经在本轮上下文里（第 ${seenAt} 张），直接看即可。`;
-            } else if (visionSeen.size >= VISION_NATIVE_MAX) {
-              nativeToolText = `本轮附图已达上限 ${VISION_NATIVE_MAX} 张；`
+            } else if (visionNativeMax > 0 && visionSeen.size >= visionNativeMax) {
+              nativeToolText = `本轮附图已达上限 ${visionNativeMax} 张；`
                 + "先结束本轮再回看新的附件。";
             } else {
               visionSeen.set(akey, visionSeen.size + 1);
@@ -3491,7 +3495,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
             cargs["skill"] ?? cargs["name"], cargs["file"], sandbox, cargs["dest"] ?? cargs["to"],);
         } else if (isMcpTool(name)) {
           // 外部 MCP 工具：元工具本地实现，mcp__<server>__<tool> 转发给 server
-          tText = await runMcpTool(name, cargs);
+          tText = await runMcpTool(name, cargs, { raw: true });
         } else if (isExtraExecutable(name)) {
           // 媒体 / 视觉 / 素材 / 部署 / 抓取 / LSP / 工作流 / 子代理
           const res = await runExtraTool(sandbox, name, cargs, extraCtx);
@@ -3568,7 +3572,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
       if (ok && nativeVisionOn && sandbox && VISUAL_SHOT_TOOLS.has(name)) {
         try {
           const shots = shotPathsIn(tText).filter((p) => !visionSeen.has(p));
-          const room = Math.max(0, VISION_NATIVE_MAX - visionSeen.size);
+          const room = visionNativeMax > 0 ? Math.max(0, visionNativeMax - visionSeen.size) : Infinity;
           const take = shots.slice(0, Math.min(4, room));
           if (take.length) {
             const [vimgs, verr] = await visionAttachments(sandbox, { paths: take }, true);
@@ -4137,7 +4141,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
             ? intOf(lastRoundUsage["cached"]) / intOf(lastRoundUsage["prompt"]) : 0,
         }
         : null, budget: {
-        prompt_limit: unlimited ? 0 : reqBudget, window: limit, reserve, used: intOf(ctx.used),
+        prompt_limit: unlimited ? 0 : reqBudget, window: limit, output: outCap, used: intOf(ctx.used),
       },
       // 子代理分账：主模型 usage 不含 explore / delegate 的 token
       subagent: { jobs: subagentJobs, tokens: subagentTokens }, miss: {},
