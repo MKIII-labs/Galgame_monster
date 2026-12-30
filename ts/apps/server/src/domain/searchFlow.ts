@@ -151,12 +151,13 @@ export async function runSearchFlow(queries: unknown[], ctx: SearchFlowCtx,): Pr
       ? cfg["search_research_fetch_chars"] ?? 4000
       : cfg["search_fetch_chars"] ?? 2500;
     try {
-      hits = await fetchPages(hits, nfetch, strOf(cfg["search_fetch_reader"]) || "jina", (it, text) => {
+      hits = await fetchPages(hits, nfetch, strOf(cfg["search_fetch_reader"]) || "jina", (it, text, reason) => {
           if (stopped()) return;
           done += 1;
+          const why = String(reason || "").trim().slice(0, 200);
           emit({
             type: "search_read", title: strOf(it["title"]) || strOf(it["url"]), url: strOf(it["url"]), ok: Boolean(text),
-            done, total: nfetch,
+            done, total: nfetch, ...(why && !text ? { reason: why } : {}),
           });
         }, stopped, qs.join(" "), chars,);
     } catch (e) {

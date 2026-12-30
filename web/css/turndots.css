@@ -1,52 +1,188 @@
-/* 对话记录：聊天区左缘的悬浮圆点导轨，悬停展开最近 12 条提问 */
-.turn-dots { position: absolute; left: 2px; top: 50%; transform: translateY(-50%); z-index: 6; }
+/* 对话大纲：聊天区左缘时间线导轨 + 可展开的大纲面板 + 刻度悬停预览 */
+.turn-dots {
+  position: absolute; left: 2px; top: 50%; transform: translateY(-50%);
+  z-index: var(--z-raised);
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 4px 2px; border-radius: var(--radius-pill);
+  background: var(--bg-side); border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-xs);
+  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease),
+    box-shadow var(--t-fast) var(--ease);
+}
 .turn-dots.hidden { display: none; }
-.td-rail { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px; border-radius: var(--radius-md); }
-.td-rail:hover { background: var(--bg-hover); }
-/* 视觉圆点 4px，但点击热区 14px：以前两者都是 4px，鼠标要很准、触屏基本点不到 */
-.td-dot { width: 14px; height: 14px; display: grid; place-items: center; border-radius: 50%; cursor: pointer; }
-.td-dot::before { content: ''; width: 4px; height: 4px; border-radius: 50%; background: var(--text-dim); opacity: .55; transition: transform var(--t-fast), opacity var(--t-fast), background var(--t-fast); }
-.td-dot:hover::before,
-.td-dot.on::before { background: var(--accent); opacity: 1; transform: scale(1.8); }
+.turn-dots:hover,
+.turn-dots:focus-within { border-color: var(--border); box-shadow: var(--shadow-sm); }
+/* 触发按钮：桌面只显示图标；窄屏变成带「大纲 x/y」文字的胶囊按钮 */
+.td-trigger {
+  width: 22px; height: 22px; flex: none;
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  padding: 0; border: 0; border-radius: var(--radius-sm);
+  background: transparent; color: var(--text-dim); cursor: pointer;
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.td-trigger .ic { width: 14px; height: 14px; }
+.td-trigger:hover { background: var(--bg-hover); color: var(--text); }
+.td-trigger[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent); }
+.td-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.td-trigger-label,
+.td-trigger-cur { display: none; }
+/* 时间线刻度：左侧细轨道 + 右侧横向刻度，激活项在轨道上点亮圆点并把刻度加长 */
+.td-rail {
+  position: relative; display: flex; flex-direction: column; align-items: flex-start;
+  width: 24px; padding: 5px 0 5px 8px; box-sizing: border-box;
+}
+.td-rail::before {
+  content: ''; position: absolute; left: 4px; top: 9px; bottom: 9px; width: 2px;
+  border-radius: var(--radius-pill); background: var(--border);
+}
+.td-tick {
+  position: relative; z-index: var(--z-base);
+  width: 16px; height: 12px; display: flex; align-items: center; justify-content: flex-start;
+  padding: 0; border: 0; background: transparent; cursor: pointer;
+}
+.td-tick:focus-visible { outline: none; }
+.td-tick-bar {
+  position: relative; z-index: var(--z-base); display: block;
+  width: 8px; height: 2px; border-radius: var(--radius-pill);
+  background: var(--text-mute); opacity: .55;
+  transition: width var(--t-fast) var(--ease), background var(--t-fast) var(--ease),
+    opacity var(--t-fast) var(--ease);
+}
+.td-tick:hover .td-tick-bar,
+.td-tick:focus-visible .td-tick-bar { width: 11px; background: var(--accent); opacity: .85; }
+.td-tick.pinned .td-tick-bar { background: var(--accent); opacity: .8; }
+.td-tick.on .td-tick-bar { width: 16px; height: 3px; background: var(--accent); opacity: 1; }
+.td-tick.on::before {
+  content: ''; position: absolute; left: -5px; top: 50%; width: 5px; height: 5px;
+  transform: translateY(-50%); border-radius: 50%;
+  background: var(--accent); pointer-events: none;
+}
+/* 大纲面板：挂在 body 上（turndots.js 启动时移动），窄屏做成贴底抽屉 */
 .td-panel {
-  /* 挂在 body 上（turndots.js 启动时移动）：fixed 不再受导轨 transform 影响，
-     窄屏才能做成真正的贴底抽屉 */
-  position: fixed;
-  left: 26px;
-  top: 50%;
-  transform: translateY(-50%);
+  position: fixed; left: 30px; top: 50%; transform: translateY(-50%);
   z-index: var(--z-pop);
-  width: 250px;
-  max-width: calc(100vw - 40px);
-  max-height: 56vh;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-side);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow);
+  width: 300px; max-width: calc(100vw - 40px); max-height: 60vh;
+  display: flex; flex-direction: column;
+  background: var(--bg-elevated); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); box-shadow: var(--shadow-lg);
   overflow: hidden;
+  animation: tdPanelIn var(--t-fast) var(--ease-out);
 }
 .td-panel.hidden { display: none; }
-.td-panel-head { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border-bottom: 1px solid var(--border); color: var(--text-dim); font-size: var(--fs-xs); }
-.td-panel-title { flex: 1; min-width: 0; }
-/* 面板现在有常驻关闭入口：以前只能 Esc 或鼠标移出后等 160ms 自动收起 */
-.td-close { flex: none; width: 22px; height: 22px; display: grid; place-items: center; border-radius: var(--radius-sm); color: var(--text-dim); font-size: var(--fs-2xs); }
-.td-close:hover { background: var(--bg-hover); color: var(--text); }
-.td-count { margin-left: 6px; opacity: .85; }
-.td-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 6px 6px; }
-.td-row { display: flex; gap: 8px; padding: 6px 8px; border-radius: var(--radius-md); font-size: var(--fs-sm); line-height: var(--lh-snug); color: var(--text); cursor: pointer; }
+@keyframes tdPanelIn { from { opacity: 0; } to { opacity: 1; } }
+.td-panel-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 10px 10px 12px; border-bottom: 1px solid var(--border-subtle);
+  color: var(--text); font-size: var(--fs-xs);
+}
+.td-panel-ico {
+  flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px;
+  border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent);
+}
+.td-panel-ico .ic { width: 14px; height: 14px; }
+.td-panel-title {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px;
+  font-weight: var(--fw-bold);
+}
+.td-count {
+  padding: 1px 7px; border-radius: var(--radius-pill);
+  background: var(--bg-hover); color: var(--text-dim);
+  font-size: var(--fs-2xs); font-weight: var(--fw-normal); white-space: nowrap;
+}
+/* 列表：键盘选中与当前阅读位置分开表达；行本身是 button，焦点既可见也可用 */
+.td-list {
+  flex: 1; min-height: 0; overflow-y: auto; padding: 6px;
+  display: flex; flex-direction: column; gap: 2px; scrollbar-width: thin;
+}
+.td-row {
+  display: flex; align-items: flex-start; gap: 8px; width: 100%; margin: 0;
+  padding: 8px 10px; border: 0; border-radius: var(--radius-md);
+  background: transparent; color: var(--text);
+  font-family: inherit; font-size: var(--fs-sm); line-height: var(--lh-snug);
+  text-align: left; cursor: pointer;
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
 .td-row:hover { background: var(--bg-hover); }
-.td-row.active { background: var(--bg-hover); box-shadow: var(--edge-accent-left); }
+.td-row.sel { background: var(--bg-hover); }
+.td-row.active { background: var(--accent-faint); box-shadow: var(--edge-accent-left); }
+.td-row.active .td-no { color: var(--accent); font-weight: var(--fw-bold); }
+.td-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 /* 消息还没补载到最前面时不知道全局序号，直接不显示数字，避免编号来回变 */
 .td-row.no-num .td-no { display: none; }
-.td-no { flex: 0 0 20px; padding-top: 1px; text-align: right; color: var(--text-dim); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; }
-.td-text { flex: 1; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
-/* 窄屏：贴底抽屉（占半屏以内），不再从左侧压住正文一半 */
+.td-no {
+  flex: 0 0 20px; padding-top: 1px; text-align: right;
+  color: var(--text-mute); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums;
+}
+.td-text {
+  flex: 1; min-width: 0; overflow: hidden; display: -webkit-box;
+  -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word;
+}
+.td-pin { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; margin-top: 1px; color: var(--accent); }
+.td-pin .ic { width: 12px; height: 12px; }
+.td-panel-foot {
+  display: flex; align-items: center; gap: 12px; padding: 8px 12px;
+  border-top: 1px solid var(--border-subtle); color: var(--text-mute); font-size: var(--fs-2xs);
+}
+.td-panel-foot span { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.td-panel-foot kbd {
+  font-family: var(--mono); font-size: var(--fs-2xs); line-height: 1;
+  padding: 2px 4px; border: 1px solid var(--border); border-radius: var(--radius-xs);
+  background: var(--bg-side); color: var(--text-dim);
+}
+/* 刻度悬停预览气泡：鼠标 / 键盘焦点都能触发 */
+.td-peek {
+  position: fixed; z-index: var(--z-tip);
+  width: 280px; max-width: calc(100vw - 24px); padding: 10px 12px;
+  border-radius: var(--radius-lg); background: var(--bg-elevated);
+  border: 1px solid var(--border); box-shadow: var(--shadow-md);
+  color: var(--text); pointer-events: none;
+  animation: tdPeekIn var(--t-fast) var(--ease-out);
+}
+.td-peek.hidden { display: none; }
+@keyframes tdPeekIn { from { opacity: 0; } to { opacity: 1; } }
+.td-peek-head {
+  display: flex; align-items: center; gap: 6px; margin-bottom: 4px;
+  color: var(--text-mute); font-size: var(--fs-2xs);
+}
+.td-peek-no { font-variant-numeric: tabular-nums; }
+.td-peek-pin { display: inline-flex; align-items: center; color: var(--accent); }
+.td-peek-pin.hidden { display: none; }
+.td-peek-text {
+  font-size: var(--fs-sm); line-height: var(--lh-snug); white-space: pre-wrap; word-break: break-word;
+  display: -webkit-box; -webkit-line-clamp: 6; line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden;
+}
+/* IDE 模式聊天列很窄：导轨平时透明，悬停 / 聚焦再浮现底板，减少压住消息 */
+#main.ide-mode .turn-dots { background: transparent; border-color: transparent; box-shadow: none; }
+#main.ide-mode .turn-dots:hover,
+#main.ide-mode .turn-dots:focus-within {
+  background: var(--bg-side); border-color: var(--border-subtle); box-shadow: var(--shadow-xs);
+}
+/* 窄屏：导轨收成「大纲 x/y」胶囊入口，面板变成输入区上方的底部抽屉 */
 @media (max-width: 900px) {
-  .td-panel { position: fixed; left: 8px; right: 8px; bottom: 12px; top: auto; transform: none; width: auto; max-width: none; max-height: min(46vh, 340px); z-index: var(--z-pop); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); }
-  .td-row { padding: 5px 8px; }
-  .td-list { padding: 4px 4px 6px; }
+  .turn-dots,
+  .turn-dots:hover,
+  .turn-dots:focus-within {
+    left: 10px; padding: 0; border: 0; background: transparent; box-shadow: none;
+  }
+  .td-rail { display: none; }
+  .td-trigger {
+    width: auto; height: 44px; padding: 0 12px; gap: 6px;
+    border: 1px solid var(--border); border-radius: var(--radius-pill);
+    background: var(--bg-side); color: var(--text-dim);
+    font-size: var(--fs-xs); box-shadow: var(--shadow);
+  }
+  .td-trigger .ic { width: 15px; height: 15px; }
+  .td-trigger-label { display: inline; }
+  .td-trigger-cur { display: inline; color: var(--text-mute); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; }
+  .td-trigger[aria-expanded="true"] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent); }
+  .td-peek { display: none; }
+  .td-panel {
+    left: 8px; right: 8px; bottom: 12px; top: auto; transform: none;
+    width: auto; max-width: none; max-height: min(50vh, 380px);
+    border-radius: var(--radius-xl); box-shadow: var(--shadow-lg); animation: none;
+  }
+  .td-row { padding: 9px 10px; }
+  .td-panel-foot { display: none; }
 }
 /* 跳转后的短暂描边，方便一眼找到落点 */
 .msg.jump-hit { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: var(--radius-md); }

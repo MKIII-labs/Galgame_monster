@@ -882,12 +882,12 @@ async function ssFocusMessage(idx, q) {
   // 先钉住目标并给提示：补载较早分页可能要几百毫秒，静默等待会像「点了没反应」
   if (typeof tdMarkJumpTarget === 'function') tdMarkJumpTarget(idx);
   const start = Math.max(0, idx - 3);
-  if ((Number(s.msg_loaded_start) || 0) > start) toast('正在加载更早的消息…');
-  let guard = 0;
-  while ((Number(s.msg_loaded_start) || 0) > start && guard < 30) {
-    const ok = await loadOlderMessages(Number(s.msg_loaded_start), undefined, true);
-    if (!ok) break;
-    guard += 1;
+  if ((Number(s.msg_loaded_start) || 0) > start || !s.messages[start]) toast('正在加载目标附近的消息…');
+  try {
+    await ensureMessageRange(s, start, Math.min(total, start + RENDER_PAGE * 2));
+  } catch (e) {
+    toast('加载历史消息失败：' + ((e && e.message) || e), 'error');
+    return;
   }
   renderMessages(start, true);
   setFollowBottom(false);     // 别让后续增量渲染把视图拉回底部
@@ -3312,7 +3312,10 @@ function searchAddPage(box, obj) {
   if (o.ok !== false && box._pageLinks) box._pageLinks.appendChild(buildSearchPageLink(title, url));
   if (!box._pagesTotal) box._pagesTotal = box._readDone;
   _searchPageLabel(box);
-  if (o.ok === false) searchWarn(box, title + '（正文抓取失败，改用摘要）');
+  if (o.ok === false) {
+    const why = String(o.reason || '').trim().slice(0, 180);
+    searchWarn(box, title + '（正文抓取失败，改用摘要' + (why ? '：' + why : '') + '）');
+  }
   if (_searchPanelBox === box && !(box._allItems && box._allItems.length)) renderSearchPanel(box);
 }
 function searchWarn(box, text) {
@@ -8359,8 +8362,8 @@ function makeMoreDownBtn(end) {
   b.onclick = () => appendLaterMessages(end);
   return b;
 }
-/* 追加后续消息：窗口化跳转后按页向后补，不触发整窗重排 */
-function appendLaterMessages(from) {
+/* 追加后续消息：窗口化跳转后按页向后补，不触发整窗重排；缺页先向后端补这一段 */
+async function appendLaterMessages(from) {
   const chat = $('#chat');
   const s = curSession();
   if (!chat || !s) return;
@@ -8369,6 +8372,23 @@ function appendLaterMessages(from) {
   const start = Math.max(0, Math.min(Number(from) || 0, total));
   if (start >= total) return;
   const end = Math.min(total, start + RENDER_PAGE);
+  if (msgs.slice(start, end).some((m) => !m)) {
+    const oldBtn = chat.querySelector('.load-more-down');
+    if (oldBtn) { oldBtn.disabled = true; oldBtn.textContent = '正在加载…'; }
+    chatProgress(true);
+    try {
+      await ensureMessageRange(s, start, end);
+    } catch (e) {
+      if (oldBtn) {
+        oldBtn.disabled = false;
+        oldBtn.textContent = '↓ 显示后续 ' + (end - start) + ' 条（还有 ' + (total - start) + ' 条）';
+      }
+      toast('加载后续消息失败：' + ((e && e.message) || e), 'error');
+      return;
+    } finally {
+      chatProgress(false);
+    }
+  }
   const sigOf = (window.GM_RENDER && window.GM_RENDER.messageSig)
     ? window.GM_RENDER.messageSig : null;
   // 正在生成时，最后一条 assistant 由实时行承担，别再建一份
@@ -8399,27 +8419,88 @@ function appendLaterMessages(from) {
 }
 // 「展开更早」按钮：本地已有更早消息就在本地展开；否则向后端按需拉一页
 function makeMoreBtn(start) {
-  const s = curSession();
-  const loadedFrom = s ? (Number(s.msg_loaded_start) || 0) : 0;
   const more = document.createElement('button');
   more.className = 'load-more';
-  if (start <= loadedFrom && loadedFrom > 0) {
-    more.textContent = '↑ 加载更早的消息';
-    more.onclick = () => loadOlderMessages(loadedFrom);
-    return more;
+  const peekFrom = Math.max(0, start - RENDER_PAGE);
+  const peekMsgs = (curSession() && curSession().messages) || [];
+  let localReady = peekFrom < start;
+  for (let i = peekFrom; i < start && localReady; i += 1) {
+    if (!peekMsgs[i]) localReady = false;
   }
-  const span = Math.max(0, start - loadedFrom);
-  more.textContent = '↑ 展开更早的 ' + Math.min(span, RENDER_PAGE) + ' 条';
-  more.onclick = () => {
-    const n = Math.min(span, RENDER_PAGE);
-    renderMessages(Math.max(loadedFrom, start - RENDER_PAGE));
+  more.textContent = localReady
+    ? '↑ 展开更早的 ' + Math.min(RENDER_PAGE, start - peekFrom) + ' 条'
+    : '↑ 加载更早的消息';
+  more.onclick = async () => {
+    if (more.disabled) return;
+    const cur = curSession();
+    if (!cur || !cur.id) return;
+    const from = Math.max(0, start - RENDER_PAGE);
+    if (from >= start) return;
+    const msgs = cur.messages || [];
+    let missing = false;
+    for (let i = from; i < start; i += 1) {
+      if (!msgs[i]) { missing = true; break; }
+    }
+    if (missing) {
+      more.disabled = true;
+      const oldText = more.textContent;
+      more.textContent = '正在加载…';
+      chatProgress(true);
+      try {
+        await ensureMessageRange(cur, from, start);
+      } catch (e) {
+        more.disabled = false;
+        more.textContent = oldText;
+        toastErr('加载更早消息', e);
+        chatProgress(false);
+        return;
+      }
+      chatProgress(false);
+      more.disabled = false;
+    }
+    renderMessages(from, false);
     // 自动补载时位置原地不动、按钮消失，用户看不出发生了什么 —— 给一条短提示
     if (_autoMoreAt && Date.now() - _autoMoreAt < 3000) {
       _autoMoreAt = 0;
-      chatLoadHint('已补载 ' + n + ' 条更早消息');
+      chatLoadHint('已补载 ' + Math.min(RENDER_PAGE, start - from) + ' 条更早消息');
     }
   };
   return more;
+}
+/* 确保 [from, to) 的消息在本地：大纲跳转到很早的提问时只拉目标附近窗口，
+   不再从底部一页页回补；跳转窗口之后的缺失页由「显示后续」按需再拉。 */
+async function ensureMessageRange(s, from, to) {
+  if (!s || !s.id) return false;
+  if (!Array.isArray(s.messages)) s.messages = [];
+  const total = Math.max(s.messages.length, Number(s.msg_total) || 0);
+  const start = Math.max(0, Math.min(Number(from) || 0, total));
+  const end = Math.max(start, Math.min(Number(to) || 0, total));
+  if (start >= end) return true;
+  let i = start;
+  while (i < end) {
+    while (i < end && s.messages[i]) i += 1;
+    if (i >= end) break;
+    const segStart = i;
+    while (i < end && !s.messages[i]) i += 1;
+    const segEnd = i;
+    let cur = segStart;
+    while (cur < segEnd) {
+      const qEnd = Math.min(segEnd, cur + 200);
+      const r = await api('/api/session/messages', { session_id: s.id, before: qEnd, limit: qEnd - cur });
+      if (!r || !r.ok || !Array.isArray(r.messages)) {
+        throw new Error((r && (r.error || r.message)) || '加载消息失败');
+      }
+      const gotFrom = Number(r.from) || 0;
+      r.messages.forEach((m, j) => { s.messages[gotFrom + j] = m; });
+      const covered = gotFrom + r.messages.length;
+      if (covered <= cur) throw new Error('加载消息失败');
+      cur = covered;
+    }
+  }
+  const loadedFrom = Number(s.msg_loaded_start) || 0;
+  if (!Number.isFinite(loadedFrom) || start < loadedFrom) s.msg_loaded_start = start;
+  s.msg_total = Math.max(Number(s.msg_total) || 0, total);
+  return true;
 }
 /* 按需拉一页更早的消息，填回全局下标后再增量插到顶部 */
 async function loadOlderMessages(before, limit, silent) {
@@ -8744,6 +8825,7 @@ function renderMessages(fromIndex, forceWindow, opts) {
       findState.idx = -1;
       const frag = document.createDocumentFragment();
       for (let idx = fromIndex; idx < prevStart; idx++) {
+        if (!msgs[idx]) continue;           // 跳转窗口与旧尾之间可能有空洞，缺页不画空行
         addMarks(frag, idx);
         frag.appendChild(rowForMsgSafe(msgs, idx));
       }

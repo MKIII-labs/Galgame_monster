@@ -1,9 +1,12 @@
 'use strict';
-/* 对话记录：聊天区左缘的悬浮圆点导轨。
-   悬停展开「最近 12 条提问」，点一条跳回原处。
+/* 对话大纲：聊天区左缘的时间线导轨。
+   - 悬停刻度：浮出该条提问的预览气泡；
+   - 点击刻度：跳回对应提问；
+   - 悬停 / 点击触发按钮：展开大纲面板（键盘 ↑↓ 选择、Enter 跳转、Esc 关闭）；
+   - 窄屏：触发按钮收成「大纲 x/y」胶囊，面板变成输入区上方的底部抽屉。
    分支入口不放在这里 —— 仍走消息悬浮菜单里的「创建分支」。 */
-const TD_LIMIT = 12;
-const tdState = { open: false, timer: null, active: -1 };
+const TD_LIMIT = 16;
+const tdState = { open: false, pinned: false, timer: null, active: -1, sel: -1 };
 /* 压成一行可读预览：去掉代码块与 Markdown 标记，图片 / 附件给占位文案 */
 function tdPreview(m) {
   let t = String((m && m.content) || '');
@@ -15,10 +18,90 @@ function tdPreview(m) {
   if (!t && m && m.doc) t = '[附件] ' + (m.doc.name || '');
   return t || '（空消息）';
 }
+/* 全量提问索引：长会话前端只加载最近一窗消息，/api/session/outline 返回整段会话的
+   轻量提问列表；和大纲面板共用同一份数据，跳转到任意旧提问也能直接定位。 */
+const _tdOutline = { sid: '', sig: '', items: [], seq: 0, loadingSid: '', failedAt: 0, failedSig: '' };
+let _tdListSig = '';
+let _tdActiveTickEl = null;
+let _tdActiveRowEl = null;
+let _tdSelRowEl = null;
 /* 全部用户提问；n 是「第几次提问」，idx 是消息下标（跳转用）。
-   面板一次只显示约 12 条，但数据是全量的 —— 往上滑能一直看到第一条。
    结果按会话指纹缓存：滚动时每帧都会调用，不能每帧对全部消息跑正则。 */
 let _tdItemsCache = { sig: '', items: [] };
+function tdOutlineSig(s) {
+  if (!s || !s.id) return '';
+  const msgs = Array.isArray(s.messages) ? s.messages : [];
+  let lastUserAt = -1;
+  for (let i = msgs.length - 1; i >= 0; i -= 1) {
+    if (msgs[i] && msgs[i].role === 'user') { lastUserAt = i; break; }
+  }
+  const lastUser = lastUserAt >= 0 ? msgs[lastUserAt] : null;
+  return [s.id, msgs.length, Number(s.msg_total) || 0, lastUserAt,
+    lastUser ? String(lastUser.content || '').length : 0].join('|');
+}
+function tdOutlineFor(s) {
+  return s && s.id && _tdOutline.sid === s.id && Array.isArray(_tdOutline.items) ? _tdOutline.items : null;
+}
+/* 本地是否真的每条消息都在（跳转到旧消息后 msg_loaded_start 会变成 0，但中间仍有空洞，不能当成全量）。 */
+function tdHasAllMessages(s) {
+  const msgs = Array.isArray(s.messages) ? s.messages : [];
+  const total = Math.max(msgs.length, Number(s.msg_total) || 0);
+  if (!total || msgs.length < total) return false;
+  for (let i = 0; i < total; i += 1) {
+    if (!msgs[i]) return false;
+  }
+  return true;
+}
+function tdEnsureOutline() {
+  const s = typeof curSession === 'function' ? curSession() : null;
+  if (!s || !s.id) return;
+  if (typeof DRAFT_SID !== 'undefined' && s.id === DRAFT_SID) return;
+  const msgs = Array.isArray(s.messages) ? s.messages : [];
+  const total = Math.max(msgs.length, Number(s.msg_total) || 0);
+  if (!total) return;
+  if (tdHasAllMessages(s)) {
+    // 本地已经全量加载：不需要远端索引，清掉旧会话残留（只清一次，避免每轮重建列表）
+    if (_tdOutline.sid || _tdOutline.items.length) {
+      _tdOutline.sid = '';
+      _tdOutline.sig = '';
+      _tdOutline.items = [];
+      _tdOutline.seq += 1;
+      _tdItemsCache = { sig: '', items: [] };
+    }
+    return;
+  }
+  const sig = tdOutlineSig(s);
+  if (_tdOutline.sid === s.id && _tdOutline.sig === sig) return;
+  if (_tdOutline.loadingSid === s.id) return;
+  if (_tdOutline.failedSig === sig && Date.now() - _tdOutline.failedAt < 15000) return;
+  _tdOutline.loadingSid = s.id;
+  const sid = s.id;
+  Promise.resolve(typeof api === 'function' ? api('/api/session/outline', { session_id: sid }) : null)
+    .then((r) => {
+      if (!r || !r.ok || !Array.isArray(r.items)) throw new Error('outline failed');
+      const cur = typeof curSession === 'function' ? curSession() : null;
+      if (!cur || cur.id !== sid) return;
+      _tdOutline.sid = sid;
+      _tdOutline.sig = sig;
+      _tdOutline.items = r.items.map((it) => ({
+        idx: Number(it && it.idx), n: Number(it && it.n) || 0, text: String((it && it.text) || '') || '（空消息）',
+      })).filter((it) => Number.isFinite(it.idx) && it.idx >= 0);
+      _tdOutline.seq += 1;
+      _tdOutline.failedAt = 0;
+      _tdOutline.failedSig = '';
+      _tdItemsCache = { sig: '', items: [] };
+      tdRender();
+    })
+    .catch(() => {
+      _tdOutline.failedAt = Date.now();
+      _tdOutline.failedSig = sig;
+    })
+    .finally(() => {
+      if (_tdOutline.loadingSid === sid) _tdOutline.loadingSid = '';
+      const cur = typeof curSession === 'function' ? curSession() : null;
+      if (cur && cur.id === sid && _tdOutline.sid === sid && _tdOutline.sig !== tdOutlineSig(cur)) tdEnsureOutline();
+    });
+}
 function tdItems() {
   const s = typeof curSession === 'function' ? curSession() : null;
   const msgs = (s && s.messages) || [];
@@ -27,29 +110,85 @@ function tdItems() {
     if (msgs[i] && msgs[i].role === 'user') { lastUserAt = i; break; }
   }
   const lastUser = lastUserAt >= 0 ? msgs[lastUserAt] : null;
+  const outline = tdOutlineFor(s);
   const sig = [(s && s.id) || '', (s && s.updated_at) || 0, msgs.length, lastUserAt,
     // 补齐更早的消息时数组长度不变（前面本来就是 null 占位），只有起点会变；
     // 不把它算进指纹，跳转补载后列表还停在原来的条数，看起来就是「没刷新」。
     (s && Number(s.msg_loaded_start)) || 0, lastUser ? String(lastUser.content || '').length : 0,
-    lastUser && lastUser.images ? 1 : 0, lastUser && lastUser.doc ? 1 : 0, ].join('|');
+    lastUser && lastUser.images ? 1 : 0, lastUser && lastUser.doc ? 1 : 0,
+    outline ? 'o:' + _tdOutline.seq : 'o:0'].join('|');
   if (_tdItemsCache.sig === sig) return _tdItemsCache.items;
   // 只有补载到最前面时才知道全局第几条；否则编号会随加载窗口变化，宁可不显示
-  const full = (Number(s && s.msg_loaded_start) || 0) === 0;
-  const all = [];
+  const full = tdHasAllMessages(s);
+  const local = [];
   msgs.forEach((m, idx) => {
     if (!m || m.role !== 'user') return;
-    all.push({ idx: idx, n: full ? all.length + 1 : 0, text: tdPreview(m) });
+    local.push({ idx: idx, n: full ? local.length + 1 : 0, text: tdPreview(m).slice(0, 300) });
   });
-  _tdItemsCache = { sig: sig, items: all };
-  return all;
+  let items = local;
+  if (outline) {
+    const byIdx = new Map();
+    outline.forEach((it) => {
+      const idx = Number(it.idx);
+      if (!Number.isFinite(idx) || idx < 0) return;
+      byIdx.set(idx, { idx, n: Number(it.n) || 0, text: String(it.text || '') || '（空消息）' });
+    });
+    local.forEach((it) => {
+      const prev = byIdx.get(it.idx);
+      byIdx.set(it.idx, { idx: it.idx, n: (prev && prev.n) ? prev.n : it.n, text: it.text });
+    });
+    items = Array.from(byIdx.values()).sort((a, b) => a.idx - b.idx);
+    items.forEach((it, i) => { it.n = i + 1; });
+  }
+  _tdItemsCache = { sig: sig, items: items };
+  return items;
+}
+function tdUpdateTriggerCur(idx) {
+  const cur = $('#td-trigger-cur');
+  if (!cur) return;
+  const items = tdItems();
+  if (!items.length) { cur.textContent = ''; return; }
+  const pos = items.findIndex((it) => it.idx === idx);
+  cur.textContent = pos >= 0 ? (pos + 1) + '/' + items.length : String(items.length);
 }
 function tdMarkActive(idx) {
-  $$('#td-rail .td-dot').forEach((el) => {
-    el.classList.toggle('on', el.dataset.idx === String(idx));
-  });
-  $$('#td-list .td-row').forEach((el) => {
-    el.classList.toggle('active', el.dataset.idx === String(idx));
-  });
+  const key = String(idx);
+  const tick = (idx >= 0 && $('#td-rail'))
+    ? document.querySelector('#td-rail .td-tick[data-idx="' + key + '"]') : null;
+  const row = (idx >= 0 && $('#td-list'))
+    ? document.querySelector('#td-list .td-row[data-idx="' + key + '"]') : null;
+  if (_tdActiveTickEl && _tdActiveTickEl !== tick) {
+    _tdActiveTickEl.classList.remove('on');
+    _tdActiveTickEl.removeAttribute('aria-current');
+  }
+  if (_tdActiveRowEl && _tdActiveRowEl !== row) {
+    _tdActiveRowEl.classList.remove('active');
+    _tdActiveRowEl.removeAttribute('aria-current');
+  }
+  if (tick) {
+    tick.classList.add('on');
+    tick.setAttribute('aria-current', 'true');
+  }
+  if (row) {
+    row.classList.add('active');
+    row.setAttribute('aria-current', 'true');
+  }
+  _tdActiveTickEl = tick || null;
+  _tdActiveRowEl = row || null;
+  tdUpdateTriggerCur(idx);
+}
+function tdMarkSel() {
+  const row = tdState.sel >= 0
+    ? document.querySelector('#td-list .td-row[data-idx="' + tdState.sel + '"]') : null;
+  if (_tdSelRowEl && _tdSelRowEl !== row) {
+    _tdSelRowEl.classList.remove('sel');
+    _tdSelRowEl.tabIndex = -1;
+  }
+  if (row) {
+    row.classList.add('sel');
+    row.tabIndex = 0;
+  }
+  _tdSelRowEl = row || null;
 }
 /* 跳转后把「当前提问」直接指到目标那条。
    导轨平时按「视口顶部那条提问」推算高亮，但跳转是用户明确表达意图：
@@ -69,8 +208,10 @@ function tdMarkJumpTarget(idx) {
     pick = items[i].idx;
   }
   tdState.active = pick;
+  tdState.sel = pick;
   _tdJumpPin = pick;
   tdMarkActive(pick);
+  tdMarkSel();
 }
 function tdReleaseJumpPin() {
   _tdJumpPin = -1;
@@ -79,9 +220,23 @@ function tdReleaseJumpPin() {
    不在这里立刻重画 —— 紧随其后的 renderMessages 会带一次 turnDotsSync。 */
 function tdSessionChanged() {
   tdState.active = -1;
+  tdState.sel = -1;
   _tdJumpPin = -1;
   _tdItemsCache = { sig: '', items: [] };
+  _tdOutline.sid = '';
+  _tdOutline.sig = '';
+  _tdOutline.items = [];
+  _tdOutline.seq += 1;
+  _tdOutline.loadingSid = '';
+  _tdOutline.failedAt = 0;
+  _tdOutline.failedSig = '';
+  _tdListSig = '';
+  _tdActiveTickEl = null;
+  _tdActiveRowEl = null;
+  _tdSelRowEl = null;
   _tdDotSig = '';
+  const list = $('#td-list');
+  if (list) list.innerHTML = '';
   tdOpen(false);
 }
 function tdRender() {
@@ -90,43 +245,72 @@ function tdRender() {
   if (!box || !list) return;
   const items = tdItems();
   const s = typeof curSession === 'function' ? curSession() : null;
-  const full = (Number(s && s.msg_loaded_start) || 0) === 0;
+  const full = Boolean(tdOutlineFor(s)) || tdHasAllMessages(s);
   box.classList.toggle('hidden', !items.length);
+  if (!items.length) {
+    if (tdState.open) tdOpen(false);
+    list.innerHTML = '';
+    _tdListSig = '';
+    _tdActiveRowEl = null;
+    _tdSelRowEl = null;
+    _tdDotSig = '';
+    tdSyncDots();
+    return;
+  }
   const cnt = $('#td-count');
   if (cnt) {
-    cnt.textContent = items.length
-      ? (full ? items.length + ' 条' : '最近 ' + items.length + ' 条')
-      : '';
+    cnt.textContent = full ? '共 ' + items.length + ' 条' : '最近 ' + items.length + ' 条';
   }
-  list.innerHTML = '';
-  items.forEach((it) => {
-    const row = document.createElement('div');
-    row.className = 'td-row' + (it.n ? '' : ' no-num');
-    row.dataset.idx = String(it.idx);
-    const label = (it.n ? '第 ' + it.n + ' 条：' : '提问：') + it.text.slice(0, 40);
-    row.dataset.tip = label;
-    row.title = it.text;
-    const no = document.createElement('span');
-    no.className = 'td-no';
-    no.textContent = it.n ? String(it.n) : '';
-    const tx = document.createElement('span');
-    tx.className = 'td-text';
-    tx.textContent = it.text;
-    row.appendChild(no);
-    row.appendChild(tx);
-    row.onclick = () => tdGoto(it.idx);
-    if (typeof makeClickable === 'function') {
-      makeClickable(row, () => tdGoto(it.idx), (it.n ? '第 ' + it.n + ' 条提问：' : '提问：') + it.text.slice(0, 20));
-    }
-    list.appendChild(row);
-  });
-  if (tdState.active >= 0) tdMarkActive(tdState.active);
-  _tdDotSig = '';                 // 消息集合可能变了，导轨下一帧重建
+  if (tdState.open && !items.some((it) => it.idx === tdState.sel)) {
+    tdState.sel = items.some((it) => it.idx === tdState.active) ? tdState.active : items[0].idx;
+  }
+  const panel = $('#td-panel');
+  const panelOpen = tdState.open && panel && !panel.classList.contains('hidden');
+  const pins = typeof qmarkList === 'function' ? qmarkList().map((m) => m.idx).join(',') : '';
+  const last = items[items.length - 1];
+  const listSig = [_tdOutline.seq, (s && s.id) || '',
+    items.length, last ? last.idx + ':' + last.text.length : '', pins, full ? 1 : 0].join('|');
+  // 面板收起时不建上千行 DOM；打开时再按当前索引一次性建好
+  if (panelOpen && (_tdListSig !== listSig || list.childElementCount !== items.length)) {
+    _tdListSig = listSig;
+    const keepScroll = list.scrollTop;
+    list.innerHTML = '';
+    _tdActiveRowEl = null;
+    _tdSelRowEl = null;
+    const frag = document.createDocumentFragment();
+    items.forEach((it) => {
+      const pinned = typeof qmarkOf === 'function' && Boolean(qmarkOf(it.idx));
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'td-row' + (it.n ? '' : ' no-num') + (pinned ? ' pinned' : '');
+      row.dataset.idx = String(it.idx);
+      row.title = it.text;
+      row.setAttribute('aria-label',
+        (it.n ? '第 ' + it.n + ' 条提问：' : '提问：') + it.text.slice(0, 80) + (pinned ? '（已标记）' : ''));
+      const no = document.createElement('span');
+      no.className = 'td-no';
+      no.textContent = it.n ? String(it.n) : '';
+      const tx = document.createElement('span');
+      tx.className = 'td-text';
+      tx.textContent = it.text;
+      row.appendChild(no);
+      row.appendChild(tx);
+      if (pinned) {
+        const pin = document.createElement('span');
+        pin.className = 'td-pin';
+        pin.setAttribute('aria-hidden', 'true');
+        pin.innerHTML = typeof icon === 'function' ? icon('pin') : '●';
+        row.appendChild(pin);
+      }
+      row.onclick = () => tdGoto(it.idx);
+      frag.appendChild(row);
+    });
+    list.appendChild(frag);
+    list.scrollTop = keepScroll;
+  }
   tdSyncDots();
 }
-/* 当前读到哪一条提问：以聊天可视区顶部那条为准。
-   以前这里只认「最后一次点击 / 悬停」，滚走之后高亮还停在旧位置，
-   看起来就像特效跟错了地方。 */
+/* 当前读到哪一条提问：以聊天可视区顶部那条为准。 */
 function tdActiveIdx() {
   const chat = $('#chat');
   if (!chat) return -1;
@@ -155,8 +339,8 @@ function tdActiveIdx() {
   const i = idxOf(rows[hit]);
   return Number.isFinite(i) ? i : first;
 }
-/* 圆点覆盖整段对话，最多 TD_LIMIT 个：问题多时以当前位置为中心取窗口，
-   保证「当前」那个点一定在导轨上。 */
+/* 时间线覆盖整段对话，最多 TD_LIMIT 个刻度：问题多时以当前位置为中心取窗口，
+   保证「当前」那个刻度一定在导轨上。 */
 function tdDotWindow(active) {
   const items = tdItems();
   if (items.length <= TD_LIMIT) return items;
@@ -166,29 +350,91 @@ function tdDotWindow(active) {
   const from = Math.max(0, Math.min(at - half, items.length - TD_LIMIT));
   return items.slice(from, from + TD_LIMIT);
 }
+function tdHoverAvailable() {
+  return !(window.matchMedia
+    && (matchMedia('(hover: none)').matches || matchMedia('(max-width: 900px)').matches));
+}
+let _tdPeekTimer = null;
+function tdPeekShow(it, anchor) {
+  if (!it || !anchor || !tdHoverAvailable()) return;
+  const el = $('#td-peek');
+  if (!el) return;
+  clearTimeout(_tdPeekTimer);
+  const no = $('#td-peek-no');
+  const pin = $('#td-peek-pin');
+  const tx = $('#td-peek-text');
+  if (no) no.textContent = it.n ? '第 ' + it.n + ' 条提问' : '提问';
+  const pinned = typeof qmarkOf === 'function' && Boolean(qmarkOf(it.idx));
+  if (pin) {
+    pin.classList.toggle('hidden', !pinned);
+    pin.textContent = pinned ? '已标记' : '';
+  }
+  if (tx) tx.textContent = it.text.length > 240 ? it.text.slice(0, 240) + '…' : it.text;
+  el.classList.remove('hidden');
+  const r = anchor.getBoundingClientRect();
+  const pw = el.offsetWidth || 280;
+  const ph = el.offsetHeight || 80;
+  let left = r.right + 12;
+  if (left + pw > window.innerWidth - 12) left = r.left - pw - 12;
+  left = Math.max(12, Math.min(left, window.innerWidth - pw - 12));
+  const top = Math.max(12, Math.min(r.top + r.height / 2 - ph / 2, window.innerHeight - ph - 12));
+  el.style.left = Math.round(left) + 'px';
+  el.style.top = Math.round(top) + 'px';
+}
+function tdPeekHide() {
+  clearTimeout(_tdPeekTimer);
+  const el = $('#td-peek');
+  if (el) el.classList.add('hidden');
+}
+function tdPeekHideSoon() {
+  clearTimeout(_tdPeekTimer);
+  _tdPeekTimer = setTimeout(tdPeekHide, 90);
+}
 let _tdDotSig = '';
 function tdSyncDots() {
   const rail = $('#td-rail');
   if (!rail) return;
+  const items = tdItems();
+  if (!items.length) {
+    if (rail.childElementCount) rail.innerHTML = '';
+    _tdDotSig = '';
+    tdMarkActive(-1);
+    return;
+  }
   const active = tdActiveIdx();
   if (_tdJumpPin >= 0) tdState.active = _tdJumpPin;   // 刚跳过：以目标为准
   else if (active >= 0) tdState.active = active;
   const picked = tdDotWindow(tdState.active);
-  // 滚动时每帧只更新高亮；圆点集合没变就不重建 DOM，避免 hover 闪烁
-  const sig = picked.map((it) => it.idx + ':' + it.text.length).join(',');
+  const pins = typeof qmarkList === 'function'
+    ? new Set(qmarkList().map((m) => Number(m.idx))) : new Set();
+  // 滚动时每帧只更新高亮；刻度集合没变就不重建 DOM，避免 hover 闪烁
+  const sig = picked.map((it) => it.idx + ':' + it.text.length + ':' + (pins.has(it.idx) ? 'p' : '')).join(',');
   if (sig !== _tdDotSig) {
+    tdPeekHide();
     _tdDotSig = sig;
     rail.innerHTML = '';
     picked.forEach((it) => {
-      const dot = document.createElement('span');
-      dot.className = 'td-dot';
-      dot.dataset.idx = String(it.idx);
-      dot.title = (it.n ? '第 ' + it.n + ' 条：' : '提问：') + it.text.slice(0, 40);
-      dot.onclick = () => tdGoto(it.idx);
-      rail.appendChild(dot);
+      const pinned = pins.has(it.idx);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'td-tick' + (pinned ? ' pinned' : '');
+      btn.dataset.idx = String(it.idx);
+      btn.setAttribute('aria-label',
+        (it.n ? '第 ' + it.n + ' 条提问' : '提问') + (pinned ? '（已标记）' : '') + '：' + it.text.slice(0, 60));
+      const bar = document.createElement('span');
+      bar.className = 'td-tick-bar';
+      bar.setAttribute('aria-hidden', 'true');
+      btn.appendChild(bar);
+      btn.onclick = () => tdGoto(it.idx);
+      btn.addEventListener('mouseenter', () => tdPeekShow(it, btn));
+      btn.addEventListener('mouseleave', tdPeekHideSoon);
+      btn.addEventListener('focus', () => tdPeekShow(it, btn));
+      btn.addEventListener('blur', tdPeekHide);
+      rail.appendChild(btn);
     });
   }
   tdMarkActive(tdState.active);
+  tdMarkSel();
 }
 /* 目标不在当前渲染窗口、或还没从后端加载时，交给 ssFocusMessage 先补数据再定位；
    它不可用才退回 tdJump。 */
@@ -196,7 +442,7 @@ function tdGoto(idx) {
   const n = Number(idx);
   if (!Number.isFinite(n) || n < 0) return;
   // 先给即时反馈：补载 / 重排可能要几百毫秒，不给任何变化会像「点了没反应」。
-  // 同步高亮目标圆点并收起面板，再去做真正的跳转。
+  // 同步高亮目标刻度并收起面板，再去做真正的跳转。
   tdMarkJumpTarget(n);
   tdOpen(false);
   if (typeof ssFocusMessage === 'function') {
@@ -250,36 +496,118 @@ function tdFit() {
   const dotsBox = dots.getBoundingClientRect();
   const avail = Math.max(160, compBox.top - colBox.top - 12);
   panel.style.maxHeight = Math.round(avail) + 'px';
-  panel.style.left = Math.round(dotsBox.right + 4) + 'px';
+  const pw = panel.offsetWidth || 300;
+  const left = Math.max(12, Math.min(dotsBox.right + 8, window.innerWidth - pw - 12));
+  panel.style.left = Math.round(left) + 'px';
   panel.style.top = Math.round(colBox.top + avail / 2) + 'px';
 }
-function tdOpen(on) {
+function tdOpen(on, pin) {
   const panel = $('#td-panel');
   if (!panel) return;
-  tdState.open = !!on;
-  panel.classList.toggle('hidden', !tdState.open);
-  if (tdState.open) {
+  const trigger = $('#td-trigger');
+  if (on) {
+    clearTimeout(tdState.timer);
+    const wasOpen = tdState.open;
+    const items = tdItems();
+    if (!items.length) return;
+    if (!wasOpen) tdEnsureOutline();
+    tdState.open = true;
+    tdState.pinned = pin === true;
+    if (tdState.pinned) tdPeekHide();
+    panel.classList.remove('hidden');
+    if (trigger) trigger.setAttribute('aria-expanded', 'true');
+    if (!wasOpen || !items.some((it) => it.idx === tdState.sel)) {
+      tdState.sel = items.some((it) => it.idx === tdState.active) ? tdState.active : items[0].idx;
+    }
     tdRender();
     tdFit();
-    // 打开时把「当前读到的那条」滚到面板中间，而不是永远停在最新一条
+    // 打开时把选中的那条滚到面板中间，而不是永远停在最新一条
     const list = $('#td-list');
-    const act = list && list.querySelector('.td-row[data-idx="' + tdState.active + '"]');
-    if (list && act) {
-      list.scrollTop = Math.max(0, act.offsetTop - list.clientHeight / 2 + act.offsetHeight / 2);
-    } else if (list) {
-      list.scrollTop = list.scrollHeight;
+    const row = list && list.querySelector('.td-row[data-idx="' + tdState.sel + '"]');
+    if (list && row) {
+      const rr = row.getBoundingClientRect();
+      const lr = list.getBoundingClientRect();
+      list.scrollTop += (rr.top - lr.top) - (lr.height - rr.height) / 2;
+    }
+    if (tdState.pinned && row) {
+      try { row.focus({ preventScroll: true }); } catch (e) { row.focus(); }
     }
     tdSyncDots();
+  } else {
+    clearTimeout(tdState.timer);
+    const activeEl = document.activeElement;
+    const focusInside = activeEl && panel.contains(activeEl);
+    tdState.open = false;
+    tdState.pinned = false;
+    panel.classList.add('hidden');
+    if (trigger) trigger.setAttribute('aria-expanded', 'false');
+    tdPeekHide();
+    if (focusInside && trigger) {
+      try { trigger.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
+    }
+  }
+}
+function tdCloseSoon() {
+  clearTimeout(tdState.timer);
+  if (tdState.pinned) return;
+  tdState.timer = setTimeout(() => { if (!tdState.pinned && tdState.open) tdOpen(false); }, 160);
+}
+function tdSelect(idx) {
+  const list = $('#td-list');
+  const row = list && list.querySelector('.td-row[data-idx="' + idx + '"]');
+  if (!list || !row) return;
+  tdState.sel = idx;
+  tdMarkSel();
+  try { row.focus({ preventScroll: true }); } catch (e) { row.focus(); }
+  const rr = row.getBoundingClientRect();
+  const lr = list.getBoundingClientRect();
+  if (rr.top < lr.top) list.scrollTop += rr.top - lr.top - 6;
+  else if (rr.bottom > lr.bottom) list.scrollTop += rr.bottom - lr.bottom + 6;
+}
+function tdOnKeydown(e) {
+  if (e.key === 'Escape') {
+    if (tdState.open) { e.preventDefault(); tdOpen(false); return; }
+    tdPeekHide();
+    return;
+  }
+  if (!tdState.open) return;
+  const t = e.target;
+  if (t && t.closest && t.closest('input, textarea, select, [contenteditable="true"]')) return;
+  const panel = $('#td-panel');
+  const box = $('#turn-dots');
+  const inside = t instanceof Node && ((panel && panel.contains(t)) || (box && box.contains(t)));
+  if (!tdState.pinned && !inside) return;
+  const items = tdItems();
+  if (!items.length) return;
+  let pos = items.findIndex((it) => it.idx === tdState.sel);
+  if (pos < 0) pos = items.findIndex((it) => it.idx === tdState.active);
+  if (pos < 0) pos = 0;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    const next = Math.max(0, Math.min(items.length - 1, pos + (e.key === 'ArrowDown' ? 1 : -1)));
+    tdSelect(items[next].idx);
+  } else if (e.key === 'Home') {
+    e.preventDefault();
+    tdSelect(items[0].idx);
+  } else if (e.key === 'End') {
+    e.preventDefault();
+    tdSelect(items[items.length - 1].idx);
+  } else if (e.key === 'Enter') {
+    // 行按钮原生 click 在部分环境 / 焦点不在行上时不可靠：统一在这里 Enter 跳转
+    e.preventDefault();
+    tdGoto(items[pos].idx);
   }
 }
 /* 供 chat.js 在每次重排消息后调用 */
 function turnDotsSync() {
+  tdEnsureOutline();
   tdRender();
   qmarksRender();
 }
 /* ============================================================
    提问标记：给关键提问起名，Solo 模式右侧一个标记一个悬浮按钮。
-   数据存在会话的 qmarks 里（服务端持久化），按钮点击复用 tdJump。
+   数据存在会话的 qmarks 里（服务端持久化），按钮点击复用 tdJump；
+   大纲面板与时间线会同步显示已标记项。
    ============================================================ */
 function qmarkOf(idx) {
   const s = typeof curSession === 'function' ? curSession() : null;
@@ -367,6 +695,7 @@ async function qmarkSave(idx, label, preview) {
     if (r.sessions) applySessionsPayload(r.sessions);
     qmarksRender();
     syncQmarkBtn(idx);
+    if (tdState.open) tdRender(); else tdSyncDots();
     toast(label ? '已标记：' + label : '已取消标记', 'success');
   } catch (e) {
     toast('标记失败：' + (e.message || e), 'error');
@@ -380,23 +709,25 @@ function bindTurnDots() {
   const panelEl = $('#td-panel');
   if (panelEl && panelEl.parentElement !== document.body) {
     document.body.appendChild(panelEl);
+  }
+  if (panelEl) {
     panelEl.addEventListener('mouseenter', () => clearTimeout(tdState.timer));
-    panelEl.addEventListener('mouseleave', () => {
+    panelEl.addEventListener('mouseleave', tdCloseSoon);
+  }
+  const trigger = $('#td-trigger');
+  if (trigger) {
+    // 桌面：悬停图标展开（未固定），点击固定；触屏没有 hover，直接点击展开
+    trigger.addEventListener('mouseenter', () => {
+      if (tdState.pinned || !tdHoverAvailable()) return;
       clearTimeout(tdState.timer);
-      tdState.timer = setTimeout(() => tdOpen(false), 160);
+      if (!tdState.open) tdOpen(true, false);
+    });
+    trigger.addEventListener('mouseleave', tdCloseSoon);
+    trigger.addEventListener('click', () => {
+      if (tdState.open && tdState.pinned) tdOpen(false);
+      else tdOpen(true, true);
     });
   }
-  box.addEventListener('mouseenter', () => {
-    clearTimeout(tdState.timer);
-    tdOpen(true);
-  });
-  box.addEventListener('mouseleave', () => {
-    clearTimeout(tdState.timer);
-    tdState.timer = setTimeout(() => tdOpen(false), 160);
-  });
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && tdState.open) tdOpen(false);
-  });
   // 触屏 / 窄窗没有 hover：点面板外或关闭按钮都能收起
   const close = $('#td-close');
   if (close) close.addEventListener('click', () => tdOpen(false));
@@ -408,8 +739,10 @@ function bindTurnDots() {
     if (t instanceof Node && box.contains(t)) return;
     tdOpen(false);
   });
-  window.addEventListener('resize', () => { if (tdState.open) tdFit(); });
-  // 列表往上滑时圆点跟着换：用 rAF 合并同一帧里的多次 scroll
+  window.addEventListener('resize', () => {
+    tdPeekHide();
+    if (tdState.open) tdFit();
+  });
   const list = $('#td-list');
   if (list) {
     let raf = 0;
@@ -417,12 +750,23 @@ function bindTurnDots() {
       if (raf) return;
       raf = requestAnimationFrame(() => { raf = 0; tdSyncDots(); });
     });
+    list.addEventListener('focusin', (e) => {
+      const t = e.target;
+      const row = t && t.closest ? t.closest('.td-row') : null;
+      if (!row) return;
+      const idx = Number(row.dataset.idx);
+      if (Number.isFinite(idx) && idx !== tdState.sel) {
+        tdState.sel = idx;
+        tdMarkSel();
+      }
+    });
   }
   // 聊天区滚动：高亮跟着「当前读到的那条提问」走（这是导轨的主语义）
   const chat = $('#chat');
   if (chat) {
     let raf2 = 0;
     chat.addEventListener('scroll', () => {
+      tdPeekHide();
       if (raf2) return;
       raf2 = requestAnimationFrame(() => { raf2 = 0; tdSyncDots(); });
     }, { passive: true });
@@ -431,5 +775,6 @@ function bindTurnDots() {
       chat.addEventListener(evt, tdReleaseJumpPin, { passive: true });
     });
   }
+  document.addEventListener('keydown', tdOnKeydown);
 }
 bindTurnDots();

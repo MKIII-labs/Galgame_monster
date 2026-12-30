@@ -41,8 +41,14 @@
 .askkit[data-fs="xl"] { --ak-fs-body: calc(17px * var(--fs-scale)); --ak-fs-aux: calc(15px * var(--fs-scale)); --ak-fs-input: calc(17px * var(--fs-scale)); --ak-lh-body: calc(1.7 * var(--lh-scale)); }
 .askkit-head { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--bg-side); border-bottom: 1px solid var(--border); cursor: move; user-select: none; }
 .askkit-title { flex: 0 0 auto; font-size: var(--fs-sm); font-weight: var(--fw-bold); }
-.askkit-tabs { flex: 1 1 auto; min-width: 0; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.askkit-tabs { flex: 1 1 auto; min-width: 0; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; touch-action: pan-x; overscroll-behavior-x: contain; }
 .askkit-tabs::-webkit-scrollbar { display: none; }
+/* 横向溢出提示：左 / 右边缘渐隐；拖动时给抓取光标 */
+.askkit-tabs.more-left { -webkit-mask-image: linear-gradient(to right, transparent 0, black 16px); mask-image: linear-gradient(to right, transparent 0, black 16px); }
+.askkit-tabs.more-right { -webkit-mask-image: linear-gradient(to right, black calc(100% - 16px), transparent 100%); mask-image: linear-gradient(to right, black calc(100% - 16px), transparent 100%); }
+.askkit-tabs.more-left.more-right { -webkit-mask-image: linear-gradient(to right, transparent 0, black 16px, black calc(100% - 16px), transparent 100%); mask-image: linear-gradient(to right, transparent 0, black 16px, black calc(100% - 16px), transparent 100%); }
+.askkit-tabs.dragging { cursor: grabbing; }
+.askkit-tabs.dragging .askkit-tab { cursor: grabbing; }
 .askkit-tab { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; max-width: 140px; padding: 4px 6px 4px 8px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: transparent; color: var(--text-dim); font-size: var(--fs-xs); font-family: var(--font); cursor: pointer; white-space: nowrap; }
 .askkit-tab:hover { background: var(--bg-hover); color: var(--text); }
 .askkit-tab.active { color: var(--text); border-color: var(--accent); background: var(--bg); }

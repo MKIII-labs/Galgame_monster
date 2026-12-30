@@ -1100,10 +1100,29 @@ interface BuildAgentPromptOptions {
   planOn?: boolean;
   /** Agent 验收总开关（关闭时提示词里不再出现 acceptance 工具）；默认开启。 */
   acceptanceOn?: boolean;
+  /** 易变尾段（项目画像 / 规则 / 目录树）不拼进 system，由调用方单独取用并贴动态尾。 */
+  deferDynamic?: boolean;
 }
 function messageCount(s: Dict): number {
   const msgs = s["messages"];
   return Array.isArray(msgs) ? msgs.length : 0;
+}
+/** Agent 模式的易变尾段（项目画像 / 项目规则 / 目录树）：调用方可延后到动态尾，避免污染 system 前缀。 */
+export function agentDynamicParts(s: Dict, opts: { nativeTools?: boolean } = {}): string {
+  const agentOn = Boolean(s["agent_enabled"]);
+  const sandbox = cleanSandbox(s["sandbox"]);
+  if (!(agentOn && sandbox)) return "";
+  const nativeTools = Boolean(opts.nativeTools);
+  const parts: string[] = [];
+  // 动态内容：项目画像、项目规则与目录树都可能在文件改动后变化。
+  const profile = profileLine(sandbox);
+  if (profile) parts.push(profile);
+  const rules = projectRules(sandbox); // 每轮重读：压缩后也不会丢
+  if (rules) parts.push(rules);
+  // 目录树只在「没有原生工具」或对话刚开始时给：模型本来就有 list_dir / repo_map，
+  // 每轮塞一份完整树既占 token、又让前缀缓存更容易失效。
+  if (!nativeTools || messageCount(s) <= 2) parts.push("沙箱目录树（供你判断结构）：\n" + treeText(sandbox));
+  return parts.join("\n\n");
 }
 /**
  * 生成注入系统提示的「工具」说明（提问始终可用）。
@@ -1190,15 +1209,9 @@ export function buildAgentPrompt(s: Dict, opts: BuildAgentPromptOptions = {}): s
     fileReady: Boolean(agentOn && sandbox), readOnly, sandbox: Boolean(sandbox), searchReady, native: nativeTools,
     computerOn: compOn, hall,
   }));
-  if (agentOn && sandbox) {
-    // 动态内容后置：项目画像、项目规则与目录树都可能在文件改动后变化。
-    const profile = profileLine(sandbox);
-    if (profile) parts.push(profile);
-    const rules = projectRules(sandbox); // 每轮重读：压缩后也不会丢
-    if (rules) parts.push(rules);
-    // 目录树只在「没有原生工具」或对话刚开始时给：模型本来就有 list_dir / repo_map，
-    // 每轮塞一份完整树既占 token、又让前缀缓存更容易失效。
-    if (!nativeTools || messageCount(s) <= 2) parts.push("沙箱目录树（供你判断结构）：\n" + treeText(sandbox));
+  if (agentOn && sandbox && !opts.deferDynamic) {
+    const dyn = agentDynamicParts(s, { nativeTools });
+    if (dyn) parts.push(dyn);
   }
   return parts.join("\n\n");
 }

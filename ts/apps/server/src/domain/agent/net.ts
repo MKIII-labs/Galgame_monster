@@ -79,21 +79,32 @@ interface PublicGetResult {
   res: Response;
   finalUrl: string;
 }
-/** 不自动跟随重定向的 GET：每一跳都重新做公网校验。 */
-export async function publicGet(url: unknown, opts: PublicGetOptions = {},): Promise<PublicGetResult | null> {
+export interface PublicGetOutcome {
+  res: Response | null;
+  finalUrl: string;
+  /** 失败原因（成功时为空串）；供抓取链路把具体原因回传给调用方 / 界面。 */
+  error: string;
+}
+/** 不自动跟随重定向的 GET：每一跳都重新做公网校验；带失败原因版本。 */
+export async function publicGetOutcome(url: unknown, opts: PublicGetOptions = {},): Promise<PublicGetOutcome> {
   let cur = String(url ?? "").trim();
   const timeout = opts.timeout ?? 20;
   const headers = opts.headers ?? {};
   const maxRedirects = opts.maxRedirects ?? 3;
   for (let i = 0; i <= maxRedirects; i += 1) {
-    if (await publicUrlError(cur)) return null;
+    const blocked = await publicUrlError(cur);
+    if (blocked) return { res: null, finalUrl: cur, error: blocked };
     let res: Response;
     try {
       res = await fetch(cur, {
         method: "GET", redirect: "manual", headers, signal: AbortSignal.timeout(Math.max(1, timeout) * 1000),
       });
-    } catch {
-      return null;
+    } catch (e) {
+      const err = e as Error;
+      const msg = String(err?.message || err || "");
+      const timedOut = String(err?.name || "") === "TimeoutError" || String(err?.name || "") === "AbortError"
+        || /abort|timeout/i.test(msg);
+      return { res: null, finalUrl: cur, error: timedOut ? "请求超时" : `网络错误：${msg.slice(0, 80)}` };
     }
     if ([301, 302, 303, 307, 308].includes(res.status)) {
       const loc = res.headers.get("location") || "";
@@ -102,15 +113,20 @@ export async function publicGet(url: unknown, opts: PublicGetOptions = {},): Pro
       } catch {
         /* ignore */
       }
-      if (!loc) return null;
+      if (!loc) return { res: null, finalUrl: cur, error: "重定向缺少 Location" };
       try {
         cur = new URL(loc, cur).href;
       } catch {
-        return null;
+        return { res: null, finalUrl: cur, error: "重定向地址无效" };
       }
       continue;
     }
-    return { res, finalUrl: cur };
+    return { res, finalUrl: cur, error: "" };
   }
-  return null;
+  return { res: null, finalUrl: cur, error: "重定向次数过多" };
+}
+/** 不自动跟随重定向的 GET：每一跳都重新做公网校验。 */
+export async function publicGet(url: unknown, opts: PublicGetOptions = {},): Promise<PublicGetResult | null> {
+  const out = await publicGetOutcome(url, opts);
+  return out.res ? { res: out.res, finalUrl: out.finalUrl } : null;
 }

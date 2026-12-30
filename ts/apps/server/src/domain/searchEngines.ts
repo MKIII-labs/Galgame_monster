@@ -255,16 +255,23 @@ export async function autoSearch(query: string, count = 8, cfg: Dict = loadConfi
   }
   throw new EngineError("免注册引擎都没能返回结果 → " + errors.join("；"), "all");
 }
+export interface CloudFetchOutcome {
+  text: string;
+  /** 失败原因（成功时为空串），用于界面提示与诊断。 */
+  reason: string;
+}
 /**
- * Firecrawl 云端抓页，返回 markdown；不可用 / 失败返回空串（调用方回落本地）。
+ * Firecrawl 云端抓页（带失败原因）；不可用 / 失败时 text 为空串。
  *
  * 私网判断由调用方（search.ts）负责：这里只保证不把 Key 写进日志。
  */
-export async function cloudFetch(url: unknown, timeout = SCRAPE_TIMEOUT, key = "", cfg: Dict = loadConfig(),
-): Promise<string> {
+export async function cloudFetchDetailed(url: unknown, timeout = SCRAPE_TIMEOUT, key = "", cfg: Dict = loadConfig(),
+): Promise<CloudFetchOutcome> {
   const target = asStr(url).trim();
-  if (!target.toLowerCase().startsWith("http")) return "";
-  if (!modsearchEnabled(cfg) || cooldownLeft("firecrawl") > 0) return "";
+  if (!target.toLowerCase().startsWith("http")) return { text: "", reason: "URL 无效" };
+  if (!modsearchEnabled(cfg)) return { text: "", reason: "modsearch 已关闭" };
+  const wait = cooldownLeft("firecrawl");
+  if (wait > 0) return { text: "", reason: `冷却中（${Math.min(99, Math.floor(wait / 60) + 1)} 分钟）` };
   const realKey = key || engineKeys(cfg)["firecrawl"] || "";
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (realKey) headers["authorization"] = "Bearer " + realKey;
@@ -278,8 +285,15 @@ export async function cloudFetch(url: unknown, timeout = SCRAPE_TIMEOUT, key = "
     }, headers, timeout);
   } catch (e) {
     if (e instanceof EngineError && (e.kind === "quota" || e.kind === "auth")) setCooldown("firecrawl", e.ttl);
-    return "";
+    const msg = e instanceof EngineError ? e.message : "请求失败";
+    return { text: "", reason: String(msg || "请求失败").slice(0, 100) };
   }
   const d = dictOf(dictOf(data)["data"]);
-  return asStr(d["markdown"]).trim();
+  const md = asStr(d["markdown"]).trim();
+  return md ? { text: md, reason: "" } : { text: "", reason: "返回空正文" };
+}
+/** Firecrawl 云端抓页，返回 markdown；不可用 / 失败返回空串（调用方回落本地）。 */
+export async function cloudFetch(url: unknown, timeout = SCRAPE_TIMEOUT, key = "", cfg: Dict = loadConfig(),
+): Promise<string> {
+  return (await cloudFetchDetailed(url, timeout, key, cfg)).text;
 }

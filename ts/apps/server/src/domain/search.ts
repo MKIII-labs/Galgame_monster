@@ -18,7 +18,7 @@ import * as searchEngines from "./searchEngines.ts";
 import { extractEvidence, type EvidenceItem } from "./searchEvidence.ts";
 import { rankHits, semanticScoresAsync } from "./searchRank.ts";
 import { extract as docExtract } from "./docparse.ts";
-import { publicGet as netPublicGet, publicUrlError } from "./agent/net.ts";
+import { publicGet as netPublicGet, publicGetOutcome, publicUrlError } from "./agent/net.ts";
 import { arrOf, asStr } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 /** 联网搜索服务商（可在「设置 → 联网与检索」里改地址/密钥） */
@@ -63,6 +63,10 @@ export const BROWSER_HEADERS: Record<string, string> = {
   "Sec-Fetch-Dest": "document", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Site": "none", "Upgrade-Insecure-Requests": "1",
 };
 const FETCH_URL_FULL_CHARS = 40000; // 原文直读的上限：与 agent 侧 FETCH_URL_MAX_CHARS 对齐
+const PAGE_FAIL_TTL = 300; // 失败负缓存 5 分钟：同一 URL 不反复等超时 / 撞限流
+const MIN_FETCH_CHARS = 80; // 直连正文（去空白）低于这个长度视为未抓到有效正文
+/** [正文, 证据, 失败原因]；成功时第三项为空 / 缺省，失败时正文为空并给出原因。 */
+export type FetchOutcome = [content: string, evidence: EvidenceItem[], reason?: string];
 function dictOf(v: unknown): Dict {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Dict) : {};
 }
@@ -469,6 +473,189 @@ export function stripMainHtml(html: unknown): string {
     .replace(/<(div|section|ul|ol|p|span)\b[^>]*(?:class|id)\s*=\s*["'][^"']*(?:nav|menu|footer|header|sidebar|breadcrumb|comment|share|social|cookie|banner|advert|sponsor|related|recommend)[^"']*["'][^>]*>[\s\S]*?<\/\1\s*>/gi, " ");
   return stripHtml(body);
 }
+/* ---------- 直连 HTML 增强提取 ----------
+   很多站点是 JS 壳：<body> 里几乎没有正文，但 <title> / meta description /
+   JSON-LD / __NEXT_DATA__ / __INITIAL_STATE__ 等里带着可读信息。
+   主内容足够长时完全不碰这些数据；只有正文过短才用它们补一段摘要。 */
+const HTML_MAIN_MIN = 120;
+const META_LABELS: Record<string, string> = {
+  description: "页面描述", "og:description": "页面描述", "twitter:description": "页面描述",
+  "og:title": "页面标题", "twitter:title": "页面标题", "article:published_time": "发布时间",
+};
+function parseHtmlAttrs(tag: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const re = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(tag)) !== null) out[m[1].toLowerCase()] = m[2] ?? m[3] ?? m[4] ?? "";
+  return out;
+}
+function cleanInline(raw: string): string {
+  let s = String(raw || "");
+  if (/<[a-z/!]/i.test(s)) s = stripHtml(s);
+  return decodeEntities(s).replace(/\s+/g, " ").trim();
+}
+interface JsonCollectBudget { n: number; nodes: number; }
+const JSON_TEXT_KEYS = new Set([
+  "title", "name", "nickname", "user_name", "username", "signature", "desc", "description",
+  "intro", "introduction", "biography", "articlebody", "article_body", "content", "text", "summary", "snippet",
+  "share_title", "share_desc", "sharetitle", "sharedesc", "video_title", "videotitle", "caption", "jobtitle",
+  "headline", "abstract",
+]);
+function collectJsonText(value: unknown, out: string[], budget: JsonCollectBudget, depth = 0): void {
+  if (budget.n >= 24 || budget.nodes >= 4000 || out.join("").length >= 3600 || value === null || value === undefined) return;
+  if (typeof value === "string" || typeof value === "number") {
+    const t = cleanInline(String(value));
+    if (t.length < 2 || t.length > 1200) return;
+    if (/^(?:https?:\/\/|data:image\/|#|\/\/)/i.test(t)) return;
+    if (out.includes(t)) return;
+    out.push(t);
+    budget.n += 1;
+    return;
+  }
+  if (depth > 8) return;
+  budget.nodes += 1;
+  if (Array.isArray(value)) {
+    for (const v of value.slice(0, 20)) collectJsonText(v, out, budget, depth + 1);
+    return;
+  }
+  if (typeof value !== "object") return;
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (budget.n >= 24 || budget.nodes >= 4000 || out.join("").length >= 3600) break;
+    if (JSON_TEXT_KEYS.has(k.toLowerCase()) && (typeof v === "string" || typeof v === "number")) {
+      collectJsonText(String(v), out, budget, depth + 1);
+    } else if (v && typeof v === "object") {
+      collectJsonText(v, out, budget, depth + 1);
+    }
+  }
+}
+function jsonAt(text: string, start: number): unknown {
+  let i = start;
+  while (i < text.length && /\s/.test(text[i])) i += 1;
+  const open = text[i];
+  if (open !== "{" && open !== "[") return null;
+  const close = open === "{" ? "}" : "]";
+  let depth = 0;
+  let inStr = false;
+  let esc = false;
+  const end = Math.min(text.length, i + 2_000_000);
+  for (let j = i; j < end; j += 1) {
+    const ch = text[j];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === "\\") esc = true;
+      else if (ch === "\"") inStr = false;
+      continue;
+    }
+    if (ch === "\"") { inStr = true; continue; }
+    if (ch === open) depth += 1;
+    else if (ch === close) {
+      depth -= 1;
+      if (depth === 0) {
+        try { return JSON.parse(text.slice(i, j + 1)) as unknown; } catch { return null; }
+      }
+    }
+  }
+  return null;
+}
+function collectJsonLd(src: string): string[] {
+  const out: string[] = [];
+  const budget: JsonCollectBudget = { n: 0, nodes: 0 };
+  const re = /<script\b[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(src)) !== null && out.join("").length < 3600) {
+    const parsed = jsonAt(m[1].replace(/<!--|-->/g, "").trim(), 0);
+    if (parsed) collectJsonText(parsed, out, budget);
+  }
+  return out;
+}
+function collectEmbeddedJson(src: string): string[] {
+  const out: string[] = [];
+  const budget: JsonCollectBudget = { n: 0, nodes: 0 };
+  const sre = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+  let m: RegExpExecArray | null;
+  let checked = 0;
+  while ((m = sre.exec(src)) !== null && checked < 30 && out.join("").length < 3600) {
+    const attrs = parseHtmlAttrs(m[1]);
+    const id = String(attrs["id"] || "").toLowerCase();
+    const type = String(attrs["type"] || "").toLowerCase();
+    const body = m[2].trim();
+    if (!body) continue;
+    let parsed: unknown = null;
+    if (id === "__next_data__" || type === "application/json") parsed = jsonAt(body, 0);
+    else if (id === "render_data") {
+      try { parsed = jsonAt(decodeURIComponent(body), 0); } catch { parsed = null; }
+    }
+    if (parsed) {
+      checked += 1;
+      collectJsonText(parsed, out, budget);
+    }
+  }
+  const assignRe = /(?:window\.|globalThis\.)?(?:__INITIAL_STATE__|__PRELOADED_STATE__|__APOLLO_STATE__|SIGI_STATE|_ROUTER_DATA|_SSR_HYDRATED_DATA|__NUXT__)\s*=\s*/g;
+  let am: RegExpExecArray | null;
+  let checkedAssign = 0;
+  while ((am = assignRe.exec(src)) !== null && checkedAssign < 12 && out.join("").length < 3600) {
+    checkedAssign += 1;
+    const parsed = jsonAt(src, am.index + am[0].length);
+    if (parsed) collectJsonText(parsed, out, budget);
+  }
+  return out;
+}
+/** 从 HTML 的 title / meta / JSON-LD / 内嵌状态里提取可读摘要（正文不足时使用）。 */
+export function extractHtmlFallback(html: unknown): string {
+  const src = asStr(html);
+  if (!src) return "";
+  const lines: string[] = [];
+  const seen = new Set<string>();
+  const push = (label: string, raw: string): void => {
+    let t = cleanInline(raw);
+    if (!t) return;
+    if (t.length > 700) t = t.slice(0, 700) + "…";
+    const key = t.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    lines.push(label ? `${label}：${t}` : t);
+  };
+  const tm = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(src);
+  if (tm) push("页面标题", tm[1]);
+  const mre = /<meta\b[^>]*>/gi;
+  let mm: RegExpExecArray | null;
+  while ((mm = mre.exec(src)) !== null) {
+    const attrs = parseHtmlAttrs(mm[0]);
+    const key = String(attrs["name"] || attrs["property"] || attrs["itemprop"] || "").toLowerCase();
+    const content = String(attrs["content"] || attrs["value"] || "").trim();
+    const label = META_LABELS[key];
+    if (label && content) push(label, content);
+  }
+  const extra = [...collectJsonLd(src), ...collectEmbeddedJson(src)]
+    .filter((x) => x && !seen.has(x.toLowerCase()));
+  if (extra.length) {
+    let joined = extra.join(" · ");
+    if (joined.length > 1400) joined = joined.slice(0, 1400) + "…";
+    lines.push("页面内嵌信息：" + joined);
+  }
+  return lines.join("\n").slice(0, 4000);
+}
+/** 直连 HTML → 正文：主内容足够长直接用；过短时叠加内嵌摘要兜底。 */
+export function extractHtmlText(html: unknown): string {
+  const src = asStr(html);
+  const main = stripMainHtml(src);
+  const mainTrim = main.trim();
+  if (mainTrim.replace(/\s+/g, "").length >= HTML_MAIN_MIN) return main;
+  const extra = extractHtmlFallback(src);
+  if (!extra) return main;
+  return mainTrim ? mainTrim + "\n\n" + extra : extra;
+}
+function htmlBlockedReason(html: string, text: string): string {
+  const low = html.slice(0, 30000).toLowerCase();
+  if (low.includes("just a moment") || low.includes("__cf_chl") || low.includes("cf-chl") || low.includes("cf_chl_opt")) {
+    return "站点人机验证（Cloudflare）";
+  }
+  if (low.includes("enable javascript") || low.includes("javascript is required") || low.includes("需要启用 javascript")) {
+    return "页面需要启用 JavaScript";
+  }
+  if (!text.replace(/\s+/g, "") && /<script\b/i.test(html)) return "页面为 JS 壳，未返回正文";
+  return "";
+}
 export function tidy(text: unknown): string {
   let s = asStr(text).replace(/[ \t]+/g, " ");
   s = s.replace(/\n\s*\n+/g, "\n\n");
@@ -556,7 +743,7 @@ function pageCacheKey(url: unknown, reader: unknown, query: unknown, chars: unkn
   const raw = `${asStr(reader)}|${asStr(url)}|${asStr(query).split(/\s+/).join(" ").trim().toLowerCase()}|${chars || 0}`;
   return createHash("sha1").update(raw, "utf8").digest("hex");
 }
-function pageCacheGet(key: string): [string, EvidenceItem[]] | null {
+function pageCacheGet(key: string): FetchOutcome | null {
   const now = Date.now() / 1000;
   const data = pageMem();
   const rec = data[key];
@@ -569,6 +756,8 @@ function pageCacheGet(key: string): [string, EvidenceItem[]] | null {
     pageSave(data);
     return null;
   }
+  const fail = row["fail"];
+  if (typeof fail === "string" && fail.trim()) return ["", [], fail.trim()];
   const text = row["text"];
   if (typeof text !== "string" || !text.trim()) return null;
   const ev = Array.isArray(row["evidence"]) ? row["evidence"] : [];
@@ -576,13 +765,7 @@ function pageCacheGet(key: string): [string, EvidenceItem[]] | null {
     .map((x) => ({ ...x }) as unknown as EvidenceItem);
   return [text, evidence];
 }
-function pageCachePut(key: string, text: string, evidence: EvidenceItem[], ttl = PAGE_DEFAULT_TTL): void {
-  if (!text) return;
-  const now = Date.now() / 1000;
-  const data = pageMem();
-  data[key] = {
-    ts: now, ttl: Math.max(60, Math.trunc(Number(ttl || PAGE_DEFAULT_TTL))), text, evidence: (evidence ?? []).slice(0, 8),
-  };
+function pageCachePruneAndSave(now: number, data: Dict): void {
   for (const k of Object.keys(data)) {
     const rec = data[k];
     if (!rec || typeof rec !== "object" || Array.isArray(rec)) {
@@ -602,6 +785,24 @@ function pageCachePut(key: string, text: string, evidence: EvidenceItem[], ttl =
     return;
   }
   pageSave(data);
+}
+function pageCachePut(key: string, text: string, evidence: EvidenceItem[], ttl = PAGE_DEFAULT_TTL): void {
+  if (!text) return;
+  const now = Date.now() / 1000;
+  const data = pageMem();
+  data[key] = {
+    ts: now, ttl: Math.max(60, Math.trunc(Number(ttl || PAGE_DEFAULT_TTL))), text, evidence: (evidence ?? []).slice(0, 8),
+  };
+  pageCachePruneAndSave(now, data);
+}
+/** 失败负缓存：同一 URL 短暂记住失败原因，避免反复等超时 / 重复撞站点拦截。 */
+function pageCachePutFail(key: string, reason: string, ttl = PAGE_FAIL_TTL): void {
+  const now = Date.now() / 1000;
+  const data = pageMem();
+  data[key] = {
+    ts: now, ttl: Math.max(30, Math.trunc(Number(ttl || PAGE_FAIL_TTL))), fail: String(reason || "抓取失败").slice(0, 240),
+  };
+  pageCachePruneAndSave(now, data);
 }
 // ---------------------------------------------------------------- 抓取实现
 function isPdfUrl(url: unknown): boolean {
@@ -712,21 +913,25 @@ async function fetchGithub(owner: string, repo: string, timeout: number, query: 
   return extractEvidence(tidy(lines.join("\n")), query, chars);
 }
 /**
- * 抓单个网页正文（带短 TTL 缓存），返回 [content, evidence]。
+ * 抓单个网页正文（带短 TTL 缓存），返回 [content, evidence, reason]。
  *
  * 同一 URL + 检索式 + 抓取档位在缓存期内直接复用，避免跨轮搜索 /
- * 补搜 / 研究子代理重复抓同一页面。
+ * 补搜 / 研究子代理重复抓同一页面；失败也做短负缓存并携带原因。
  */
 export async function fetchDoc(url: unknown, reader = "jina", timeout = 20, query = "", chars = FETCH_CHARS,
-  cloud: boolean | null = null,): Promise<[string, EvidenceItem[]]> {
+  cloud: boolean | null = null,): Promise<FetchOutcome> {
   const target = trimStr(url);
-  if (!target.toLowerCase().startsWith("http")) return ["", []];
+  if (!target.toLowerCase().startsWith("http")) return ["", [], "URL 无效"];
   const ck = pageCacheKey(target, reader, query, chars);
   const hit = pageCacheGet(ck);
   if (hit !== null) return hit;
+  const failCk = pageCacheKey(target, "fail", "", 0);
+  const failHit = pageCacheGet(failCk);
+  if (failHit !== null) return failHit;
   const got = await fetchDocUncached(target, reader, timeout, query, chars, cloud);
   if (got && got[0]) pageCachePut(ck, got[0], got[1]);
-  return got;
+  else if (got && got[2]) pageCachePutFail(failCk, got[2]);
+  return got && got.length ? got : ["", [], "抓取失败"];
 }
 function jinaAvailable(): boolean {
   return Date.now() / 1000 >= jinaDownUntil;
@@ -737,63 +942,93 @@ function jinaOk(): void {
 function jinaFail(): void {
   jinaDownUntil = Date.now() / 1000 + JINA_COOLDOWN;
 }
-async function jinaCase(url: string, timeout: number, query: string, chars: number,): Promise<[string, EvidenceItem[]]> {
-  const r = await publicGet("https://r.jina.ai/" + url, timeout,
-    { Accept: "text/plain", "User-Agent": UA });
-  if (r && r.status === 200) {
-    let text = "";
-    try {
-      text = await r.text();
-    } catch {
-      text = "";
-    }
-    if (text.trim()) {
-      jinaOk();
-      return extractEvidence(tidy(text), query, chars);
-    }
+async function jinaCase(url: string, timeout: number, query: string, chars: number,): Promise<FetchOutcome> {
+  const out = await publicGetOutcome("https://r.jina.ai/" + url, {
+    timeout, headers: { Accept: "text/plain", "User-Agent": UA },
+  });
+  if (!out.res) {
+    jinaFail();
+    return ["", [], `Jina ${out.error || "网络错误"}`];
+  }
+  const r = out.res;
+  if (!r.ok) {
+    try { await r.body?.cancel(); } catch { /* ignore */ }
+    jinaFail();
+    return ["", [], `Jina HTTP ${r.status}`];
+  }
+  let text = "";
+  try {
+    text = await r.text();
+  } catch {
+    text = "";
+  }
+  if (text.trim()) {
+    jinaOk();
+    return extractEvidence(tidy(text), query, chars);
   }
   jinaFail();
-  return ["", []];
+  return ["", [], "Jina 返回空正文"];
 }
-async function directCase(url: string, timeout: number, query: string, chars: number,): Promise<[string, EvidenceItem[]]> {
-  const r = await publicGet(url, timeout, BROWSER_HEADERS);
-  if (!r) return ["", []];
-  try {
-    if (!r.ok) return ["", []];
-    return extractEvidence(tidy(stripMainHtml(await r.text())), query, chars);
-  } catch {
-    return ["", []];
+async function directCase(url: string, timeout: number, query: string, chars: number,): Promise<FetchOutcome> {
+  const out = await publicGetOutcome(url, { timeout, headers: BROWSER_HEADERS });
+  if (!out.res) return ["", [], `直连 ${out.error || "网络错误"}`];
+  const r = out.res;
+  if (!r.ok) {
+    try { await r.body?.cancel(); } catch { /* ignore */ }
+    return ["", [], `直连 HTTP ${r.status}`];
   }
+  let html = "";
+  try {
+    html = await r.text();
+  } catch {
+    return ["", [], "直连读取失败"];
+  }
+  const text = tidy(extractHtmlText(html));
+  const plain = text.replace(/\s+/g, "");
+  if (plain.length < MIN_FETCH_CHARS) {
+    const block = htmlBlockedReason(html, text);
+    const why = block || (plain.length ? "正文过短（可能需要 JS 渲染或登录）" : "页面无正文（可能需要 JS 渲染或登录）");
+    return ["", [], `直连 ${why}`];
+  }
+  const [content, evidence] = extractEvidence(text, query, chars);
+  if (!content) return ["", [], "直连正文提取为空"];
+  return [content, evidence];
 }
-/** jina 与直连并发，谁先返回非空正文用谁；jina 失败后冷却。 */
+/** jina 与直连并发，谁先返回非空正文用谁；两边都失败时把原因一起带回。 */
 async function fetchReaderRace(url: string, timeout: number, query: string, chars: number,
-): Promise<[string, EvidenceItem[]]> {
-  if (!jinaAvailable()) return directCase(url, timeout, query, chars);
+): Promise<FetchOutcome> {
+  if (!jinaAvailable()) {
+    const direct = await directCase(url, timeout, query, chars);
+    if (direct[0]) return direct;
+    return ["", [], `Jina 冷却中；${direct[2] || "直连失败"}`];
+  }
   const jt = Math.min(Math.max(1, Math.trunc(timeout || JINA_TIMEOUT)), JINA_TIMEOUT);
-  type Wrapped = { src: "jina" | "direct"; got: [string, EvidenceItem[]] };
-  const wrap = (src: "jina" | "direct", p: Promise<[string, EvidenceItem[]]>): Promise<Wrapped> =>
-    p.then((got) => ({ src, got })).catch((): Wrapped => {
+  type Wrapped = { src: "jina" | "direct"; got: FetchOutcome };
+  const wrap = (src: "jina" | "direct", p: Promise<FetchOutcome>): Promise<Wrapped> =>
+    p.then((got) => ({ src, got })).catch((e): Wrapped => {
       if (src === "jina") jinaFail();
-      return { src, got: ["", []] };
+      return { src, got: ["", [], `${src === "jina" ? "Jina" : "直连"} ${String((e as Error)?.message || "请求失败").slice(0, 60)}`] };
     });
   const pj = wrap("jina", jinaCase(url, jt, query, chars));
   const pd = wrap("direct", directCase(url, timeout, query, chars));
   const first = await Promise.race([pj, pd]);
   if (first.got[0]) return first.got;
   const second = await (first.src === "jina" ? pd : pj);
-  return second.got;
+  if (second.got[0]) return second.got;
+  const parts = first.src === "jina" ? [first.got[2], second.got[2]] : [second.got[2], first.got[2]];
+  return ["", [], parts.filter(Boolean).join("；") || "Jina 与直连均失败"];
 }
 /**
- * 抓单个网页，返回 [content, evidence]。失败返回 ["", []]。
+ * 抓单个网页，返回 [content, evidence, reason]。失败时 content 为空并给出原因。
  *
  * 顺序：PDF / GitHub 仓库直读 → 云端浏览器（Firecrawl，能渲染 JS 页面）
  * → r.jina.ai → 直连（浏览器式请求头）去标签。
  * 云端那步会把 URL 发给 Firecrawl，所以私网目标直接跳过，只走本地。
  */
 async function fetchDocUncached(url: unknown, reader = "jina", timeout = 20, query = "", chars = FETCH_CHARS,
-  cloud: boolean | null = null,): Promise<[string, EvidenceItem[]]> {
+  cloud: boolean | null = null,): Promise<FetchOutcome> {
   const target = trimStr(url);
-  if (!target.toLowerCase().startsWith("http")) return ["", []];
+  if (!target.toLowerCase().startsWith("http")) return ["", [], "URL 无效"];
   if (isPdfUrl(target)) {
     const got = await fetchPdf(target, timeout, query, chars);
     if (got[0]) return got;
@@ -815,13 +1050,22 @@ async function fetchDocUncached(url: unknown, reader = "jina", timeout = 20, que
     const got = await fetchGithub(gh[0], gh[1], timeout, query, chars);
     if (got[0]) return got;
   }
+  const blocked = await publicUrlError(target);
+  if (blocked) return ["", [], blocked.slice(0, 120)];
+  const reasons: string[] = [];
   if (cloud === null) cloud = Boolean(loadConfig()["search_fetch_cloud"] ?? true);
-  if (cloud && reader !== "direct" && !(await publicUrlError(target))) {
-    const md = await searchEngines.cloudFetch(target, Math.max(SCRAPE_TIMEOUT, timeout));
-    if (md) return extractEvidence(tidy(md), query, chars);
+  if (cloud && reader !== "direct") {
+    const cr = await searchEngines.cloudFetchDetailed(target, Math.max(SCRAPE_TIMEOUT, timeout));
+    if (cr.text) return extractEvidence(tidy(cr.text), query, chars);
+    if (cr.reason) reasons.push(`云端 ${cr.reason}`);
   }
-  if (reader !== "direct") return fetchReaderRace(target, timeout, query, chars);
-  return directCase(target, timeout, query, chars);
+  const local = reader !== "direct"
+    ? await fetchReaderRace(target, timeout, query, chars)
+    : await directCase(target, timeout, query, chars);
+  if (local[0]) return local;
+  if (local[2]) reasons.push(...local[2].split("；").map((x) => x.trim()).filter(Boolean));
+  const reason = [...new Set(reasons)].join("；").slice(0, 240);
+  return ["", [], reason || "抓取失败"];
 }
 // 原文直读：这些 URL 就是文件本体，不能再走「挑 3 段证据」的摘要逻辑
 const FULL_TEXT_EXTS = [".md", ".markdown", ".txt", ".json", ".jsonl", ".yml", ".yaml",
@@ -912,7 +1156,7 @@ async function fetchRawText(url: unknown, timeout = 20, _cloud = false,): Promis
     return "";
   }
   if (ctype && !ctype.includes("html") && !ctype.includes("xml")) return text;
-  return tidy(stripMainHtml(text));
+  return tidy(extractHtmlText(text));
 }
 /**
  * 为前 limit 条结果并行抓正文，写入 it['content']；失败则保持原样（用 snippet）。
@@ -925,7 +1169,7 @@ async function fetchRawText(url: unknown, timeout = 20, _cloud = false,): Promis
  * chars：每条正文最多保留多少字；研究类任务可放宽。
  */
 export async function fetchPages(items: Dict[], limit = 4, reader = "jina",
-  onItem: ((it: Dict, text: string) => void) | null = null, shouldStop: (() => boolean) | null = null,
+  onItem: ((it: Dict, text: string, reason?: string) => void) | null = null, shouldStop: (() => boolean) | null = null,
   query = "", chars: unknown = FETCH_CHARS,): Promise<Dict[]> {
   let n = Math.trunc(Number(limit ?? 0));
   if (!Number.isFinite(n)) n = 0;
@@ -935,10 +1179,10 @@ export async function fetchPages(items: Dict[], limit = 4, reader = "jina",
   if (!Number.isFinite(width) || width <= 0) width = FETCH_CHARS;
   interface PageTask {
     it: Dict;
-    p: Promise<[string, EvidenceItem[]]>;
+    p: Promise<FetchOutcome>;
   }
   const pending = new Set<PageTask>(items.slice(0, n).map((it) => ({
-    it, p: fetchDoc(it["url"], reader, 20, query, width).catch((): [string, EvidenceItem[]] => ["", []]),
+    it, p: fetchDoc(it["url"], reader, 20, query, width).catch((): FetchOutcome => ["", [], "抓取异常"]),
   })));
   // 与 Python 一致：等所有页完成（单页 20s 上限已能兜底），只有用户停止才提前退出。
   // 以前按 search_fetch_total_timeout 到点直接 break，慢页正文 / 证据会被整批丢弃。
@@ -946,12 +1190,12 @@ export async function fetchPages(items: Dict[], limit = 4, reader = "jina",
     if (shouldStop && shouldStop()) break;
     const hit = await Promise.race([...pending].map((t) => t.p.then((value) => ({ t, value }))));
     pending.delete(hit.t);
-    const [text, evidence] = hit.value;
+    const [text, evidence, reason] = hit.value;
     if (text) hit.t.it["content"] = text;
     if (evidence.length) hit.t.it["evidence"] = evidence;
     if (onItem) {
       try {
-        onItem(hit.t.it, text);
+        onItem(hit.t.it, text, text ? "" : (reason || "抓取失败"));
       } catch {
         /* ignore */
       }

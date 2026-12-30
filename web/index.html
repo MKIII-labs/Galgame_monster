@@ -1278,16 +1278,27 @@
       </div>
     </div>
     <button id="btn-bottom" class="to-bottom t-fade off" title="回到底部">↓</button>
-    <!-- 对话记录：左缘悬浮圆点导轨，悬停展开最近 12 条提问 -->
-    <div id="turn-dots" class="turn-dots hidden" aria-label="对话记录">
-      <div id="td-rail" class="td-rail"></div>
-      <div id="td-panel" class="td-panel hidden">
+    <!-- 对话大纲：左缘时间线导轨；悬停刻度看预览，点列表按钮或触发按钮展开大纲 -->
+    <div id="turn-dots" class="turn-dots hidden" aria-label="对话大纲">
+      <button id="td-trigger" class="td-trigger" type="button" aria-controls="td-panel" aria-expanded="false" aria-label="打开对话大纲" title="对话大纲">
+        <svg class="ic"><use href="#i-list"/></svg>
+        <span class="td-trigger-label">大纲</span>
+        <span id="td-trigger-cur" class="td-trigger-cur"></span>
+      </button>
+      <div id="td-rail" class="td-rail" role="navigation" aria-label="提问时间线"></div>
+      <div id="td-panel" class="td-panel hidden" role="dialog" aria-label="对话大纲">
         <div class="td-panel-head">
-          <span class="td-panel-title">提问记录<span id="td-count" class="td-count"></span></span>
-          <button id="td-close" class="td-close" type="button" aria-label="关闭提问记录" title="关闭">✕</button>
+          <span class="td-panel-ico" aria-hidden="true"><svg class="ic"><use href="#i-list"/></svg></span>
+          <span class="td-panel-title">对话大纲<span id="td-count" class="td-count"></span></span>
+          <button id="td-close" class="td-close" type="button" aria-label="关闭对话大纲" title="关闭（Esc）">✕</button>
         </div>
         <div id="td-list" class="td-list"></div>
+        <div class="td-panel-foot" aria-hidden="true"><span><kbd>↑</kbd><kbd>↓</kbd>选择</span><span><kbd>Enter</kbd>跳转</span><span><kbd>Esc</kbd>关闭</span></div>
       </div>
+    </div>
+    <div id="td-peek" class="td-peek hidden" role="tooltip">
+      <div class="td-peek-head"><span id="td-peek-no" class="td-peek-no"></span><span id="td-peek-pin" class="td-peek-pin hidden"></span></div>
+      <div id="td-peek-text" class="td-peek-text"></div>
     </div>
     <!-- 提问标记：Solo 模式下右侧悬浮按钮，点一下跳回被标记的关键提问 -->
     <div id="qmarks" class="qmarks hidden" aria-label="提问标记"></div>

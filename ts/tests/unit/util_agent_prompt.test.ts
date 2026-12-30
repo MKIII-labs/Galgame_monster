@@ -9,6 +9,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  agentDynamicParts,
   buildAgentPrompt,
   calendarHint,
   capabilityBoundary,
@@ -232,6 +233,19 @@ describe("buildAgentPrompt", () => {
     expect(out).toContain("## 研究纪律");
     const treeAt = out.indexOf("沙箱目录树（供你判断结构）：");
     expect(treeAt).toBeGreaterThan(out.indexOf("## 研究纪律"));
+  });
+
+  test("deferDynamic：项目规则与目录树可从 system 拆出单独下发", () => {
+    writeFileSync(join(box, "AGENTS.md"), "规则一：先读后改\n");
+    writeFileSync(join(box, "main.py"), "print('hi')\n");
+    const row = { agent_enabled: true, sandbox: box };
+    const sys = buildAgentPrompt(row, { nativeTools: true, deferDynamic: true });
+    expect(sys).not.toContain("## 项目规则（AGENTS.md，必须遵守）");
+    expect(sys).not.toContain("沙箱目录树（供你判断结构）：");
+    const dyn = agentDynamicParts(row, { nativeTools: true });
+    expect(dyn).toContain("## 项目规则（AGENTS.md，必须遵守）");
+    expect(dyn).toContain("规则一：先读后改");
+    expect(dyn).toContain("main.py");
   });
 
   test("原生工具模式压缩工具清单并改走原生协议", () => {

@@ -804,7 +804,7 @@ html[data-theme="dark"][data-contrast="high"] .avatar::before { background: line
 .search-page-arrow .ic { width: 10px; height: 10px; }
 .search-meta { margin-top: 4px; font-size: var(--fs-xs); color: var(--text-mute); }
 .search-meta:empty { display: none; }
-.search-warn { margin-top: 4px; font-size: var(--fs-xs); color: var(--warn); }
+.search-warn { margin-top: 4px; font-size: var(--fs-xs); color: var(--warn); overflow-wrap: anywhere; }
 /* 侧栏打开时给触发 trace 一个明确状态 */
 .search-trace.active .think-label { color: var(--accent); }
 /* 正文里的来源编号：点击展开搜索结果侧栏 */

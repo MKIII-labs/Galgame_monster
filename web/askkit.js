@@ -149,6 +149,7 @@
       }
     });
     bindDrag(panel);
+    bindTabsScroll(panel);
     bindResize(panel);
     document.body.appendChild(panel);
     return panel;
@@ -250,7 +251,8 @@
   function bindDrag(panel) {
     var head = $('.askkit-head', panel);
     head.addEventListener('pointerdown', function (e) {
-      if (S.docked || e.target.closest('button')) return;
+      // 标签栏（含标签间隙）不参与卡片拖动：横向拖动 / 滑动用来滚标签
+      if (S.docked || e.target.closest('button, .askkit-tabs')) return;
       var r = panel.getBoundingClientRect();
       S.drag = { x: e.clientX - r.left, y: e.clientY - r.top };
       head.setPointerCapture(e.pointerId);
@@ -314,6 +316,86 @@
     savePrefs();
     hideFsPop();
     if (S.panel && !S.panel.classList.contains('hidden')) clampIntoView();
+  }
+  /* 标签栏横向滚动：滚轮横滚 + 鼠标按住拖动 + 触屏原生横滑；边缘渐隐 + 当前标签自动可见 */
+  function syncTabsFade(box) {
+    if (!box) return;
+    var max = box.scrollWidth - box.clientWidth;
+    box.classList.toggle('more-left', max > 1 && box.scrollLeft > 1);
+    box.classList.toggle('more-right', max > 1 && box.scrollLeft < max - 1);
+  }
+  function keepActiveTabVisible(box) {
+    if (!box) return;
+    var tab = box.querySelector('.askkit-tab.active');
+    if (tab) {
+      var br = box.getBoundingClientRect();
+      var tr = tab.getBoundingClientRect();
+      var pad = 8;
+      if (tr.left < br.left + pad) box.scrollLeft -= br.left + pad - tr.left;
+      else if (tr.right > br.right - pad) box.scrollLeft += tr.right - br.right + pad;
+    }
+    syncTabsFade(box);
+  }
+  function bindTabsScroll(panel) {
+    var box = $('.askkit-tabs', panel);
+    if (!box) return;
+    var drag = null;
+    var noClick = false;
+    box.addEventListener('scroll', function () { syncTabsFade(box); }, { passive: true });
+    // 鼠标滚轮：纵向滚轮转成横向滚动（触控板横向 deltaX 也兼容）
+    box.addEventListener('wheel', function (e) {
+      if (box.scrollWidth <= box.clientWidth + 1) return;
+      var raw = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (!raw) return;
+      var unit = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? box.clientWidth : 1);
+      var dx = raw * unit;
+      var max = box.scrollWidth - box.clientWidth;
+      var before = box.scrollLeft;
+      if ((dx < 0 && before <= 0) || (dx > 0 && before >= max - 0.5)) return;
+      box.scrollLeft = Math.max(0, Math.min(max, before + dx));
+      if (box.scrollLeft !== before) e.preventDefault();
+    }, { passive: false });
+    // 鼠标按住拖动（触屏交给 touch-action: pan-x 原生横滑）
+    box.addEventListener('pointerdown', function (e) {
+      noClick = false;
+      if (e.pointerType === 'touch') return;
+      if (e.button != null && e.button !== 0) return;
+      if (box.scrollWidth <= box.clientWidth + 1) return;
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, left: box.scrollLeft, moved: false };
+    });
+    box.addEventListener('pointermove', function (e) {
+      if (!drag || drag.id !== e.pointerId) return;
+      var dx = e.clientX - drag.x;
+      var dy = e.clientY - drag.y;
+      if (!drag.moved) {
+        if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+        if (Math.abs(dy) > Math.abs(dx)) { drag = null; return; }
+        drag.moved = true;
+        box.classList.add('dragging');
+        try { box.setPointerCapture(e.pointerId); } catch (err) { /* 忽略 */ }
+      }
+      e.preventDefault();
+      box.scrollLeft = drag.left - dx;
+    });
+    var endDrag = function (e) {
+      if (!drag || (e && e.pointerId != null && e.pointerId !== drag.id)) return;
+      var moved = drag.moved;
+      drag = null;
+      box.classList.remove('dragging');
+      if (moved) {
+        // 拖动松手不触发标签切换 / 删除
+        noClick = true;
+        setTimeout(function () { noClick = false; }, 0);
+      }
+    };
+    box.addEventListener('pointerup', endDrag);
+    box.addEventListener('pointercancel', endDrag);
+    box.addEventListener('click', function (e) {
+      if (!noClick) return;
+      noClick = false;
+      e.preventDefault();
+      e.stopPropagation();
+    }, true);
   }
   function bindResize(panel) {
     var handles = panel.querySelectorAll('[data-rz]');
@@ -415,6 +497,10 @@
       b.appendChild(x);
       box.appendChild(b);
     });
+    keepActiveTabVisible(box);
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(function () { keepActiveTabVisible(box); });
+    }
   }
   function renderTools() {
     var box = $('.askkit-tools');
@@ -871,6 +957,7 @@
     if (S.resize) return;
     applyWidth();
     applyHeight();
+    keepActiveTabVisible($('.askkit-tabs', S.panel));
     if (!S.panel.classList.contains('hidden')) place();
   });
   // 扩展按钮事件委托（面板只建一次）

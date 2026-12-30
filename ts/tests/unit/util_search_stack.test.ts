@@ -18,7 +18,7 @@ import {
   engineEnabled, engineKeys, modsearchEnabled,
 } from "../../apps/server/src/domain/searchEngines.ts";
 import {
-  buildSearchContext, domainAllowed, selectFacetAware, slimItems, stripHtml, stripMainHtml, tidy,
+  buildSearchContext, domainAllowed, extractHtmlText, selectFacetAware, slimItems, stripHtml, stripMainHtml, tidy,
 } from "../../apps/server/src/domain/search.ts";
 
 // ---------------- searchPlan ----------------
@@ -250,6 +250,42 @@ test("search：主内容提取剥掉导航 / 页脚模板，并优先 article/ma
   expect(out).toContain("这是正文内容");
   expect(out).not.toContain("登录 注册");
   expect(out).not.toContain("版权所有");
+});
+
+test("search：正文过短时从 meta / 内嵌状态兜底提取", () => {
+  const html = "<html><head><title>洛茶Royaltea</title><meta name=\"description\" content=\"B站游戏区UP主\"></head>"
+    + "<body><div id=\"app\">Loading...</div>"
+    + "<script>window.__INITIAL_STATE__={\"user\":{\"nickname\":\"洛茶\",\"signature\":\"B站无限期停更\"}};</script>"
+    + "</body></html>";
+  const out = extractHtmlText(html);
+  expect(out).toContain("页面标题：洛茶Royaltea");
+  expect(out).toContain("页面描述：B站游戏区UP主");
+  expect(out).toContain("洛茶");
+  expect(out).toContain("B站无限期停更");
+});
+
+test("search：JSON-LD 与 __NEXT_DATA__ 内嵌信息提取", () => {
+  const html = "<html><head><script type=\"application/ld+json\">"
+    + "{\"@type\":\"NewsArticle\",\"headline\":\"上班不要看解散\",\"description\":\"400万资金缺口\"}"
+    + "</script></head><body><div id=\"root\"></div>"
+    + "<script id=\"__NEXT_DATA__\" type=\"application/json\">"
+    + "{\"props\":{\"pageProps\":{\"title\":\"呱吉直播\",\"summary\":\"宣布停更主因\"}}}"
+    + "</script></body></html>";
+  const out = extractHtmlText(html);
+  expect(out).toContain("上班不要看解散");
+  expect(out).toContain("400万资金缺口");
+  expect(out).toContain("呱吉直播");
+  expect(out).toContain("宣布停更主因");
+});
+
+test("search：正文充足时不混入 meta / 内嵌摘要，空脚本壳不伪造正文", () => {
+  const body = "正文内容".repeat(40);
+  const html = "<html><head><title>标题</title><meta name=\"description\" content=\"不应混入的描述\"></head>"
+    + "<body><article><p>" + body + "</p></article></body></html>";
+  const out = extractHtmlText(html);
+  expect(out).toContain("正文内容");
+  expect(out).not.toContain("不应混入的描述");
+  expect(extractHtmlText("<html><body><script>var x=1</script></body></html>").trim()).toBe("");
 });
 
 test("search：域名过滤与 facet 保底选取", () => {

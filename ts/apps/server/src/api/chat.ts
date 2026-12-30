@@ -25,8 +25,8 @@ import {
   firstText, planNote, plannerBrief, plannerPlanArgs, planPrompt, planWorthy, reviewNote, reviewPrompt, routeHint, routingBlock, runAgent,
 } from "../domain/autoDelegate.ts";
 import {
-  buildAgentPrompt, capHint, hiddenToolNames, intentHint, intentHintPrompt, PROMPT_REVISION, protoBlock, searchToolGroups,
-  sessionToolUnlocked,
+  agentDynamicParts, buildAgentPrompt, capHint, hiddenToolNames, intentHint, intentHintPrompt, PROMPT_REVISION, protoBlock,
+  searchToolGroups, sessionToolUnlocked,
 } from "../domain/agent/prompt.ts";
 import {
   FORMAT_TOOLS, GIT_READ_TOOLS, GIT_WRITE_TOOLS, PREFETCH_READ_TOOLS, READ_BEFORE_WRITE,
@@ -990,9 +990,11 @@ async function runTurn(args: TurnArgs): Promise<void> {
   let reuseCtxText = "";
   if (reuseSources.length) {
     emit({ type: "search_reuse", items: reuseSources });
-    searchReady = false;               // 已沿用上次来源，本轮不再给搜索工具
+    // 不翻转 searchReady：system / 工具 schema 必须与上一轮一致，否则整段前缀缓存失效；
+    // 「沿用上一轮来源」的约束随动态尾下发即可。
     researchState.task = false;        // 闸门只在本轮确实需要联网时启用
-    reuseCtxText = buildSearchContext(content || stored || "", reuseSources);
+    reuseCtxText = buildSearchContext(content || stored || "", reuseSources)
+      + "\n（以上来源已沿用上一轮检索结果，优先直接基于这些资料回答，不必重复检索。）";
   }
   // 工具说明与 schema 同口径：否则会出现「提示词提到联网 / 工具名，但清单里没有」。
   // 工具组按本轮用户消息的关键词挂载（utility 常驻），其余靠 tool_search 解锁。
@@ -1013,9 +1015,19 @@ async function runTurn(args: TurnArgs): Promise<void> {
       agentPrompt = buildAgentPrompt(row, {
         searchReady, nativeTools: nativeAllowed, computerOn: cfg["computer_enabled"] === true, hidden: initialHidden,
         planOn: cfg["agent_plan_enabled"] !== false, acceptanceOn: cfg["agent_acceptance_enabled"] !== false,
+        deferDynamic: true,
       });
     } catch (e) {
       console.log(`[工具提示] 生成失败：${(e as Error).message}`);
+    }
+  }
+  // 项目画像 / 项目规则 / 目录树属于易变内容：不拼进 system，改随本轮动态尾下发，保住前缀缓存。
+  let agentDyn = "";
+  if (nativeAllowed) {
+    try {
+      agentDyn = agentDynamicParts(row, { nativeTools: nativeAllowed });
+    } catch {
+      agentDyn = "";
     }
   }
   let sysFixed = "";
@@ -1073,7 +1085,19 @@ async function runTurn(args: TurnArgs): Promise<void> {
   }
   // 前端上报的当前界面（功能大厅 → 模拟股市）：白名单字段压成一行贴在本轮末尾。
   const uiLine = uiContextLine(body["ui_context"], cfg["agent_hall_prompt"] !== false,);
-  const dynTail = [sysDyn, skillHint, capHint(content, cfg), routeHintText, uiLine, conflictBlock(row),
+  // `#web` 本轮指令同样贴动态尾，避免 system 在带与不带 #web 的轮次间变化。
+  let webDynText = "";
+  if (webFetchUrl) {
+    webDynText = "## 本轮已由用户指定网页（#web <url>）\n"
+      + "该页正文已作为最后一条上下文给出，直接据此回答；"
+      + "不要重复搜索同一页，确实没写在页面里的再说「页面上没有」。";
+  } else if (forceSearch) {
+    webDynText = "## 本轮已由用户指定联网（#web）\n"
+      + "本轮**必须先调用 web_search 检索**（可用 2–3 个不同角度的检索式），"
+      + "再基于检索结果回答；不要凭记忆作答，查不到就明说没查到。";
+  }
+  const dynTail = [sysDyn, agentDyn, reuseCtxText, webDynText, skillHint, capHint(content, cfg), routeHintText, uiLine,
+    conflictBlock(row),
   ].filter(Boolean).join("\n\n");
   // 动态段已移到 user 尾部，估算总量时仍算上，保持用量面板的 total 准确。
   const sysEst = [sysFixed, hookAll, dynTail, clock].filter(Boolean).join("\n\n");
@@ -1168,18 +1192,6 @@ async function runTurn(args: TurnArgs): Promise<void> {
     emit({ type: "done", stopped: true, blocks: [], tools: [], sessions: slimSessions(loadSessions(false)) });
     return;
   }
-  // `#web`：把「本轮必须联网」写进 system 末尾，避免模型凭记忆作答（对齐 Python）
-  let sysFinal = sysFull;
-  if (reuseCtxText) sysFinal += "\n\n" + reuseCtxText;
-  if (webFetchUrl) {
-    sysFinal += "\n\n## 本轮已由用户指定网页（#web <url>）\n"
-      + "该页正文已作为最后一条上下文给出，直接据此回答；"
-      + "不要重复搜索同一页，确实没写在页面里的再说「页面上没有」。";
-  } else if (forceSearch) {
-    sysFinal += "\n\n## 本轮已由用户指定联网（#web）\n"
-      + "本轮**必须先调用 web_search 检索**（可用 2–3 个不同角度的检索式），"
-      + "再基于检索结果回答；不要凭记忆作答，查不到就明说没查到。";
-  }
   // 历史附图：最近几条带图消息重新附上（默认关闭，image_history_keep > 0 才开）
   const imgKeep = nativeChatVision ? Math.max(0, intOf(cfg["image_history_keep"], 0)) : 0;
   const histImgLoader = imgKeep > 0
@@ -1191,7 +1203,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
     }
     : undefined;
   const asm0 = performance.now();
-  let messages = buildContextMessages(s, sysFinal, {
+  let messages = buildContextMessages(s, sysFull, {
     imageLoader: histImgLoader, imageKeep: imgKeep,
   });
   assembleMs = performance.now() - asm0;
@@ -1227,15 +1239,17 @@ async function runTurn(args: TurnArgs): Promise<void> {
     const pageErr = webFetchUrl.toLowerCase().startsWith("http")
       ? await publicUrlError(webFetchUrl) : "只支持 http(s) 链接";
     let pageTxt = "";
+    let pageReason = "";
     let errText = pageErr;
     if (!pageErr) {
       emit({ type: "searching", why: "web#page" });
       try {
         // 与 Python 的 fetch_text(query=content) 一致：按本轮问题挑相关段落，
         // 而不是永远取页面开头（长页面容易只剩导航）。
-        const [got] = await fetchDoc(webFetchUrl, strOf(cfg["search_fetch_reader"]) || "jina",
+        const [got, , reason] = await fetchDoc(webFetchUrl, strOf(cfg["search_fetch_reader"]) || "jina",
           20, content || "", WEB_PAGE_MAX,);
         pageTxt = got;
+        pageReason = strOf(reason).trim();
       } catch (e) {
         errText = strOf((e as Error)?.message ?? e).slice(0, 160);
       }
@@ -1250,11 +1264,12 @@ async function runTurn(args: TurnArgs): Promise<void> {
     }
     emit({
       type: "search_read", done: 1, total: 1, ok: Boolean(pageTxt), title: webFetchUrl, url: webFetchUrl,
+      ...(pageReason && !pageTxt ? { reason: pageReason.slice(0, 200) } : {}),
     });
     if (!pageTxt) {
       emit({
         type: "warn",
-        message: `读取网页失败（${errText || "正文为空"}），本轮按你的描述回答。`,
+        message: `读取网页失败（${errText || pageReason || "正文为空"}），本轮按你的描述回答。`,
       });
     }
   }
@@ -2053,8 +2068,11 @@ async function runTurn(args: TurnArgs): Promise<void> {
   const rawTrim = cfg["tool_result_trim_tokens"];
   // 默认阈值跟随模型窗口：固定 100k 在 32k/128k 窗口上要么太晚（先 400 再救）要么太早
   const trimDefault = Math.max(20000, Math.trunc(Math.max(0, limit - outCap) * 0.45));
-  const trimTokens = rawTrim === undefined || rawTrim === null
+  const rawTrimTokens = rawTrim === undefined || rawTrim === null
     ? trimDefault : Math.trunc(Number(rawTrim)) || 0;
+  // 迁移期默认 100000 是按 ~128k 窗口定的；在 5M 等大窗口上会过早折叠并改写历史中段，
+  // 让后续整段前缀缓存失效。窗口安全比例更大时自动抬到窗口相对阈值；小窗口 / 显式低阈值不变。
+  const trimTokens = rawTrimTokens === 100000 && trimDefault > rawTrimTokens ? trimDefault : rawTrimTokens;
   const rawTrimTarget = cfg["tool_result_trim_target"];
   const trimTarget = rawTrimTarget === undefined || rawTrimTarget === null
     ? 0 : Math.trunc(Number(rawTrimTarget)) || 0;

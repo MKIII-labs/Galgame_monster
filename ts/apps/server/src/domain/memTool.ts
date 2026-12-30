@@ -211,11 +211,13 @@ export function buildToolPrompt(s: Dict, opts: ScopeOptions & { parts?: boolean 
     "5. **追加写增量**：同一件事有新进展优先 append_note，写清「什么时候 / 发生了什么 / 结果如何」；"
       + "旧结论被推翻或原文写错时才 update，不要用 add 同名条目假装追加。", "6. **事件尽量连关系**：新增 / 更新事件类条目时，能在已有条目里找到目标、前置、原因或结果，"
       + "就 link 至少一条关系并写清 fact；from / to 必须已存在，要连的节点没有就先 add 再 link。", ];
-  const extra = (profileGuidance(s, scopes) + kbGuidance(scopes)).trim();
-  if (extra) lines.push("", extra);
   const dyn: string[] = [
     `本会话记忆现有 ${sessionNodes.length} 条、${sessionEdges.length} 条关系。`,
   ];
+  // 画像标题列表 / 知识库写入规则会随学习与编辑变化：放动态段，避免静态说明段每轮变短长、
+  // 导致它后面的 system 与历史无法命中前缀缓存。
+  const extra = (profileGuidance(s, scopes) + kbGuidance(scopes)).trim();
+  if (extra) dyn.push("", extra);
   if (overLimit) {
     dyn.push("",
       `## 本会话记忆需要整理（${sessionNodes.length} 条 / ${sessionEdges.length} 条关系）`,

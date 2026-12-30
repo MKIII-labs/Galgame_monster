@@ -15,9 +15,10 @@ import {
   dropUploadFiles, mimeByExt, uploadPath,
 } from "../domain/uploads.ts";
 import {
-  branchAt, cacheSessions, ensureSessionKbFields, findSession, invalidateCompression, loadSessions, markSessionDeleted,
-  mdName, mutateSession, mutateSessions, reorderSessions, resetCache, sandboxGroup, saveIndex, saveSession, saveSessions,
-  sessionMarkdown, setCurrent, slimMessageForClient, slimSessions, trimCompressMarks, trimQmarks,
+  branchAt, cacheSessions, ensureSessionKbFields, findSession, invalidateCompression, loadSession, loadSessions,
+  markSessionDeleted, mdName, mutateSession, mutateSessions, reorderSessions, resetCache, sandboxGroup, saveIndex,
+  saveSession, saveSessions, sessionMarkdown, setCurrent, slimMessageForClient, slimSessions, trimCompressMarks,
+  trimQmarks,
 } from "../domain/sessions.ts";
 import {
   listSessionTrash, purgeSessionTrash, restoreSessionFromTrash, trashSession,
@@ -408,6 +409,61 @@ route("/api/session/messages")(async (h) => {
   return jsonResponse({
       ok: true, messages: msgs.slice(start, before).map((m) => slimMessageForClient(m, slim)), from: start, before, total,
     }, 200, h.req,);
+});
+// ---- 对话大纲（全量用户提问的轻量索引，供左缘时间线 / 大纲面板快速跳转） ----
+const OUTLINE_PREVIEW_MAX = 160;
+const OUTLINE_INDEX = new Map<string, { sig: string; items: Array<{ idx: number; n: number; text: string }> }>();
+const OUTLINE_INDEX_MAX = 32;
+function outlineSig(s: Dict): string {
+  const msgs = ((s["messages"] as unknown[]) ?? []);
+  const last = msgs.length ? (msgs[msgs.length - 1] as Dict) : {};
+  return JSON.stringify([s["updated_at"] ?? null, msgs.length, String(last?.["content"] ?? "").length]);
+}
+function outlinePreview(m: Dict): string {
+  let t = String(m["content"] ?? "");
+  t = t.replace(/```[\s\S]*?```/g, " [代码] ")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "[图片]")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/[#>*`_~]/g, "")
+    .replace(/\s+/g, " ").trim();
+  if (!t && (m["images"] || m["image"])) t = "[图片]";
+  if (!t && m["doc"]) {
+    const doc = m["doc"];
+    const name = doc && typeof doc === "object" && !Array.isArray(doc)
+      ? String((doc as Dict)["name"] ?? "") : "";
+    t = "[附件] " + name;
+  }
+  return (t || "（空消息）").slice(0, OUTLINE_PREVIEW_MAX);
+}
+function outlineItems(s: Dict): Array<{ idx: number; n: number; text: string }> {
+  const sid = String(s["id"] ?? "");
+  const sig = outlineSig(s);
+  const hit = OUTLINE_INDEX.get(sid);
+  if (hit && hit.sig === sig) return hit.items;
+  const msgs = ((s["messages"] as unknown[]) ?? []);
+  const items: Array<{ idx: number; n: number; text: string }> = [];
+  msgs.forEach((m, idx) => {
+    if (!m || typeof m !== "object" || Array.isArray(m)) return;
+    const row = m as Dict;
+    if (String(row["role"] ?? "") !== "user") return;
+    items.push({ idx, n: items.length + 1, text: outlinePreview(row) });
+  });
+  OUTLINE_INDEX.set(sid, { sig, items });
+  while (OUTLINE_INDEX.size > OUTLINE_INDEX_MAX) {
+    const first = OUTLINE_INDEX.keys().next().value;
+    if (first === undefined) break;
+    OUTLINE_INDEX.delete(first);
+  }
+  return items;
+}
+route("/api/session/outline")(async (h) => {
+  const body = await h.body();
+  const sid = String(body["session_id"] ?? "");
+  const s = loadSession(sid, false);
+  if (!s) return jsonResponse({ ok: false, error: "not found" }, 404, h.req);
+  const row = s as unknown as Dict;
+  const msgs = ((row["messages"] as unknown[]) ?? []);
+  return jsonResponse({ ok: true, total: msgs.length, items: outlineItems(row) }, 200, h.req);
 });
 // ---- 会话搜索（对齐 _api_session_search 与其进程内索引） ----
 interface SearchRow {
