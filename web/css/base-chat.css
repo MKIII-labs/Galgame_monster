@@ -818,7 +818,7 @@ html[data-theme="dark"][data-contrast="high"] .avatar::before { background: line
 /* ---------------- 联网搜索结果侧栏（点击「搜索到 N 个网页」展开） ---------------- */
 .search-panel {
   position: fixed;
-  top: calc(var(--tb-h, 0px) + 48px);
+  top: var(--topbar-h);
   right: 0; bottom: 0;
   width: min(340px, 92vw);
   display: flex; flex-direction: column;
@@ -856,17 +856,17 @@ html[data-theme="dark"][data-contrast="high"] .avatar::before { background: line
 .search-result-snippet:empty { display: none; }
 .search-panel-empty { padding: 28px 12px; text-align: center; font-size: var(--fs-xs); color: var(--text-dim); }
 @media (max-width: 640px) {
-  .search-panel { top: calc(var(--tb-h, 0px) + 44px); width: 100%; }
+  .search-panel { top: 44px; width: 100%; }
 }
 /* 宽屏：侧栏停靠在主区右侧（与检查器并列，挤压聊天区），不再盖住检查器 */
 @media (min-width: 1201px) {
-  .search-panel { position: relative; top: auto; right: auto; bottom: auto; width: 0; flex: 0 0 0; min-width: 0; margin-top: 48px; border-left: 0; box-shadow: none; transform: none; opacity: 1; visibility: hidden; pointer-events: none; overflow: hidden; transition: flex-basis var(--t) var(--ease), width var(--t) var(--ease), visibility var(--t-instant) linear var(--t); }
+  .search-panel { position: relative; top: auto; right: auto; bottom: auto; width: 0; flex: 0 0 0; min-width: 0; margin-top: var(--topbar-h); border-left: 0; box-shadow: none; transform: none; opacity: 1; visibility: hidden; pointer-events: none; overflow: hidden; transition: flex-basis var(--t) var(--ease), width var(--t) var(--ease), visibility var(--t-instant) linear var(--t); }
   .search-panel.open { width: 340px; flex: 0 0 340px; border-left: 1px solid var(--border); visibility: visible; pointer-events: auto; transition: flex-basis var(--t) var(--ease), width var(--t) var(--ease); }
 }
 /* 笔记停靠时：搜索面板让到笔记左侧，否则会被 z-index 更高的笔记盖住 */
 html.notes-docked .search-panel { right: var(--note-dock-w, 420px); }
 @media (min-width: 1201px) {
-  html.notes-docked .search-panel { position: fixed; top: calc(var(--tb-h, 0px) + 48px); bottom: 0; width: 0; flex: none; margin-top: 0; border-left: 0; box-shadow: none; transform: none; opacity: 1; visibility: hidden; pointer-events: none; overflow: hidden; transition: width var(--t) var(--ease), visibility var(--t-instant) linear var(--t); }
+  html.notes-docked .search-panel { position: fixed; top: var(--topbar-h); bottom: 0; width: 0; flex: none; margin-top: 0; border-left: 0; box-shadow: none; transform: none; opacity: 1; visibility: hidden; pointer-events: none; overflow: hidden; transition: width var(--t) var(--ease), visibility var(--t-instant) linear var(--t); }
   html.notes-docked .search-panel.open { width: min(340px, 40vw); visibility: visible; pointer-events: auto; border-left: 1px solid var(--border); box-shadow: var(--shadow-lg); transition: width var(--t) var(--ease); }
 }
 /* 代码块 */
@@ -947,9 +947,9 @@ html.notes-docked .search-panel { right: var(--note-dock-w, 420px); }
 /* 首页空态：氛围层直接铺到对话区顶部，避免 #chat 的 32px 顶内边距露成白缝。
    内容本身仍保留原来的 32px 上边距，位置与改动前一致。 */
 #chat:has(> #empty) { padding-top: 0; }
-#chat:has(> #empty) .empty.nh { padding-top: calc(clamp(28px, 6vh, 64px) + var(--sp-8)); }
+#chat:has(> #empty) .empty.nh { padding-top: calc(var(--topbar-h) + clamp(28px, 6vh, 64px) + var(--sp-8)); }
 @media (max-width: 900px) {
-  #chat:has(> #empty) .empty.nh { padding-top: calc(24px + var(--sp-8)); }
+  #chat:has(> #empty) .empty.nh { padding-top: calc(var(--topbar-h) + 24px + var(--sp-8)); }
 }
 /* ---------------- 今日概览（检查器「今日」页签） ---------------- */
 /* 侧栏常开：去掉折叠条的外框与限高，三栏改成纵向单列 */
@@ -1197,7 +1197,7 @@ body.has-run-sheet #main { view-transition-name: none; }
 .run-phases .phase-summary.review-summary { padding: 1px 7px; border-radius: var(--radius-pill); background: var(--ok-soft); border: 1px solid var(--ok-line); color: var(--ok); }
 .run-phases .phase-summary.review-summary.fail { background: var(--danger-soft); border-color: var(--danger-line); color: var(--danger); }
 /* L3 证据与产物：已由 Run Footer 的 C 区承载（样式见 css/run-footer.css） */
-/* 交互卡（提问 / 审批 / 计划审批）：置顶、默认展开、不进入过程 */
+/* 置顶交互卡（审批 / 计划审批）：默认展开、不进入过程；提问卡内联在正文流里，不走这里 */
 .content-wrap > .interaction-pin { border-left: 3px solid var(--accent); background: var(--surface-3, var(--bg-elevated)); box-shadow: var(--shadow-md); margin: 0 0 10px; }
 .content-wrap > .interaction-pin + .interaction-pin { margin-top: 0; }
 /* 单焦点：待操作的最新交互卡保持强调；其余置顶卡降级为次要样式，仍展开不折叠 */

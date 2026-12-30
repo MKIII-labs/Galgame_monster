@@ -1,6 +1,18 @@
 /* ---- 模式切换 ---- */
 /* 顶层切换只做轻量淡入（不再快照 #main）；IDE 首次进入先给编辑器骨架，
    避免等 Monaco 时白屏。 */
+/* IDE 重脚本按需加载：首屏只保留内核 / 审阅 / 编辑器基础，进入 IDE 前再拉 ide 组。 */
+let ideGroupReady = false;
+let _uiModeSeq = 0;
+function ensureIdeGroup() {
+  if (ideGroupReady || typeof window.gmLoadGroup !== 'function') return Promise.resolve();
+  if (!ensureIdeGroup._p) {
+    ensureIdeGroup._p = window.gmLoadGroup('ide')
+      .catch((e) => { console.warn('[IDE] 脚本加载失败', e); })
+      .then(() => { ideGroupReady = true; ensureIdeGroup._p = null; });
+  }
+  return ensureIdeGroup._p;
+}
 /* 非首屏面板的惰性挂载：HTML 里先放在 <template id="tpl-xxx">，首次进入再 clone。
    这样首屏少解析一批隐藏 DOM；挂载时机在模式切换前，绑定逻辑（workBind 等）照常执行。 */
 function ensurePanelMounted(id) {
@@ -141,19 +153,19 @@ function ideSetActiveGroup(gid) {
   state.ideActiveGroup = gid;
   if (typeof rcSetGroup === 'function') rcSetGroup(gid);
   $$('.ide-pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === gid));
-  renderIdeTabs();
+  if (typeof renderIdeTabs === 'function') renderIdeTabs();
   ideRenderCrumbs(g.open);
   ideUpdateStatus();
-  ideSyncTreeActive();
+  if (typeof ideSyncTreeActive === 'function') ideSyncTreeActive();
   ideUpdateDiffBtn();
   ideUpdateActiveButtons(g.open);
   // 该分组上次选中的是 Markdown 预览标签：把预览节点搬回来并重画
-  if (changed && g.md && g.mdActive) ideMdShowContent(g.id);
+  if (changed && g.md && g.mdActive && typeof ideMdShowContent === 'function') ideMdShowContent(g.id);
   ideWelcomeVisible(g.view === 'editor' && !g.open);
   if (changed && g.open) ideIntelOnOpen(g.open);
   if (typeof idePreviewOnGroupActivated === 'function') { try { idePreviewOnGroupActivated(gid); } catch (e) { /* 忽略 */ } }
   if (typeof ideLayoutSyncGroupActions === 'function') { try { ideLayoutSyncGroupActions(); } catch (e) { /* 忽略 */ } }
-  ideBrowserSyncBounds();
+  if (typeof ideBrowserSyncBounds === 'function') ideBrowserSyncBounds();
 }
 /* 运行 / Markdown 预览按钮只跟「当前分组」的文件走 */
 function ideUpdateActiveButtons(rel) {
@@ -188,7 +200,7 @@ function applyUiMode(mode) {
   // （1440×900，Edge/Chromium；IDE 面板更重），直接切换 + 淡入约 22ms。
   // gmPageTransition 仍留给大厅 / 工作台的内部页面切换。
   applyUiModeNow(m);
-  ideBrowserSyncBounds();
+  if (typeof ideBrowserSyncBounds === 'function') ideBrowserSyncBounds();
   if (prev && prev !== m) {
     if (typeof gmPageIn === 'function') gmPageIn(fb);
   }
@@ -647,17 +659,18 @@ function ideApplyGroupView(gid) {
   });
   const host = wrap.querySelector('.ide-editor-area');
   if (host) host.classList.toggle('hidden', kind !== 'editor');
-  ideBrowserSyncBounds(); ideSyncSurface();
+  if (typeof ideBrowserSyncBounds === 'function') ideBrowserSyncBounds();
+  if (typeof ideSyncSurface === 'function') ideSyncSurface();
 }
 function ideShowView(kind) {
   const g = ideGroup();
   g.view = kind;
   // 预览标签保留在标签栏，但内容让位给独占视图（vs Code 的预览标签也能随时切回）
-  if (kind !== 'editor' && g.mdActive) ideMdHideContent(g.id);
+  if (kind !== 'editor' && g.mdActive && typeof ideMdHideContent === 'function') ideMdHideContent(g.id);
   if (kind !== 'editor') ideAdoptRichNode(kind);
   ideApplyGroupView(g.id);
   ideWelcomeVisible(kind === 'editor' && !g.open);
-  ideBrowserSyncBounds();
+  if (typeof ideBrowserSyncBounds === 'function') ideBrowserSyncBounds();
   if (window.GMIDE && GMIDE.preview && typeof GMIDE.preview.onViewChange === 'function') {
     GMIDE.preview.onViewChange(g.id, kind);
   }
@@ -1665,14 +1678,14 @@ function resetIdeForSession() {
     const w = ideGroupWrap(k);
     if (w) w.classList.remove('md-full');
   });
-  if (state.ideSplit) ideSplitToggle(false);
+  if (state.ideSplit && typeof ideSplitToggle === 'function') ideSplitToggle(false);
   state.ideActiveGroup = 'left';
   state.ideDir = '';
   state.ideChanged.clear();
   state.ideGitMarks = {};
   state.ideGitDirs = {};
   state.ideDiffs = {};
-  ideExpanded.clear();
+  if (typeof ideExpanded !== 'undefined') ideExpanded.clear();
   state.ideTreeCache = new Map();
   state.ideTreeRev = 0;
   state.ideFileIndexCache = null;
@@ -1687,9 +1700,9 @@ function resetIdeForSession() {
   }
   ideShowView('editor');
   const t = $('#ide-text'); if (t) t.value = '';
-  renderIdeTabs();
+  if (typeof renderIdeTabs === 'function') renderIdeTabs();
   ideUpdateStatus();
-  if (state.uiMode === 'ide') loadIdeTree();
+  if (state.uiMode === 'ide' && typeof loadIdeTree === 'function') loadIdeTree();
   if (typeof ideTermResetForSession === 'function') ideTermResetForSession();
   // 换会话：输入框上方的待审阅提示跟着切到新会话（有遗留改动就继续显示）；
   // 已卸载消息里的改动卡顺手清掉（下次写入 / 收尾会重建）。
@@ -1980,6 +1993,9 @@ async function ideWatchTick() {
 }
 async function setUiMode(mode) {
   const target = (mode === 'ide' || mode === 'hall' || mode === 'work' || mode === 'plugins') ? mode : 'solo';
+  const seq = ++_uiModeSeq;
+  if (target === 'ide' && !ideGroupReady) await ensureIdeGroup();
+  if (seq !== _uiModeSeq) return;
   applyUiMode(target);
   // /api/config 是增量合并：只提交 ui_mode，避免整份配置里某个无关字段校验失败
   // 把这次切换一起打回（那样就只剩 localStorage，服务端首帧注入会读到旧模式）。
@@ -4381,7 +4397,10 @@ async function ideAnnoAdd() {
   const s = sel.startLineNumber;
   const e = sel.endLineNumber;
   const quote = String(model.getValueInRange(sel) || '').trim().slice(0, 400);
-  const comment = window.prompt('批注内容（留空 = 只做行高亮）：', '');
+  // Electron 不支持 window.prompt：统一走应用内输入框
+  const comment = (typeof appPrompt === 'function')
+    ? await appPrompt('批注内容（留空 = 只做行高亮）', '')
+    : (() => { try { return window.prompt('批注内容（留空 = 只做行高亮）：', ''); } catch (e) { return null; } })();
   if (comment === null) return;
   const txt = String(comment || '').trim();
   if (!txt && !quote) return toast('没有可批注的内容');

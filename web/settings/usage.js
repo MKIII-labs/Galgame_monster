@@ -213,8 +213,14 @@ function renderUsage(data) {
 // 横轴标签：日模式只留「月-日」，月模式保留完整「年-月」（跨年时不能省）
 const usageAxisLabel = (mode, k) => (mode === 'month' ? String(k) : String(k).slice(5));
 function usageAxisColors() {
+  // 图表颜色跟设计系统 token 走，深浅 / 高对比主题切换时自动一致
+  const cs = getComputedStyle(document.documentElement);
+  const pick = (name, fallback) => (cs.getPropertyValue(name) || '').trim() || fallback;
   const dark = isDarkTheme();
-  return { axis: dark ? '#a3a3ad' : '#6b6b76', line: dark ? '#333336' : '#e6e6ea' };
+  return {
+    axis: pick('--text-mute', dark ? '#8b93a3' : '#666e7b'),
+    line: pick('--border', dark ? 'rgba(255,255,255,.12)' : 'rgba(15,23,42,.12)'),
+  };
 }
 function drawUsageChart(data) {
   const el = $('#usage-chart');
@@ -224,8 +230,12 @@ function drawUsageChart(data) {
     el.innerHTML = '<p class="usage-empty">图表库未加载（ECharts 未能加载），下方表格仍可查看明细。</p>';
     return;
   }
-  el.innerHTML = '';
   if (usageChart) { usageChart.dispose(); usageChart = null; }
+  if (!models.length) {
+    el.innerHTML = '<p class="usage-empty">该时间段暂无用量数据</p>';
+    return;
+  }
+  el.innerHTML = '';
   const c = usageAxisColors();
   usageChart = echarts.init(el);
   usageChart.setOption({
@@ -264,8 +274,13 @@ function drawUsageBars(data) {
     return;
   }
   const daily = data.daily || [];
-  el.innerHTML = '';
   if (usageBars) { usageBars.dispose(); usageBars = null; }
+  const hasBars = daily.some((r) => (Number(r.prompt) || 0) + (Number(r.completion) || 0) + (Number(r.calls) || 0) > 0);
+  if (!hasBars) {
+    el.innerHTML = '<p class="usage-empty">该时间段暂无用量数据</p>';
+    return;
+  }
+  el.innerHTML = '';
   const c = usageAxisColors();
   const axisNum = (v) => (v >= 1e8 ? (v / 1e8).toFixed(1) + '亿'
     : v >= 1e4 ? (v / 1e4).toFixed(v >= 1e5 ? 0 : 1) + '万' : v);

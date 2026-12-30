@@ -856,6 +856,7 @@ function kbRenderNodeList() {
   const updNodes = new Set((ch && ch.node_update) || []);
   box.innerHTML = list.map((n) => {
     const kind = kbKindOf(n);
+    const nodeTitle = String(n.title || '(无标题)');
     const cls = ['kb-node-row'];
     if (n.id === state.kbSelNode) cls.push('active');
     if (addNodes.has(n.id)) cls.push('is-new');
@@ -866,7 +867,7 @@ function kbRenderNodeList() {
     return '<div class="' + cls.join(' ') + '" data-id="' + escapeHtml(String(n.id)) +
       '" title="' + escapeHtml(String(n.content || '').slice(0, 160)) + '">' +
       '<span class="kb-kind k-' + kind + '">' + kbKindLabel(kind) + '</span>' +
-      '<div class="kb-node-main"><b>' + (n.star ? '★ ' : '') + escapeHtml(String(n.title || '(无标题)')) + '</b>' +
+      '<div class="kb-node-main"><b title="' + escapeHtml(nodeTitle) + '">' + (n.star ? '★ ' : '') + escapeHtml(nodeTitle) + '</b>' +
       '<span class="kb-node-sub">' + (n.locked ? '锁定 · ' : '') + kbFmtWhen(n.updated_at || n.created_at) + '</span></div>' +
       (tags ? '<span class="kb-node-tags">' + tags + '</span>' : '') + '</div>';
   }).join('');

@@ -326,11 +326,18 @@ function ideSyncSurface() {
   const tb = w && w.parentElement ? w.parentElement.querySelector('.ide-tabsbar') : null;
   const mdCtx = $('#ide-md-ctx');
   if (tb && mdCtx && mdCtx.parentElement !== tb) tb.appendChild(mdCtx);
-  // Phase 2/3：统一 Editor Header —— 浏览器工具条常驻当前分组 tabsbar（仅 browser 表面显示），PDF 条按需并入
+  // 浏览器工具条：标签栏下方独立一行（仅 browser 表面显示）；不再挤进 35px 的 tabsbar
   const brCtx = $('#ide-browser-ctx');
-  if (brCtx) {
-    if (tb && brCtx.parentElement !== tb) tb.appendChild(brCtx);
-    brCtx.classList.toggle('hidden', s !== 'browser');
+  if (brCtx && tb) {
+    let brBar = tb.nextElementSibling;
+    if (!brBar || !brBar.classList || !brBar.classList.contains('ide-browser-bar')) {
+      brBar = document.createElement('div');
+      brBar.className = 'ide-browser-bar hidden';
+      tb.insertAdjacentElement('afterend', brBar);
+    }
+    document.querySelectorAll('.ide-browser-bar').forEach((b) => { if (b !== brBar) b.classList.add('hidden'); });
+    if (brCtx.parentElement !== brBar) brBar.appendChild(brCtx);
+    brBar.classList.toggle('hidden', s !== 'browser');
   }
   // Phase 4B2b/4C：每个分组自己的阅读器顶栏并入本组 tabsbar（任意分组互不搬运）
   Object.keys(ideGroupsInit()).forEach((gid) => {

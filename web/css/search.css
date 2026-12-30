@@ -82,7 +82,7 @@
 .msg-quotes blockquote { margin: 6px 0 0; padding: 2px 0 2px 8px; border-left: 2px solid var(--border-strong); color: var(--text); font-size: var(--fs-sm); line-height: var(--lh-snug); max-height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
 .msg-quote-label { display: block; margin-bottom: 2px; color: var(--text-dim); font-size: var(--fs-2xs); }
 /* 对话内查找条 */
-.find-bar { position: absolute; top: 10px; right: 18px; z-index: 30; display: flex; align-items: center; gap: 4px; padding: 4px 6px; border-radius: var(--radius-pill); background: var(--bg); border: 1px solid var(--border-strong); box-shadow: var(--shadow); }
+.find-bar { position: absolute; top: calc(var(--topbar-h) + 10px); right: 18px; z-index: 30; display: flex; align-items: center; gap: 4px; padding: 4px 6px; border-radius: var(--radius-pill); background: var(--bg); border: 1px solid var(--border-strong); box-shadow: var(--shadow); }
 .find-bar.hidden { display: none; }
 .find-input { width: 180px; padding: 4px 10px; font-size: var(--fs-sm); background: var(--bg-input); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-pill); }
 .find-count { font-size: var(--fs-xs); color: var(--text-dim); min-width: 48px; text-align: center; }

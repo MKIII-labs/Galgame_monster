@@ -714,7 +714,7 @@ web/chat.js buildPlanCard / planFill：进度条、步骤状态、verify/ref/acc
 
 - `web/index.html`：
   - `<head>` 内联脚本先恢复主题、侧栏折叠与 `data-ui-mode`；CSS 顺序：`tokens → base-* → ide → ui → shell → home`，highlight/KaTeX 异步；
-  - `<body>`：`#titlebar`（Electron 窗口栏）→ `#app`（`#app-rail` + `#mode-switch` + `#sidebar` 会话列表 + `#app-body` 的 `#app-topbar` 与 `#main`）；`#main` 含各模式面板（`#ide-panel`、`#hall-panel`、`#work-panel`、`#plugins-panel`、`.chat-col`）和弹窗（`#modal` 设置、`#kb-modal`、`#notes-modal`、`#trajectory-modal`）；
+  - `<body>`：`#app`（`#app-rail` + `#mode-switch` + `#sidebar` 会话列表 + `#app-body` 的 `#app-topbar` 与 `#main`）；Electron 壳下窗口最小化 / 最大化 / 关闭按钮并入 `#app-topbar` 右侧（不再单独占一条标题栏）；`#main` 含各模式面板（`#ide-panel`、`#hall-panel`、`#work-panel`、`#plugins-panel`、`.chat-col`）和弹窗（`#modal` 设置、`#kb-modal`、`#notes-modal`、`#trajectory-modal`）；
   - IDE / 工作台等大面板内容放在 `<template id="tpl-...">`，首次进入时由 `ensurePanelMounted()` 克隆进真实 DOM 并派发 `gm:panel-mounted`；
   - 页面内嵌 SVG 图标 sprite（`currentColor` 跟随主题）。
 - **首屏脚本顺序**（`defer`，共享全局作用域）：

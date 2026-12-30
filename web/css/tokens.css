@@ -90,7 +90,7 @@ html { font-synthesis: none; }
   --z-modal: 50;            /* 弹窗遮罩 */
   --z-pop: 60;              /* 浮在页面上的面板 / 悬浮按钮 / 输入弹窗 */
   --z-tip: 70;              /* 悬停提示 */
-  --z-cover: 80;            /* 页内全屏覆盖层（工作台 / 道场 / Electron 标题栏） */
+  --z-cover: 80;            /* 页内全屏覆盖层（工作台 / 道场 / Electron 顶栏） */
   --z-cover-2: 85;
   --z-lightbox: 90;         /* 图片查看 / 轨迹浮层 */
   --z-lightbox-2: 95;

@@ -554,7 +554,12 @@
     const tab = browserActiveTab();
     const hasTab = !!tab;
     const topBtn = $id('btn-browser');
-    if (topBtn) topBtn.classList.toggle('active', browserVisibleInDom());
+    if (topBtn) {
+      const shown = browserVisibleInDom();
+      topBtn.classList.toggle('active', shown);
+      topBtn.setAttribute('aria-pressed', shown ? 'true' : 'false');
+      topBtn.title = shown ? '内置浏览器（已打开，点击收起）' : '内置浏览器';
+    }
     const pick = $id('ide-preview-pick');
     if (pick) {
       pick.disabled = !api || !hasTab;

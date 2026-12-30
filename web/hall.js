@@ -304,6 +304,7 @@ function hallCardEl(f) {
   } catch (e) {
     meta.textContent = '';
   }
+  if (meta.textContent) meta.title = meta.textContent;
   const go = document.createElement('button');
   go.type = 'button';
   go.className = 'hall-card-go';

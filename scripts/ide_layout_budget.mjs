@@ -4,11 +4,11 @@
  * 做三件事：
  *   1) 用 headless Edge/Chrome 打开隔离的 IDE 会话，测量五种表面（file / md / browser / pdf / diff）
  *      的顶部可见条带、累计高度、各条带 rect、可见页签行 / tablist 数量，并检查 Phase 1/2/3 的
- *      面包屑开关 / MD 跨组预览实时刷新与上下文动作 / 浏览器页面下拉 / 审阅条与浏览器、PDF 条挂在 tabsbar；
+ *      面包屑开关 / MD 跨组预览实时刷新与上下文动作 / 浏览器页面下拉 / 浏览器工具条独立一行、审阅条与 PDF 条挂在 tabsbar；
  *   2) 同一表面在 1440 / 1024 / 720 / 520 / 390 五种宽度下的 header 溢出、页面横向溢出、
  *      header 高度恒定、单一 tablist 与 header 可访问性（名称 / ≥24px 命中区）；
  *   3) 验证命令面板在对话列展开 / 折叠 / 改宽 / 分屏时相对视口居中、fixed 定位、不压左侧栏。
- * 默认阶段为 phase2（Phase 2/3 后五种表面均 2 层 ≤ 90px）；--phase phase1 与 phase2 同目标
+ * 默认阶段为 phase2（file/md/pdf/diff 2 层 ≤ 90px；浏览器工具条独立一行后 browser 为 3 层 ≤ 130px）；--phase phase1 与 phase2 同目标
  * （Phase 1 的历史目标已被 Phase 2 取代）；--phase phase0 仅保留旧的 3–5 层基线作对照。
  * --shots 额外输出浅/深色 × 1440/1024/390 × 五种表面截图到 data/eval/ide-ux/layout-shots/。
  *
@@ -152,9 +152,9 @@ const EXPECTED = {
   },
   browser: {
     phase0: { surface: 'browser', layers: 5, maxHeight: 195, maxTabRows: 2 },
-    // Phase 2 已把浏览器工具条并入 tabsbar：phase1/phase2 都按 2 层 ≤ 90px 验收
-    phase1: { surface: 'browser', layers: 2, maxHeight: 90, maxTabRows: 1 },
-    phase2: { surface: 'browser', layers: 2, maxHeight: 90, maxTabRows: 1 },
+    // 浏览器工具条独立一行（tabsbar 下方）：应用顶栏 + 标签栏 + 工具条共 3 层 ≤ 130px
+    phase1: { surface: 'browser', layers: 3, maxHeight: 130, maxTabRows: 1 },
+    phase2: { surface: 'browser', layers: 3, maxHeight: 130, maxTabRows: 1 },
   },
   pdf: {
     phase0: { surface: 'pdf', layers: 3, maxHeight: 140, maxTabRows: 1 },
@@ -189,6 +189,7 @@ const MEASURE_EXPR = `(() => {
   const defs = [
     ['topbar', '#app-topbar', 1],
     ['tabsbar', '#ide-panel .ide-tabsbar', 1],
+    ['browser-bar', '#ide-panel .ide-browser-bar', 1],
     ['crumbs', '#ide-panel .ide-crumbs', 1],
     ['review-bar', '.review-bar', 1],
     ['rd-bar', '.rd-bar', 1],
@@ -236,6 +237,7 @@ const MEASURE_EXPR = `(() => {
       crumbsVisible: vis(crumbs),
       mdCtxVisible: vis(mdCtx),
       browserCtxInTabsbar: !!(vis(brCtx) && brCtx.parentElement && brCtx.parentElement.closest && brCtx.parentElement.closest('.ide-tabsbar')),
+      browserCtxInBar: !!(vis(brCtx) && brCtx.parentElement && brCtx.parentElement.closest && brCtx.parentElement.closest('.ide-browser-bar')),
       legacyDomExists: !!document.querySelector('.ide-md-head, .ide-preview-tabsbar, .ide-preview-bar'),
       reviewBarInTabsbar: !!(reviewBar && reviewBar.parentElement && reviewBar.parentElement.closest && reviewBar.parentElement.closest('.ide-tabsbar')),
       rdBarInTabsbar: !!(rdBar && rdBar.parentElement && rdBar.parentElement.closest && rdBar.parentElement.closest('.ide-tabsbar')),
@@ -931,8 +933,8 @@ async function main() {
     checks.crumbs_default_hidden = !!(result.crumbsToggle && result.crumbsToggle.exists && result.crumbsToggle.before === false && result.crumbsToggle.on && result.crumbsToggle.off && result.crumbsToggle.height === 24);
     checks.md_ctx_visible = !!(result.surfaces.md && result.surfaces.md.extras.mdCtxVisible && !result.surfaces.md.extras.crumbsVisible && !result.surfaces.md.extras.legacyDomExists);
     checks.browser_single_bar = !!(result.surfaces.browser && !result.surfaces.browser.extras.legacyDomExists && result.browserPagesMenu && result.browserPagesMenu.opened && result.browserPagesMenu.closed && result.browserPagesMenu.hasNewtab);
-    checks.browser_bar_in_tabsbar = !!(result.surfaces.browser && result.surfaces.browser.extras.browserCtxInTabsbar && !result.surfaces.browser.extras.crumbsVisible
-      && ['file', 'md', 'pdf', 'diff'].every((k) => result.surfaces[k] && result.surfaces[k].extras.browserCtxInTabsbar === false));
+    checks.browser_bar_below_tabsbar = !!(result.surfaces.browser && result.surfaces.browser.extras.browserCtxInBar && !result.surfaces.browser.extras.browserCtxInTabsbar && !result.surfaces.browser.extras.crumbsVisible
+      && ['file', 'md', 'pdf', 'diff'].every((k) => result.surfaces[k] && result.surfaces[k].extras.browserCtxInBar === false && result.surfaces[k].extras.browserCtxInTabsbar === false));
     checks.pdf_bar_in_tabsbar = !!(result.surfaces.pdf && result.surfaces.pdf.extras.rdBarInTabsbar && !result.surfaces.pdf.extras.crumbsVisible);
     checks.single_tablist = ['file', 'md', 'browser', 'pdf', 'diff'].every((k) => result.surfaces[k] && result.surfaces[k].tablists <= 1);
     checks.header_no_overflow = ['file', 'md', 'browser', 'pdf', 'diff'].every((k) => result.surfaces[k] && result.surfaces[k].headerOverflow === false);

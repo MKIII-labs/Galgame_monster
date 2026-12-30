@@ -77,6 +77,7 @@
       pane.dataset.pane = gid;
       const s = String(gid).replace(/[^a-zA-Z0-9_-]/g, '') || 'g';
       pane.innerHTML = '<div class="ide-tabsbar"><div id="ide-tabs-' + s + '" class="ide-tabs" role="tablist" aria-label="编辑器标签"></div></div>'
+        + '<div class="ide-browser-bar hidden"></div>'
         + '<div id="ide-crumbs-' + s + '" class="ide-crumbs hidden"></div>'
         + '<div class="ide-editor-wrap" data-pane-wrap="' + s + '"><div id="ide-editor-' + s + '" class="ide-editor-area"></div></div>';
       const host = document.getElementById('ide-editors') || document.getElementById('ide-panel');

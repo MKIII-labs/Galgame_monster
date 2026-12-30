@@ -7,9 +7,9 @@
    颜色全部走 tokens.css，明暗主题自动跟随。
    ============================================================ */
 #kb-modal.modal.kb-ws { padding: 0; background: var(--bg); align-items: stretch; justify-content: stretch; }
-/* Electron 自绘标题栏在模态框之上（z-index 80 vs 50）：
-   全屏工作区要从标题栏下方开始，否则顶部工具条会被盖住。 */
-html.electron #kb-modal.modal { top: var(--tb-h); }
+/* Electron 顶栏在模态框之上（z-index 80 vs 50）：
+   全屏工作区要从顶栏下方开始，否则顶部工具条会被盖住。 */
+html.electron #kb-modal.modal { top: 0; padding-top: var(--topbar-h); }
 #kb-modal .kb-shell { width: 100%; height: 100%; display: flex; flex-direction: column; background: var(--bg); }
 /* ---------------- 顶栏 ---------------- */
 #kb-modal .kb-top { flex: none; height: 52px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--border); background: var(--bg-side); }

@@ -1,7 +1,7 @@
 // Galgame_monster 的 Electron 窗口壳。
 //
 // 它只做一件事：给现有的 Web 界面套一个「没有系统标题栏」的原生窗口。
-// 顶栏（应用名 + 最小化 / 最大化 / 关闭）由网页里的 #titlebar 自绘，
+// 最小化 / 最大化 / 关闭按钮由网页应用顶栏（#app-topbar）自绘，
 // 通过 preload 暴露的 window.gmWin 调用这里的 IPC。
 // 业务逻辑、页面、后端服务都不在这里改动。
 const { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, session, shell } = require('electron');
@@ -436,7 +436,7 @@ function createWindow() {
     minWidth: 1024,
     minHeight: 640,
     icon: ICON,
-    frame: false,              // 无系统标题栏：由页面里的 #titlebar 顶上
+    frame: false,              // 无系统标题栏：窗口控制并入页面 #app-topbar
     show: false,               // ready-to-show 再显示，避免白屏闪一下
     backgroundColor: '#ffffff',
     webPreferences: {

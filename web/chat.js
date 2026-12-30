@@ -982,6 +982,14 @@ function bindSessionSearch() {
   const input = $('#ss-input');
   if ($('#ss-close')) $('#ss-close').onclick = () => ssClose();
   if (modal) modal.addEventListener('click', (e) => { if (e.target === modal) ssClose(); });
+  // Esc 在整个弹层范围内都生效：焦点不在输入框（如点过结果 / 遮罩）时也能关闭
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const m = $('#session-search-modal');
+    if (!m || m.classList.contains('hidden')) return;
+    e.preventDefault();
+    ssClose();
+  });
   if (input) {
     input.setAttribute('aria-controls', 'ss-results');
     input.setAttribute('aria-autocomplete', 'list');
@@ -991,8 +999,7 @@ function bindSessionSearch() {
       ssState.timer = setTimeout(() => ssFetch(v), 180);
     });
     input.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); ssClose(); }
-      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         if (!ssState.items.length) return;
         e.preventDefault();
         ssSelect(ssState.sel + (e.key === 'ArrowDown' ? 1 : -1), true);
@@ -1123,9 +1130,14 @@ function setupFindBar() {
 function updateStatusLine() {
   const c = state.config || {};
   const p = state.profile || {};
+  const el = $('#status-line');
+  if (!el) return;
   const tag = (v) => (v && String(v).trim() ? '已配置' : '未配置');
-  $('#status-line').innerHTML = '聊天 API：' + tag(c.chat_api_key) + ' · 图像 API：' + tag(c.vision_api_key) +
-    ' · AI 记录画像：' + (p.auto_learn_enabled ? '开启' : '关闭');
+  const text = '聊天 API：' + tag(c.chat_api_key) + ' · 图像 API：' + tag(c.vision_api_key)
+    + ' · AI 记录画像：' + (p.auto_learn_enabled ? '开启' : '关闭');
+  el.innerHTML = text;
+  el.title = text;
+  el.setAttribute('aria-label', text);
 }
 /* ---------------- 上下文容量圆环 ---------------- */
 const ctxRemind = { session: null, fired: {} };   // 每会话已触发的提醒档位（10 / 5）
@@ -3793,7 +3805,7 @@ function toolArgHtml(name, args) {
 async function openToolPath(path) {
   if (!path) return;
   const rel = String(path).replace(/\\/g, '/');
-  setUiMode('ide');
+  await setUiMode('ide');
   await openIdeFile(rel);
 }
 /* ---------------- 正文里的路径：双击在 IDE 打开 ----------------
@@ -4815,7 +4827,8 @@ function releaseInteractionFocus(card) {
   const wrap = card.closest('.content-wrap');
   if (wrap) refreshInteractionFocus(wrap);
 }
-/* 交互卡（提问 / 审批 / 计划审批）：置顶到消息最上方、默认展开，绝不折叠进过程。 */
+/* 审批 / 计划审批卡：仍置顶到消息最上方、默认展开，绝不折叠进过程。
+   提问卡不在这里处理：它作为正文流节点内联在提问发生的位置（见 buildBlocksView / stream-core splitAtAsk）。 */
 function pinInteractionCard(wrap, card) {
   if (!wrap || !card || !card.classList) return;
   card.classList.add('interaction-pin');
@@ -7206,7 +7219,6 @@ function buildAiRow(contentHtml, rawText, index, reasoning, sources, usage, memo
     }
     appendExploreBatchCards(view.lastFlow || wrap, tools);
     appendDiagramCards(wrap, tools);
-    if (Array.isArray(view.asks)) view.asks.forEach((n) => pinInteractionCard(wrap, n));
     if (window.enhanceRichMedia) window.enhanceRichMedia(wrap);
   } else {
     if (reasoning) wrap.appendChild(buildThinkBlock(reasoning, false));
@@ -7544,9 +7556,8 @@ function buildBlocksView(blocks, timing, endKind, opts) {
         const askCard = buildAskGroup(asksArr, t.qid || null, { historical: !!options.askReadonly });
         // 只有「本轮仍在等用户回答」的卡才登记为待处理；历史 / 已结束的卡只读展示。
         if (!options.askReadonly && t.qid && !askCard.classList.contains('done')) mountAskCard(askCard, t.qid);
-        // 交互卡置顶显示、不打断过程流：只登记，不 closeFlow / 不进 segments。
-        parts.push(askCard);
-        asks.push(askCard);
+        // 提问卡作为正文流节点内联：排在提问发生前后的正文之间（不再置顶到消息顶部）
+        pushNode(askCard, true);
         return;
       }
       if (isSkillTool(t.tool)) {
@@ -7722,12 +7733,11 @@ function buildAiRowFromBlocks(m, index) {
                                  foldKeyBase: typeof index === 'number' ? 'm' + index : '' });
   // 过程组与正文段按时间顺序内联，不再统一把过程堆在消息顶部
   view.segments.forEach((n) => wrap.appendChild(n));
-  // 交互卡置顶且不折叠：历史回显同样移到 Header 上方
+  // 提问卡已经作为正文节点排在 view.segments 的原位，这里只登记引用
   const asks = [];
   view.parts.forEach((p) => {
     if (p.classList.contains('ask-card')) asks.push(p);
   });
-  asks.forEach((n) => pinInteractionCard(wrap, n));
   const secs = view.parts.filter((p) => !p.classList.contains('ask-card'));
   if (!secs.length) {
     // 正文全是过场旁白时，它们已经在过程折叠里了：答案区留空，别把全文再贴回来。
@@ -7823,7 +7833,6 @@ function buildLiveRow(sid, live) {
     if (p.classList.contains('ask-card')) asks.push(p);
     else secs.push(p);
   });
-  asks.forEach((n) => pinInteractionCard(wrap, n));
   if (window.enhanceRichMedia) window.enhanceRichMedia(wrap);
   row.appendChild(av);
   row.appendChild(buildAiHead(live.done_at || (live.timing && live.timing.done_at) || 0));

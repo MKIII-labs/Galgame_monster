@@ -57,7 +57,7 @@
 .hall-card-desc { font-size: var(--fs-xs); line-height: 1.65; color: var(--text-dim); }
 .hall-card-foot { margin-top: auto; padding-top: 8px; display: flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--fs-2xs); color: var(--text-mute); }
 .hall-card-foot > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hall-card-go { margin-left: auto; flex: none; padding: 0; border: 0; background: transparent; color: var(--text-dim); font: inherit; font-weight: var(--fw-bold); cursor: pointer; transition: color var(--t-fast) var(--ease); }
+.hall-card-go { margin-left: auto; flex: none; display: inline-flex; align-items: center; min-height: 24px; padding: 0 2px; border: 0; background: transparent; color: var(--text-dim); font: inherit; font-weight: var(--fw-bold); cursor: pointer; transition: color var(--t-fast) var(--ease); }
 .hall-card-go:hover { color: var(--accent); }
 .hall-card-tag { position: absolute; top: 12px; right: 12px; padding: 2px 8px; border-radius: var(--radius-pill); border: 1px solid var(--border); background: var(--bg-side); font-size: var(--fs-2xs); color: var(--text-dim); }
 .hall-card.soon { opacity: .62; cursor: default; }

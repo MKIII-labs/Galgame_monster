@@ -136,6 +136,7 @@ check('GMIDE.commands.run 会拒绝禁用命令', GMIDE.commands.run('单步跳�
 
 /* ---------- 2. HTML / CSS / 反馈闭环不变量 ---------- */
 const html = read('web/index.html');
+const loader = read('web/feature-loader.js');
 check('命令面板具备 combobox / listbox / aria-label / live count',
   /id="ide-cmd-input"[^>]*role="combobox"/.test(html)
   && /aria-controls="ide-cmd-list"/.test(html)
@@ -156,12 +157,12 @@ check('Phase 0 布局基线：命令面板视口 fixed 居中 + #ide-panel 统�
   && /dataset\.surface/.test(read('web/ide-tabs.js'))
   && /ideSyncSurface\(\)/.test(read('web/ide-core.js')) && /ideSyncSurface\(\)/.test(read('web/ide-preview.js'))
   && /ideSyncSurface/.test(read('web/reader.js')));
-check('Phase 1/2/3 布局：预览/MD/审阅/浏览器/PDF 并入 tabsbar 上下文，旧顶栏 DOM/CSS 已移除',
+check('Phase 1/2/3 布局：预览/MD/审阅/PDF 并入 tabsbar 上下文，浏览器工具条独立一行，旧顶栏 DOM/CSS 已移除',
   !/ide-md-head/.test(html) && !/ide-preview-tabsbar/.test(html) && !/ide-preview-bar/.test(html)
   && !/\.ide-md-head\b/.test(css) && !/\.ide-preview-tabsbar\b/.test(css) && !/\.ide-preview-bar\b/.test(css)
   && /id="ide-md-ctx"/.test(html) && !/id="ide-md-split"/.test(html) && !/id="ide-md-edit"/.test(html) && !/id="ide-md-view"/.test(html)
   && /id="ide-md-btn"/.test(html) && /id="i-open-preview"/.test(html) && /id="i-file-code"/.test(html)
-  && /id="ide-browser-ctx"/.test(html) && /\.ide-browser-ctx\b/.test(css)
+  && /id="ide-browser-bar"/.test(html) && /id="ide-browser-ctx"/.test(html) && /\.ide-browser-ctx\b/.test(css)
   && /data-pop="ide-preview-pages-menu"/.test(html) && /id="ide-preview-pages-menu"/.test(html)
   && /id="ide-review-more-btn"/.test(html) && /id="ide-review-extra"/.test(html)
   && /ideCrumbsShown/.test(read('web/ide-tabs.js')) && /gm\.ide\.crumbs/.test(read('web/ide-tabs.js'))
@@ -198,7 +199,7 @@ check('Phase 4B2a 浏览器按分组实例：左右克隆 DOM、按组视图/归
   && /panelId/.test(read('desktop/builtin-browser.js'))
   && /d10\.browser_dual_group/.test(parityP2));
 check('Phase 4C 通用 Grid 编辑组：组头拆分按钮/菜单、预设布局、最大化/锁定、快照',
-  /ide-layout\.js/.test(read('web/index.html'))
+  (/ide-layout\.js/.test(html) || /ide-layout\.js/.test(loader))
   && /window\.ideLayoutSplit = ideLayoutSplit/.test(read('web/ide-layout.js'))
   && /function ideLayoutApplyPreset\(/.test(read('web/ide-layout.js'))
   && /ide-group-split/.test(read('web/ide-layout.js')) && /ide-group-actions/.test(read('web/css/ide.css'))
@@ -272,10 +273,13 @@ check('审阅快捷键接入 HK_DEFS / 快捷键说明 / 命令面板',
 const previewJs = read('web/ide-preview.js');
 const paletteJs = read('web/ide-palette.js');
 const hotkeysJs = read('web/hotkeys.js');
-check('统一预览宿主脚本已接入且在 ide-core 之前加载',
-  /ide-preview\.js/.test(html)
-  && html.indexOf('/static/ide-preview.js') > 0
-  && html.indexOf('/static/ide-preview.js') < html.indexOf('/static/ide-core.js'));
+check('统一预览宿主脚本已接入（首屏或 ide 组按需加载，进入 IDE 前完成）',
+  (/ide-preview\.js/.test(html)
+    && html.indexOf('/static/ide-preview.js') > 0
+    && html.indexOf('/static/ide-preview.js') < html.indexOf('/static/ide-core.js'))
+  || (/static\/ide-preview\.js/.test(loader)
+    && /function ensureIdeGroup/.test(read('web/ide-core.js'))
+    && /gmLoadGroup\('ide'\)/.test(read('web/ide-core.js'))));
 check('预览状态卡 / 未保存标记 / 导出任务条节点齐全',
   /id="ide-preview-state"/.test(html) && /id="ide-md-state"/.test(html)
   && /id="ide-md-dirty"/.test(html) && /id="ide-pv-task"/.test(html));
@@ -301,11 +305,15 @@ const tabsJs = read('web/ide-tabs.js');
 const panelsJs = read('web/ide-panels.js');
 const kernelJs = read('web/ide-kernel.js');
 const initJs = read('web/init.js');
-check('P3 新模块已接入且加载顺序正确（workspace 先于 core，tree/search/tabs 在 core 之后）',
-  /ide-workspace\.js/.test(html) && /ide-tree\.js/.test(html) && /ide-search\.js/.test(html)
-  && /ide-tabs\.js/.test(html)
-  && html.indexOf('/static/ide-workspace.js') < html.indexOf('/static/ide-core.js')
-  && html.indexOf('/static/ide-tree.js') > html.indexOf('/static/ide-core.js')
+check('P3 新模块已接入（首屏或 ide 组按需加载，进入 IDE 前完成）',
+  ((/ide-workspace\.js/.test(html) && /ide-tree\.js/.test(html) && /ide-search\.js/.test(html)
+    && /ide-tabs\.js/.test(html)
+    && html.indexOf('/static/ide-workspace.js') < html.indexOf('/static/ide-core.js')
+    && html.indexOf('/static/ide-tree.js') > html.indexOf('/static/ide-core.js'))
+  || (/static\/ide-workspace\.js/.test(loader) && /static\/ide-tree\.js/.test(loader)
+    && /static\/ide-search\.js/.test(loader) && /static\/ide-tabs\.js/.test(loader)
+    && /function ensureIdeGroup/.test(read('web/ide-core.js'))
+    && /gmLoadGroup\('ide'\)/.test(read('web/ide-core.js'))))
   && /GMIDE\.tree =/.test(treeJs) && /GMIDE\.search =/.test(searchJs) && /GMIDE\.tabs =/.test(tabsJs)
   && /K\.workspace =/.test(workspaceJs));
 check('TreeView：键盘菜单键 / 失败重试 / 空态新建 / ARIA treeitem 与旧实现已从 core 删除',

@@ -368,7 +368,7 @@
 .work-ai-title span { display: block; margin-top: 2px; font-size: var(--fs-2xs); color: var(--text-dim); }
 .work-ai-title span.ok { color: var(--ok); }
 .work-ai-title span.warn { color: var(--warn); }
-.work-ai-x { flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-dim); font-size: var(--fs); cursor: pointer; }
+.work-ai-x { flex: none; width: var(--ctl-h-sm); height: var(--ctl-h-sm); padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-dim); font-size: var(--fs); cursor: pointer; }
 .work-ai-x:hover { background: var(--bg-hover); color: var(--text); }
 .work-ai-tabs { flex: none; display: flex; gap: 2px; padding: 0 10px var(--sp-2); }
 .work-ai-tabs button { flex: 1; height: 26px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-dim); font-size: var(--fs-xs); cursor: pointer; }

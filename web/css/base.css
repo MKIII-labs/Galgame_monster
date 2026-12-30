@@ -60,27 +60,32 @@ button.t-fade.off { opacity: 0; transform: scale(.9); pointer-events: none; }
      clip 只裁剪、不可滚动，才能锁死布局。 */
   overflow: clip;
 }
-/* ---------------- 自绘标题栏（只在 Electron 壳里出现） ----------------
-   默认 display:none：用 Edge --app 回退时仍由系统标题栏负责，这里完全不参与布局。 */
-#titlebar { display: none; }
-html.electron { --tb-h: 32px; }
+/* ---------------- Electron 窗口控制：并入应用顶栏 ----------------
+   不再单独占一行标题栏：窗口拖动区用 #app-topbar，窗口按钮只在 html.electron 显示。
+   弹窗 / 阅读器在 Electron 下避开顶栏（偏移 var(--topbar-h)）；顶栏层级沿用
+   旧标题栏的 --z-cover，避免被 --z-modal / 阅读器全屏遮住窗口按钮。 */
+.tb-actions { display: none; }
 html.electron body { overflow: hidden; }
-html.electron #titlebar { display: flex; align-items: stretch; height: var(--tb-h); background: var(--bg-side); border-bottom: 1px solid var(--border); -webkit-app-region: drag; app-region: drag; -webkit-user-select: none; user-select: none; position: relative; z-index: var(--z-cover); }
-html.electron #app { height: calc(100dvh - var(--tb-h)); }
-#titlebar .tb-brand { display: flex; align-items: center; gap: 8px; padding: 0 12px; flex: none; }
-#titlebar .tb-logo { width: 16px; height: 16px; display: block; flex: none; }
-/* 字重只能用 500：本机 MiSans 只有 Regular，请求 600 会被浏览器「合成粗体」描边，
-   笔画糊在一起（标题栏发虚的主因）。13px 也更贴合 1.5×/1.6× 缩放下的像素栅格。 */
-#titlebar .tb-name { font-size: var(--fs-sm); font-weight: var(--fw-medium); letter-spacing: 0; color: var(--text); white-space: nowrap; }
-#titlebar .tb-grip { flex: 1; min-width: 0; }
-#titlebar .tb-actions { display: flex; flex: none; -webkit-app-region: no-drag; app-region: no-drag; }
-#titlebar .tb-btn { width: 46px; height: 100%; display: flex; align-items: center; justify-content: center; background: transparent; border: 0; color: var(--text-dim); cursor: default; transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
-#titlebar .tb-btn:hover { background: var(--bg-hover); color: var(--text); }
-#titlebar .tb-btn:active { background: var(--border); }
-#titlebar .tb-btn .ic { width: 13px; height: 13px; }
+html.electron .rail-brand { -webkit-app-region: drag; app-region: drag; }
+html.electron #app-topbar { z-index: var(--z-cover); -webkit-app-region: drag; app-region: drag; padding-right: 0; -webkit-user-select: none; user-select: none; }
+html.electron #app-topbar button,
+html.electron #app-topbar a,
+html.electron #app-topbar input,
+html.electron #app-topbar select,
+html.electron #app-topbar .topbar-cmd,
+html.electron #app-topbar .tb-actions { -webkit-app-region: no-drag; app-region: no-drag; }
+html.electron #app-topbar .tb-actions { display: flex; flex: none; align-self: stretch; margin-left: auto; }
+/* 模态 / 全屏工作区打开时，顶栏退化为窗口标题栏：只留拖拽空白与窗口控制按钮
+   （停靠笔记 notes-dock 不是模态，仍可与顶栏同时操作）。 */
+html.electron:has(.modal:not(.hidden):not(.notes-dock)) #app-topbar > :not(.tb-actions),
+html.electron:has(#session-search-modal:not(.hidden)) #app-topbar > :not(.tb-actions) { display: none; }
+.tb-actions .tb-btn { width: 46px; height: 100%; display: flex; align-items: center; justify-content: center; background: transparent; border: 0; color: var(--text-dim); cursor: default; transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.tb-actions .tb-btn:hover { background: var(--bg-hover); color: var(--text); }
+.tb-actions .tb-btn:active { background: var(--border); }
+.tb-actions .tb-btn .ic { width: 13px; height: 13px; }
 /* 关闭按钮：沿用 Windows 11 窗口控制的系统红，不跟随主题 */
-#titlebar .tb-close:hover { background: var(--win-close-hover); color: var(--on-accent); }
-#titlebar .tb-close:active { background: var(--win-close-active); color: var(--on-accent); }
+.tb-actions .tb-close:hover { background: var(--win-close-hover); color: var(--on-accent); }
+.tb-actions .tb-close:active { background: var(--win-close-active); color: var(--on-accent); }
 /* ---------------- 侧栏 ---------------- */
 #sidebar {
   position: relative;
@@ -279,7 +284,7 @@ html.electron #app { height: calc(100dvh - var(--tb-h)); }
 .chat-col #chat,
 .chat-col .composer { zoom: var(--chat-zoom, 1); }
 /* 会话加载：2px 顶部进度条 + 「已补载」轻提示（不压住输入区） */
-.chat-progress { position: absolute; left: 0; right: 0; top: 0; height: 2px; z-index: var(--z-raised); overflow: hidden; pointer-events: none; }
+.chat-progress { position: absolute; left: 0; right: 0; top: var(--topbar-h); height: 2px; z-index: var(--z-raised); overflow: hidden; pointer-events: none; }
 .chat-progress.hidden { display: none; }
 .chat-progress::after { content: ''; display: block; width: 36%; height: 100%; background: var(--accent); border-radius: var(--radius-xs); animation: chatProgress 1.05s var(--ease) infinite; }
 @keyframes chatProgress {
@@ -287,7 +292,7 @@ html.electron #app { height: calc(100dvh - var(--tb-h)); }
   to { transform: translateX(320%); }
 }
 .chat-load-chip {
-  position: absolute; top: 10px; left: 50%; z-index: var(--z-raised);
+  position: absolute; top: calc(var(--topbar-h) + 10px); left: 50%; z-index: var(--z-raised);
   transform: translate(-50%, -4px);
   padding: 4px 10px; border-radius: var(--radius-pill);
   border: 1px solid var(--border); background: var(--bg-elevated);
@@ -312,7 +317,18 @@ html.electron #app { height: calc(100dvh - var(--tb-h)); }
    让它 display:flex + visibility:hidden 保留宽度，聊天列第一帧就在最终位置；
    等 applyUiMode 移除 hidden 后直接显形，不再推动聊天列。 */
 html[data-ui-mode="ide"] #main.ide-mode > #ide-panel.hidden { display: flex !important; visibility: hidden; }
-#main.ide-mode .chat-col { flex: 0 0 var(--ide-chat-w, 340px); max-width: var(--ide-chat-w, 340px); min-width: 300px; border-left: 1px solid var(--border); }
+#main.ide-mode .chat-col {
+  flex: 0 0 var(--ide-chat-w, 340px); max-width: var(--ide-chat-w, 340px); min-width: 300px;
+  /* 编辑区白底向右淡入氛围底，替代硬 border-left；内容层仍保持不透明 */
+  border-left: 0;
+  background: linear-gradient(to right, var(--bg) 0, color-mix(in srgb, var(--bg) 55%, transparent) 18px, transparent 44px);
+}
+#main.ide-mode .chat-col::before {
+  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 1px; pointer-events: none; z-index: var(--z-base);
+  background: linear-gradient(to bottom, transparent, var(--border) 12%, var(--border) 88%, transparent);
+}
+html[data-contrast="high"] #main.ide-mode .chat-col { background: none; }
+html[data-contrast="high"] #main.ide-mode .chat-col::before { background: var(--border); }
 /* 窄栏排版：由 init.js 按实际栏宽写 data-cw（narrow ≤440 / tiny ≤340）。
    用变量下发，避免和 .msg 的 ID 选择器打架。 */
 #main.ide-mode .chat-col[data-cw="narrow"] { --msg-pad: 14px; --msg-ava: 24px; --msg-ava-fs: 13px; }
@@ -325,7 +341,7 @@ html[data-ui-mode="ide"] #main.ide-mode > #ide-panel.hidden { display: flex !imp
 #main.ide-mode .ide-resizer { display: block; flex: 0 0 5px; width: 5px; cursor: col-resize; background: transparent; transition: background var(--t-fast) var(--ease); }
 #main.ide-mode .ide-resizer:hover,
 #main.ide-mode .ide-resizer.dragging { background: var(--accent); }
-#main.ide-mode .chat { padding: 16px 0 var(--sp-5); }
+#main.ide-mode .chat { padding: calc(var(--topbar-h) + 16px) 0 var(--sp-5); }
 #main.ide-mode .composer { padding: 0 14px 14px; }
 /* 拖动对话栏宽度时跟随鼠标的小气泡 */
 .ide-resizer-tip { position: fixed; z-index: var(--z-tip); transform: translateX(-50%); padding: 4px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-side); color: var(--text); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; box-shadow: var(--shadow-sm); pointer-events: none; }
@@ -430,5 +446,6 @@ html[data-ui-mode="ide"] #main.ide-mode > #ide-panel.hidden { display: flex !imp
 /* 缩进由 .ide-row 的 --ide-depth 承担；这里不再右移，否则背景会被一起推窄 */
 .ide-children { margin-left: 0; }
 .ide-empty { padding: 14px; color: var(--text-dim); font-size: var(--fs-sm); }
-.chat { flex: 1; overflow-y: auto; padding: var(--sp-8) 0 var(--sp-6); }
+/* 顶栏悬浮在内容之上：滚动容器自身从 y=0 开始，用上内边距让首屏位置不变，滚动时消息可从顶栏后方经过 */
+.chat { flex: 1; overflow-y: auto; padding: calc(var(--topbar-h) + var(--sp-8)) 0 var(--sp-6); }
 /* 空状态已迁移到 home.css 的 .empty.nh；旧版 .empty-* / .mode-card / .chip 已删除 */

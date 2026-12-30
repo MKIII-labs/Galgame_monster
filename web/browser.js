@@ -1,22 +1,25 @@
 /* 内置浏览器入口：浏览器本体在编辑器区的 #ide-preview 页签里，
-   这里只负责顶栏按钮和桥接（状态同步在 ide-core.js 的 idePreviewBindBridge 中完成）。 */
+   入口按钮在 IDE 活动栏（#btn-browser，模板挂载）；这里负责显示开关、桥接与点击委托。
+   状态同步在 ide-core.js 的 idePreviewBindBridge 中完成。 */
 'use strict';
 (function () {
   const api = window.gmBrowser;
   if (!api) return;
-  if (typeof idePreviewBindBridge === 'function') idePreviewBindBridge();
-  const right = document.querySelector('.topbar-right');
-  if (right && !document.getElementById('btn-browser')) {
-    const btn = document.createElement('button');
-    btn.id = 'btn-browser';
-    btn.className = 'topbar-icon';
-    btn.type = 'button';
-    btn.title = '内置浏览器';
-    btn.setAttribute('aria-label', '内置浏览器');
-    btn.innerHTML = '<svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.7 2.6 15.3 0 18M12 3c-2.6 2.7-2.6 15.3 0 18"/></svg>';
-    btn.addEventListener('click', () => {
-      if (typeof idePreviewToggle === 'function') idePreviewToggle();
-    });
-    right.insertBefore(btn, document.getElementById('btn-inspector') || null);
-  }
+  // 只有桌面端桥接可用时才显示 IDE 活动栏里的浏览器入口
+  document.documentElement.classList.add('has-browser');
+  // IDE 预览脚本按需加载：Electron 壳里等空闲再拉 ide 组并绑定桥接（不阻塞首屏），
+  // 点击浏览器按钮时若组还没到，等同一个加载 promise 完成后再切换。
+  const ensureIde = () => (typeof ensureIdeGroup === 'function' ? ensureIdeGroup()
+    : (typeof window.gmLoadGroup === 'function' ? window.gmLoadGroup('ide') : Promise.resolve()));
+  const bindBridge = () => { if (typeof idePreviewBindBridge === 'function') idePreviewBindBridge(); };
+  if (typeof idePreviewBindBridge === 'function') bindBridge();
+  else if (window.requestIdleCallback) window.requestIdleCallback(() => ensureIde().then(bindBridge), { timeout: 2000 });
+  else setTimeout(() => ensureIde().then(bindBridge), 1500);
+  // 入口按钮由 IDE 模板惰性挂载：用事件委托保证挂载后直接生效
+  document.addEventListener('click', (e) => {
+    const btn = e.target && e.target.closest ? e.target.closest('#btn-browser') : null;
+    if (!btn) return;
+    if (typeof idePreviewToggle === 'function') idePreviewToggle();
+    else ensureIde().then(() => { if (typeof idePreviewToggle === 'function') idePreviewToggle(); });
+  });
 })();

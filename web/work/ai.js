@@ -71,9 +71,12 @@ function workAiRenderOverview() {
   // KPI 副说明：只写当前数据能直接得出的结论
   const nextEv = todayEvents.filter((e) => Number(e.occurrence_at || 0) >= now)
     .sort((a, b) => Number(a.occurrence_at) - Number(b.occurrence_at))[0];
-  set('work-m-today-sub', todayEvents.length
+  const todaySub = todayEvents.length
     ? (nextEv ? '下一项 ' + workFmt(nextEv.occurrence_at) + ' ' + (nextEv.title || '') : '今日日程已结束')
-    : '今天暂无安排');
+    : '今天暂无安排';
+  set('work-m-today-sub', todaySub);
+  const todaySubEl = document.getElementById('work-m-today-sub');
+  if (todaySubEl) todaySubEl.title = todaySub;
   const high = open.filter((t) => Number(t.priority) >= 3).length;
   set('work-m-open-sub', open.length ? (high ? '其中 ' + high + ' 个高优' : '等待推进') : '没有待办任务');
   set('work-m-running-sub', running.length ? '正在推进中' : '暂无进行中任务');

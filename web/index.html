@@ -9,7 +9,7 @@
 <link rel="icon" type="image/png" href="/static/icons/app-64.png">
 <title>Galgame Monster</title>
 <script>
-  /* Electron 壳里 preload 已注入 window.gmWin：根节点挂标记，自绘标题栏随之出现。
+  /* Electron 壳里 preload 已注入 window.gmWin：根节点挂标记，顶栏里显示窗口控制按钮。
      用 --app 回退时这里什么都不做，仍由系统标题栏负责。 */
   if (window.gmWin) document.documentElement.classList.add('electron');
   /* 开屏前先恢复上次的明暗主题，避免首帧闪一下旧配色。
@@ -336,6 +336,8 @@
   <symbol id="i-history" viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 108.5-8.5A8.5 8.5 0 005 7.2"/><path d="M3.4 3.6v3.9h3.9M12 8.2V12l2.8 1.7"/></symbol>
   <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9.5 7.5L5 12l4.5 4.5"/><path d="M5 12h8.5a5 5 0 015 5v1"/></symbol>
   <symbol id="i-redo" viewBox="0 0 24 24"><path d="M14.5 7.5L19 12l-4.5 4.5"/><path d="M19 12h-8.5a5 5 0 00-5 5v1"/></symbol>
+  <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
   <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13.5a3.5 3.5 0 005 0l2.5-2.5a3.5 3.5 0 00-5-5L11 7.5"/><path d="M14 10.5a3.5 3.5 0 00-5 0L6.5 13a3.5 3.5 0 005 5l1.5-1.5"/></symbol>
   <symbol id="i-debug" viewBox="0 0 24 24"><rect x="8" y="8" width="8" height="10" rx="4"/><path d="M8 11H4.5M8 14H4.5M8 17l-3 2M16 11h3.5M16 14h3.5M16 17l3 2M9.5 6.5L8 4.5M14.5 6.5L16 4.5M12 8V5"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="6.8"/><path d="M12 2.4v2.8M12 18.8v2.8M2.4 12h2.8M18.8 12h2.8M5.2 5.2l2 2M16.8 16.8l2 2M5.2 18.8l2-2M16.8 7.2l2-2"/></symbol>
@@ -383,31 +385,6 @@
   <symbol id="i-win-restore" viewBox="0 0 24 24"><rect x="5" y="8.5" width="10.5" height="10.5" rx="1.6"/><path d="M8.6 8.5V6.6A1.6 1.6 0 0110.2 5h7.2a1.6 1.6 0 011.6 1.6v7.2a1.6 1.6 0 01-1.6 1.6h-1.9"/></symbol>
   <symbol id="i-win-close" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
 </svg>
-<!-- 自绘标题栏：只在 Electron 壳里显示（html.electron）；回退到 Edge --app 时整条隐藏 -->
-<header id="titlebar">
-  <div class="tb-brand">
-    <!-- 图标用矢量绘制（蓝 #4d6bfe 圆角方块 + 白色四角星）；位图在 16px 缩放下尖角会糊，
-         矢量在任意 DPI 都清晰。app.ico 由 scripts/make_icon.py 用同一套几何生成，改这里要一起改。 -->
-    <svg class="tb-logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-      <defs>
-        <linearGradient id="gm-logo-title" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#5a78ff"/>
-          <stop offset=".55" stop-color="#4d6bfe"/>
-          <stop offset="1" stop-color="#405bea"/>
-        </linearGradient>
-      </defs>
-      <rect x="0.75" y="0.75" width="30.5" height="30.5" rx="6.4" fill="url(#gm-logo-title)"/>
-      <path d="M16 6 L18.4 13.79 L26 16 L18.4 18.21 L16 26 L13.6 18.21 L6 16 L13.6 13.79 Z" fill="#fff"/>
-    </svg>
-    <span class="tb-name">Galgame Monster</span>
-  </div>
-  <div class="tb-grip" title="拖动窗口"></div>
-  <div class="tb-actions">
-    <button id="tb-min" class="tb-btn" type="button" title="最小化" aria-label="最小化"><svg class="ic"><use href="#i-win-min"/></svg></button>
-    <button id="tb-max" class="tb-btn" type="button" title="最大化" aria-label="最大化"><svg class="ic"><use href="#i-win-max"/></svg></button>
-    <button id="tb-close" class="tb-btn tb-close" type="button" title="关闭" aria-label="关闭"><svg class="ic"><use href="#i-win-close"/></svg></button>
-  </div>
-</header>
 <div id="app">
   <!-- 全局工作区导航：固定图标栏（对话 / 工作区 / 大厅 / 工作台 + 工具） -->
   <nav id="app-rail" aria-label="工作区导航">
@@ -498,7 +475,15 @@
           <svg class="ic"><use href="#i-panel"/></svg>
         </button>
       </div>
+      <!-- Electron 窗口控制：并入应用顶栏（不再单独占一条系统/自绘标题栏） -->
+      <div class="tb-actions" aria-label="窗口控制">
+        <button id="tb-min" class="tb-btn" type="button" title="最小化" aria-label="最小化"><svg class="ic"><use href="#i-win-min"/></svg></button>
+        <button id="tb-max" class="tb-btn" type="button" title="最大化" aria-label="最大化"><svg class="ic"><use href="#i-win-max"/></svg></button>
+        <button id="tb-close" class="tb-btn tb-close" type="button" title="关闭" aria-label="关闭"><svg class="ic"><use href="#i-win-close"/></svg></button>
+      </div>
     </header>
+  <!-- 工作区行：主内容 + 右侧检查器，位于顶栏之下（顶栏与窗口按钮始终横跨整窗） -->
+  <div id="app-workarea">
   <!-- 主区 -->
   <main id="main">
     <script>
@@ -553,6 +538,8 @@
           <svg class="ic"><use href="#i-pin"/></svg>
           <span id="ide-anno-badge" class="act-badge hidden">0</span>
         </button>
+        <!-- 内置浏览器入口：只在 Electron 桥接可用时显示（browser.js 给 html 挂 has-browser） -->
+        <button class="act-btn" id="btn-browser" type="button" title="内置浏览器" aria-label="内置浏览器" aria-pressed="false"><svg class="ic"><use href="#i-globe"/></svg></button>
         <button class="act-btn" id="ide-term-act" title="终端（Ctrl+`）"><svg class="ic"><use href="#i-terminal"/></svg></button>
         <span class="act-spacer"></span>
         <button class="act-btn" id="ide-open-vscode" title="在 VS Code 中打开当前沙箱"><svg class="ic"><use href="#i-code"/></svg></button>
@@ -776,34 +763,43 @@
               <button id="ide-md-pdf" class="ide-btn" type="button" role="menuitem" title="用无头浏览器打印为 PDF">导出 PDF</button>
             </div>
           </div>
-          <!-- Phase 3：浏览器工具条直接作为 Editor Header 上下文动作，不再在 #ide-preview 内保留独立 bar -->
-          <div id="ide-browser-ctx" class="ide-ctx ide-browser-ctx hidden" data-ctx="browser">
+        </div>
+        <!-- 内置浏览器工具条：独立一行（标签栏下方）；页面本身仍是标签栏里的 browser:* 标签 -->
+        <div id="ide-browser-bar" class="ide-browser-bar hidden">
+          <div id="ide-browser-ctx" class="ide-browser-ctx" data-ctx="browser">
             <div class="ide-browser-nav">
-              <button id="ide-preview-back" class="ico-btn" type="button" title="后退">‹</button>
-              <button id="ide-preview-forward" class="ico-btn" type="button" title="前进">›</button>
-              <button id="ide-preview-reload" class="ico-btn" type="button" title="刷新">↻</button>
+              <button id="ide-preview-back" class="ico-btn" type="button" title="后退" aria-label="后退"><svg class="ic"><use href="#i-arrow-left"/></svg></button>
+              <button id="ide-preview-forward" class="ico-btn" type="button" title="前进" aria-label="前进"><svg class="ic"><use href="#i-arrow-right"/></svg></button>
+              <button id="ide-preview-reload" class="ico-btn" type="button" title="刷新" aria-label="刷新"><svg class="ic"><use href="#i-refresh"/></svg></button>
             </div>
-            <input id="ide-preview-url" class="field-input" aria-label="预览网址" placeholder="输入网址，或 http://localhost:5173 / 沙箱内的 index.html">
-            <button id="ide-preview-open" class="ide-btn" type="button">打开</button>
-            <div class="ide-preview-pages">
-              <button id="ide-preview-pages-btn" class="ide-btn ide-preview-pages-btn" type="button" data-pop="ide-preview-pages-menu" aria-haspopup="dialog" aria-expanded="false" title="切换浏览器页面">页面<span id="ide-preview-pages-count"></span> ▾</button>
-              <div id="ide-preview-pages-menu" class="ide-pop ide-preview-pages-menu hidden" role="dialog" aria-label="浏览器页面">
-                <div id="ide-preview-tabs" class="ide-preview-tabs" role="listbox" aria-label="浏览器页面"></div>
-                <button id="ide-preview-newtab" class="ide-preview-newtab" type="button" title="新建标签页">＋ 新建页面</button>
-              </div>
-            </div>
-            <button id="ide-preview-pick" class="ico-btn" type="button" disabled title="选择元素并发送到对话"><svg class="ic"><use href="#i-box"/></svg></button>
-            <button id="ide-preview-console-btn" class="ico-btn" type="button" disabled title="控制台"><svg class="ic"><use href="#i-terminal"/></svg><span id="ide-preview-console-badge" class="ide-preview-badge hidden">0</span></button>
-            <div class="ide-preview-more">
-              <button id="ide-preview-more-btn" class="ico-btn" type="button" data-pop="ide-preview-more-menu" aria-haspopup="menu" aria-expanded="false" title="更多预览操作" aria-label="更多预览操作">⋯</button>
-              <div id="ide-preview-more-menu" class="ide-pop ide-preview-more-menu hidden" role="menu" aria-label="更多预览操作">
-                <div class="ide-pop-field"><label for="ide-preview-vp">视口</label>
-                  <select id="ide-preview-vp" class="ide-preview-vp" title="视口"><option value="fit">自适应</option><option value="1440x900">1440×900</option><option value="1280x800">1280×800</option><option value="390x844">390×844 手机</option></select>
+            <div class="ide-browser-address">
+              <input id="ide-preview-url" class="field-input" aria-label="预览网址" placeholder="输入网址，或 http://localhost:5173 / 沙箱内的 index.html">
+              <div class="ide-preview-pages">
+                <button id="ide-preview-pages-btn" class="ico-btn ide-preview-pages-btn" type="button" data-pop="ide-preview-pages-menu" aria-haspopup="dialog" aria-expanded="false" title="切换浏览器页面" aria-label="切换浏览器页面">
+                  <span id="ide-preview-pages-count" class="ide-preview-pages-count"></span>
+                  <svg class="ic"><use href="#i-chevron"/></svg>
+                </button>
+                <div id="ide-preview-pages-menu" class="ide-pop ide-preview-pages-menu hidden" role="dialog" aria-label="浏览器页面">
+                  <div id="ide-preview-tabs" class="ide-preview-tabs" role="listbox" aria-label="浏览器页面"></div>
+                  <button id="ide-preview-newtab" class="ide-preview-newtab" type="button" title="新建标签页">＋ 新建页面</button>
                 </div>
-                <button id="ide-preview-side" class="ide-btn" type="button" role="menuitem" title="在侧边分屏打开">在侧边分屏打开</button>
               </div>
             </div>
-            <button id="ide-preview-close" class="ico-btn" type="button" title="关闭浏览器页签" aria-label="关闭浏览器页签">✕</button>
+            <div class="ide-browser-actions">
+              <button id="ide-preview-open" class="ico-btn" type="button" title="打开地址（Enter）" aria-label="打开地址"><svg class="ic"><use href="#i-arrow-right"/></svg></button>
+              <button id="ide-preview-pick" class="ico-btn" type="button" disabled title="选择元素并发送到对话" aria-label="选择元素并发送到对话"><svg class="ic"><use href="#i-box"/></svg></button>
+              <button id="ide-preview-console-btn" class="ico-btn" type="button" disabled title="控制台" aria-label="控制台"><svg class="ic"><use href="#i-terminal"/></svg><span id="ide-preview-console-badge" class="ide-preview-badge hidden">0</span></button>
+              <div class="ide-preview-more">
+                <button id="ide-preview-more-btn" class="ico-btn" type="button" data-pop="ide-preview-more-menu" aria-haspopup="menu" aria-expanded="false" title="更多预览操作" aria-label="更多预览操作"><svg class="ic"><use href="#i-more"/></svg></button>
+                <div id="ide-preview-more-menu" class="ide-pop ide-preview-more-menu hidden" role="menu" aria-label="更多预览操作">
+                  <div class="ide-pop-field"><label for="ide-preview-vp">视口</label>
+                    <select id="ide-preview-vp" class="ide-preview-vp" title="视口"><option value="fit">自适应</option><option value="1440x900">1440×900</option><option value="1280x800">1280×800</option><option value="390x844">390×844 手机</option></select>
+                  </div>
+                  <button id="ide-preview-side" class="ide-btn" type="button" role="menuitem" title="在侧边分屏打开">在侧边分屏打开</button>
+                </div>
+              </div>
+              <button id="ide-preview-close" class="ico-btn" type="button" title="关闭浏览器页签" aria-label="关闭浏览器页签"><svg class="ic"><use href="#i-x"/></svg></button>
+            </div>
           </div>
         </div>
         <!-- 面包屑：VS Code 的 22px 路径条（这份 Monaco 构建没有内置 breadcrumbs） -->
@@ -1567,7 +1563,6 @@
     </div>
     </div><!-- /.chat-col -->
   </main>
-  </div><!-- /#app-body -->
   <!-- 右侧检查器：概览 / 今日 / 计划 / 变更 / 工具 / 旁注 -->
   <aside id="inspector" class="inspector hidden" aria-label="检查器">
     <div id="insp-resizer" class="insp-resizer" title="拖动调整宽度，双击恢复默认"></div>    <div class="insp-head">
@@ -1649,7 +1644,7 @@
   </aside>
   <!-- 窄屏检查器遮罩：点外部 / Esc 关闭，避免抽屉盖住输入区后无法退出 -->
   <div id="insp-backdrop" class="insp-backdrop hidden" aria-hidden="true"></div>
-  <!-- 联网搜索结果侧栏：点击对话里的「搜索到 N 个网页」展开 -->
+  <!-- 联网搜索结果侧栏：点击对话里的「搜索到 N 个网页」展开；宽屏停靠在主区右侧 -->
   <aside id="search-panel" class="search-panel" tabindex="-1" aria-label="搜索结果" aria-hidden="true">
     <div class="search-panel-head">
       <span class="search-panel-title">搜索结果</span>
@@ -1660,6 +1655,8 @@
     </div>
     <div id="search-panel-list" class="search-panel-list"></div>
   </aside>
+  </div><!-- /#app-workarea -->
+  </div><!-- /#app-body -->
   <!-- 命令面板（Ctrl / ⌘ K） -->
   <div id="palette" class="palette hidden" role="dialog" aria-modal="true" aria-label="命令面板">
     <div class="palette-card" role="document">

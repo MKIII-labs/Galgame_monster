@@ -569,10 +569,12 @@
       if (input) { input.value = ''; input.focus(); }
     });
   }
-  function renameThread(tid) {
+  async function renameThread(tid) {
     var t = S.threads.find(function (x) { return x.id === tid; });
     if (!t) return;
-    var name = window.prompt('问答名称（留空保留原名）', t.title || '');
+    var name = (typeof appPrompt === 'function')
+      ? await appPrompt('问答名称（留空保留原名）', t.title || '')
+      : (function () { try { return window.prompt('问答名称（留空保留原名）', t.title || ''); } catch (e) { return null; } })();
     if (name == null) return;
     threadsOp({ op: 'rename', scope: S.scope, thread_id: tid, title: name }).then(function (j) {
       if (!j || !j.thread) return toast('改名失败', 'error');

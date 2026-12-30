@@ -41,7 +41,7 @@ if (typeof window.openSharePanel !== 'function') {
     ));
   };
 }
-/* 自绘标题栏（仅 Electron 壳）：按钮走 preload 暴露的 window.gmWin。
+/* 应用顶栏里的窗口控制（仅 Electron 壳）：按钮走 preload 暴露的 window.gmWin。
    双击拖动区 = 最大化 / 还原；最大化状态由壳推送，用来切换「最大化 / 还原」图标。 */
 function bindTitlebar() {
   const w = window.gmWin;
@@ -52,10 +52,10 @@ function bindTitlebar() {
   if (min) min.onclick = () => w.minimize();
   if (max) max.onclick = () => w.toggleMaximize();
   if (close) close.onclick = () => w.close();
-  const bar = $('#titlebar');
+  const bar = $('#app-topbar');
   if (bar) {
     bar.addEventListener('dblclick', (e) => {
-      if (e.target && e.target.closest && e.target.closest('.tb-actions')) return;
+      if (e.target && e.target.closest && e.target.closest('.tb-actions, button, a, input, select, .topbar-cmd')) return;
       w.toggleMaximize();
     });
   }
@@ -892,7 +892,14 @@ async function init() {
   if (embedCfg.mode) startMode = embedCfg.mode;
   // GAL 剧场已下线：历史配置里若是 gal，统一落到大厅
   if (startMode === 'gal') startMode = 'hall';
-  applyUiMode(startMode);
+  // IDE 重脚本按需加载：初始就在 IDE 时先拉 ide 组再切模式；若期间用户已手动切模式则让位
+  if (startMode === 'ide' && typeof ensureIdeGroup === 'function') {
+    const seq = (typeof _uiModeSeq === 'number') ? ++_uiModeSeq : 0;
+    await ensureIdeGroup();
+    if (!seq || seq === _uiModeSeq) applyUiMode(startMode);
+  } else {
+    applyUiMode(startMode);
+  }
   // ?hall=<id>：嵌入时直接展开某个大厅模块（模块脚本按需加载，等加载完再打开）
   if (embedCfg.hall && typeof hallOpenFeature === 'function') {
     const openEmbedHall = () => {

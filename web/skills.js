@@ -91,7 +91,7 @@ function skillRender() {
         '<div class="skill-row-main">' + '<div class="skill-row-name">' + escapeHtml(it.name) +
             (it.enabled ? '' : '<span class="skill-badge">已停用</span>') +
             (it.uses ? '<span class="skill-badge">用过 ' + it.uses + '</span>' : '') + '</div>' +
-          '<div class="skill-row-desc">' + escapeHtml(it.description || '无描述') + '</div>' +
+          '<div class="skill-row-desc" title="' + escapeHtml(it.description || '无描述') + '">' + escapeHtml(it.description || '无描述') + '</div>' +
         '</div><label class="ui-switch" title="启用 / 停用">' +
           '<input type="checkbox" data-act="toggle"' + (it.enabled ? ' checked' : '') + '>' +
           '<span class="ui-switch-track"></span></label></div>'

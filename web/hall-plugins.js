@@ -564,7 +564,8 @@ function marketMount(root) {
     };
     copyText(text).then((ok) => {
       if (ok) done();
-      else window.prompt('复制这条命令：', text);
+      else if (typeof appPrompt === 'function') appPrompt('复制这条命令（手动复制下面内容）', text);
+      else { try { window.prompt('复制这条命令：', text); } catch (e) { /* 忽略 */ } }
     });
   });
   let timer = null;

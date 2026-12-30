@@ -44,15 +44,39 @@
 }
 /* 旧的悬浮模式切换节点已删除；模式切换固定在左侧导航栏 */
 /* ---------------- 主区外壳 ---------------- */
-#app-body { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-#main {
-  min-height: 0; position: relative;
+#app-body {
+  position: relative;
+  flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column;
+  /* 氛围底挂在 app-body：顶栏玻璃、对话列、主区共享同一块连续渐变 */
   background:
     radial-gradient(72% 48% at 92% -8%, var(--ambient-1), transparent 62%),
     radial-gradient(48% 42% at 0% 104%, var(--ambient-2), transparent 68%),
     var(--bg);
 }
-#app-topbar { flex: none; height: var(--topbar-h); display: flex; align-items: center; gap: 12px; padding: 0 16px; background: var(--bg); border-bottom: 1px solid var(--border-subtle); z-index: 11; }
+/* 顶栏横跨整窗宽度（窗口按钮贴右上角）；检查器只在顶栏下方占用一列 */
+#app-workarea { flex: 1; min-width: 0; min-height: 0; display: flex; position: relative; }
+#main { min-height: 0; position: relative; background: transparent; }
+#app-topbar {
+  position: absolute; top: 0; left: 0; right: 0;
+  height: var(--topbar-h); display: flex; align-items: center; gap: 12px; padding: 0 16px;
+  /* 悬浮半透明玻璃：对话等可滚动内容从顶栏后方经过，模糊透出（Trae 风格） */
+  background: linear-gradient(to bottom,
+    color-mix(in srgb, var(--bg) 66%, transparent) 0%,
+    color-mix(in srgb, var(--bg) 50%, transparent) 62%,
+    color-mix(in srgb, var(--bg) 20%, transparent) 90%,
+    transparent 100%);
+  -webkit-backdrop-filter: blur(10px) saturate(1.18);
+  backdrop-filter: blur(10px) saturate(1.18);
+  border-bottom: 0;
+  z-index: 11;
+}
+#app-topbar::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--border) 80%, transparent) 16%, color-mix(in srgb, var(--border) 80%, transparent) 84%, transparent);
+}
+/* 高对比模式退回实色顶栏 + 实线，关闭毛玻璃 */
+html[data-contrast="high"] #app-topbar { background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-contrast="high"] #app-topbar::after { background: var(--border); }
 .topbar-left { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
 /* 顶栏左侧的会话侧栏开关：与检查器按钮同一规格 */
 #btn-sidebar-top { flex: none; }
@@ -83,7 +107,7 @@ html.embed #btn-sidebar-top { display: none !important; }
 .topbar-icon.is-on { background: var(--accent-soft); color: var(--accent); }
 .topbar-icon .ic { width: 16px; height: 16px; }
 /* ---------------- 右侧检查器 ---------------- */
-#inspector { position: relative; flex: 0 0 var(--insp-w, 320px); width: var(--insp-w, 320px); min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg-side); border-left: 1px solid var(--border); }
+#inspector { position: relative; flex: 0 0 var(--insp-w, 320px); width: var(--insp-w, 320px); min-width: 0; min-height: 0; margin-top: var(--topbar-h); display: flex; flex-direction: column; background: var(--bg-side); border-left: 1px solid var(--border); }
 #inspector.hidden { display: none; }
 /* 宽度拖拽条：压在左边框上，不额外占布局宽度；双击恢复 320px */
 .insp-resizer { position: absolute; left: -2px; top: 0; bottom: 0; z-index: 4; width: 5px; cursor: col-resize; transition: background var(--t-press) var(--ease); }
@@ -106,7 +130,7 @@ html.embed #btn-sidebar-top { display: none !important; }
 .insp-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; }
 .insp-pane { display: flex; flex-direction: column; gap: 10px; }
 .insp-pane.hidden { display: none; }
-.insp-meter { height: 6px; border-radius: var(--radius-pill); background: var(--bg-hover); overflow: hidden; }
+.insp-meter { height: 6px; border-radius: var(--radius-pill); background: var(--border); overflow: hidden; }
 .insp-meter i { display: block; height: 100%; width: 0; background: var(--accent); transition: width var(--t) var(--ease), background var(--t-fast) var(--ease); }
 .insp-meter i.warn { background: var(--warn); }
 .insp-meter i.danger { background: var(--danger); }
@@ -158,7 +182,7 @@ html.embed #btn-sidebar-top { display: none !important; }
 .insp-plan-empty { margin: 0; font-size: var(--fs-xs); line-height: var(--lh); color: var(--text-dim); }
 .insp-plan-head { display: flex; flex-direction: column; gap: 8px; }
 .insp-plan-goal { font-size: var(--fs-sm); line-height: var(--lh-snug); color: var(--text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
-.insp-plan-bar { height: 6px; border-radius: var(--radius-pill); overflow: hidden; background: var(--bg-hover); }
+.insp-plan-bar { height: 6px; border-radius: var(--radius-pill); overflow: hidden; background: var(--border); }
 .insp-plan-bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width var(--t-slow) var(--ease, ease); }
 .insp-plan-bar.all-done i { background: var(--ok); }
 .insp-plan-metrics { display: flex; flex-wrap: wrap; gap: 10px; font-size: var(--fs-xs); color: var(--text-dim); }
@@ -425,8 +449,13 @@ html.embed #btn-sidebar-top { display: none !important; }
 }
 /* ---------------- 窄屏收口（P1 先保证不溢出） ---------------- */
 @media (max-width: 1200px) {
-  #inspector { position: absolute; right: 0; top: 0; bottom: 0; z-index: 20; box-shadow: var(--shadow-lg); }
-  #app-body { position: relative; }
+  #inspector { position: absolute; right: 0; top: var(--topbar-h); bottom: 0; z-index: 20; margin-top: 0; box-shadow: var(--shadow-lg); }
+}
+@media (max-width: 1160px) {
+  /* Electron 顶栏右侧多出 3 个窗口按钮（138px）：窄窗口先收起副标题、
+     收窄命令面板，避免最小窗口宽度（1024）把页面标题挤没 */
+  html.electron #app-topbar .topbar-sub { display: none; }
+  html.electron #app-topbar .topbar-cmd { width: min(220px, 22vw); }
 }
 @media (max-width: 1080px) {
   /* IDE 模式：顶栏优先留搜索与工作区名，状态文字 / 副标题先让位 */
@@ -451,6 +480,7 @@ html.embed #btn-sidebar-top { display: none !important; }
   #modal.mobile-page .settings-back { display: inline-flex; }
 }
 @media (max-width: 640px) {
+  :root { --topbar-h: 44px; }
   #app-topbar { height: 44px; padding: 0 10px; }
   .topbar-right .status-line { display: none; }
   #app-rail { flex-basis: 44px; width: 44px; padding: 4px 2px; }
@@ -487,6 +517,12 @@ button.insp-tool:focus-visible { outline: 2px solid var(--accent); outline-offse
 /* ============================================================
    P3 大厅 / 工作台
    ============================================================ */
+/* 悬浮玻璃顶栏：整屏面板从顶栏下方开始；对话区例外（#chat 内容区上移，可滚到顶栏后方） */
+#main > .hall-panel,
+#main > .plugins-panel,
+#main > .work-panel { margin-top: var(--topbar-h); }
+#main.ide-mode > #ide-panel { margin-top: var(--topbar-h); height: calc(100% - var(--topbar-h)); }
+#main.ide-mode > .ide-resizer { margin-top: var(--topbar-h); height: calc(100% - var(--topbar-h)); }
 /* 顶栏已经显示工作区与模块名：大厅只去掉重复的大标题，保留模块说明；
    工作台副标题已在顶栏同步，宽屏内部标题整体隐藏（节点保留，脚本照常改写） */
 .hall-panel .hall-title,
@@ -571,7 +607,7 @@ button.insp-tool:focus-visible { outline: 2px solid var(--accent); outline-offse
   #app-rail .rail-more { flex: 0 0 48px; display: flex; width: 48px; height: 44px; }
   #app-body { order: 1; flex: 1; min-height: 0; }
   /* 检查器改底部抽屉，压在导航之上 */
-  #inspector { position: fixed; left: 0; right: 0; bottom: var(--mobile-nav-h); top: auto; width: auto; height: min(60vh, 420px); border-left: 0; border-top: 1px solid var(--border); border-radius: var(--radius-md) var(--radius-md) 0 0; box-shadow: var(--shadow-lg); z-index: 35; }
+  #inspector { position: fixed; left: 0; right: 0; bottom: var(--mobile-nav-h); top: auto; width: auto; height: min(60vh, 420px); margin-top: 0; border-left: 0; border-top: 1px solid var(--border); border-radius: var(--radius-md) var(--radius-md) 0 0; box-shadow: var(--shadow-lg); z-index: 35; }
   .insp-head { border-radius: var(--radius-md) var(--radius-md) 0 0; }
   .insp-resizer { display: none; }
   /* 抽屉打开时的遮罩：点外部关闭，避免盖住输入区后只能再点顶栏 */
@@ -599,7 +635,7 @@ button.insp-tool:focus-visible { outline: 2px solid var(--accent); outline-offse
    · 去掉遮罩、圆角、外阴影与缩放入场，只保留轻微上浮
    · 正文居中限宽，宽屏下不拉成超长行 */
 #modal { background: var(--bg); padding: 0; animation: settingsFade .18s var(--ease); }
-html.electron #modal { top: var(--tb-h); bottom: 0; height: auto; }
+html.electron #modal { top: 0; bottom: 0; height: auto; padding-top: var(--topbar-h); }
 #modal .settings-card { width: 100%; max-width: none; height: 100%; max-height: none; border: 0; border-radius: 0; box-shadow: none; background: var(--bg); animation: settingsPageIn .26s var(--ease-out); }
 #modal .settings-head { height: 56px; padding: 0 clamp(16px, 3vw, 30px); background: var(--bg); border-bottom: 1px solid var(--border); cursor: default; }
 #modal .settings-title { display: flex; align-items: baseline; gap: 10px; font-size: var(--fs-lg); font-weight: var(--fw-bold); letter-spacing: .01em; }

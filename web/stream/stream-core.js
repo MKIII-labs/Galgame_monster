@@ -488,7 +488,7 @@ async function streamChat(extra, resume, attach, opts) {
     revealPos = at;
     answerClosed = closed;
   };
-  /* 交互卡置顶：提问 / 审批卡都在消息最上方，老环境下退回插到最前。 */
+  /* 审批卡仍置顶到消息最上方；提问卡已改为内联在正文流中（splitAtAsk 负责插入）。 */
   const pinAskCard = (card) => {
     if (typeof pinInteractionCard === 'function') pinInteractionCard(row._wrap, card);
     else row._wrap.insertBefore(card, row._wrap.firstChild || null);
@@ -1021,13 +1021,23 @@ async function streamChat(extra, resume, attach, opts) {
     schedulePaint();             // acc 已累加，这里只触发重绘
     startReveal();               // 按帧把新到的文字「写」上屏
   };
-  // 提问卡属于交互卡：永远置顶且默认展开，不进入过程折叠。
+  // 提问卡内联在正文流里：插在当前正文段之后，不置顶；回答后模型续写的新正文继续排在它下面。
+  const insertAskInline = (card) => {
+    clearAnswerPlaceholder();
+    let anchor = (typing && typing.parentNode === row._wrap) ? typing : null;
+    const foot = row._wrap.querySelector(':scope > .run-footer');
+    if (foot && foot.parentNode === row._wrap
+        && (!anchor || (foot.compareDocumentPosition(anchor) & Node.DOCUMENT_POSITION_FOLLOWING))) {
+      anchor = foot;
+    }
+    row._wrap.insertBefore(card, anchor || null);
+  };
   const splitAtAsk = (card) => {
     if (paintTimer) { clearTimeout(paintTimer); paintTimer = 0; }
     flushReveal();                                    // 尾巴先落屏，别丢字
     closeCurrentFlow();                               // 提问之前的过程组到此为止
     if (c && c.classList) c.classList.remove('streaming');
-    pinAskCard(card);
+    insertAskInline(card);
     row._asks.push(card);
     resetLiveState(acc.length, true);
     if (c) c.appendChild(cur);
@@ -1736,9 +1746,13 @@ async function streamChat(extra, resume, attach, opts) {
           const card = q && q.length ? q.shift() : null;
           if (card) finishToolCard(card, obj);
           // 智能体打开预览：工具结果里带 GM_PREVIEW_URL 时，直接弹出 IDE 预览面板
-          if (isCur() && typeof idePreviewOpenProxy === 'function') {
+          if (isCur()) {
             const m = /GM_PREVIEW_URL:(\S+)/.exec(String(obj.result || ''));
-            if (m) idePreviewOpenProxy(m[1]);
+            if (m) {
+              const openProxy = () => { if (typeof idePreviewOpenProxy === 'function') idePreviewOpenProxy(m[1]); };
+              if (typeof idePreviewOpenProxy === 'function') openProxy();
+              else if (window.gmBrowser && typeof ensureIdeGroup === 'function') ensureIdeGroup().then(openProxy);
+            }
           }
           if (row._toolGroup) {              // 只有普通对话会建这个组
             const g = row._toolGroup;
@@ -2098,10 +2112,6 @@ async function streamChat(extra, resume, attach, opts) {
           ? row._usageEl : null;
         const put = (n) => row._wrap.insertBefore(n, tail);
         view.segments.forEach(put);
-        // 交互卡（提问）收尾重排后仍置顶，不随过程折叠收起
-        if (Array.isArray(view.asks) && typeof pinInteractionCard === 'function') {
-          view.asks.forEach((n) => pinInteractionCard(row._wrap, n));
-        }
         if (typeof ensureStepConnectors === 'function') ensureStepConnectors(row._wrap);
         if (foldAnchor) {
           const folds2 = row._wrap.querySelectorAll('.process-fold');

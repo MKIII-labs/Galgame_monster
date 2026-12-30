@@ -17,10 +17,10 @@
 .rd-root:focus { outline: none; }
 .rd-root.hidden { display: none; }
 /* 没有工作区容器 / 全屏阅读时挂 body：fixed 覆盖整个窗口。
-   全屏时 top 必须归零；Electron 的标题栏偏移只给非全屏的 body 兜底用。 */
+   全屏时 top 必须归零；Electron 顶栏偏移只给非全屏的 body 兜底用。 */
 .rd-root.rd-in-body { position: fixed; }
-html.electron .rd-root.rd-in-body:not(.rd-fullscreen) { top: var(--tb-h); }
-/* 沉浸模式：连自绘标题栏一起藏掉（由 html.rd-immersive 控制），铺满整窗 */
+html.electron .rd-root.rd-in-body:not(.rd-fullscreen) { top: var(--topbar-h); }
+/* 沉浸模式：连应用顶栏一起藏掉（由 html.rd-immersive 控制），铺满整窗 */
 .rd-root.rd-fullscreen { position: fixed; inset: 0; top: 0; }
 /* 笔记停靠时 #main 已经有 padding-right，阅读器在编辑区里会自然收窄；
    不要再给 .rd-root 加 right，否则会重复让出宽度。 */
@@ -503,8 +503,8 @@ mark.rd-hl-live { color: inherit; border-radius: var(--radius-xs); padding: 0 1p
 .rd-thumb { width: 100%; position: relative; overflow: hidden; background: var(--paper-bg); border-radius: var(--radius-xs); box-shadow: var(--shadow); cursor: pointer; }
 .rd-thumb canvas { display: block; width: 100%; height: 100%; }
 .rd-thumb.on { outline: 2px solid var(--accent); outline-offset: 1px; }
-/* 沉浸阅读：把 Electron 自绘标题栏也藏掉，#app 铺满整窗（配合系统全屏才没有任务栏） */
-html.rd-immersive #titlebar { display: none !important; }
+/* 沉浸阅读：把应用顶栏也藏掉，#app 铺满整窗（配合系统全屏才没有任务栏） */
+html.rd-immersive #app-topbar { display: none !important; }
 html.rd-immersive #app { height: 100dvh; }
 /* 目录分组：正文 / 附录 / 参考文献 */
 .rd-toc-group { padding: 10px 12px 4px; font-size: var(--fs-2xs); letter-spacing: .08em; color: var(--text-dim); text-transform: uppercase; }

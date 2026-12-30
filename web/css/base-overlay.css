@@ -1,5 +1,8 @@
 /* ---------------- 弹窗 ---------------- */
 .modal { position: fixed; inset: 0; z-index: var(--z-modal); background: var(--overlay); display: flex; align-items: center; justify-content: center; animation: overlayIn var(--t) var(--ease); }
+/* Electron：弹窗遮罩覆盖整窗（含顶栏高度里的 rail / 侧栏顶部），内容避开顶栏；
+   顶栏 z-index 更高，仍保留拖拽区与窗口按钮（停靠笔记不是模态，不参与）。 */
+html.electron .modal:not(.notes-dock) { padding-top: var(--topbar-h); }
 .modal-card { width: min(720px, 92vw); max-height: 86vh; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); display: flex; flex-direction: column; overflow: hidden; animation: cardIn var(--t-slow) var(--ease); }
 /* 退场：JS 先加 .closing 播动画，animationend / 兜底定时器之后再 display:none */
 .modal.closing { animation: overlayOut var(--t) var(--ease) forwards; }

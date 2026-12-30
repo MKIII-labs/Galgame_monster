@@ -35,11 +35,13 @@
 .ctx-ring-wrap { display: inline-flex; align-items: center; gap: 4px; }
 .ctx-ring { position: relative; width: 16px; height: 16px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 50%; background: transparent; color: var(--text-dim); cursor: pointer; opacity: .55; transition: opacity var(--t) var(--ease), background var(--t-fast) var(--ease); }
 .ctx-ring:hover, .ctx-ring:focus-visible { opacity: 1; background: var(--bg-hover); }
+.ctx-ring::after { content: ''; position: absolute; inset: -4px; border-radius: 50%; }
 .ctx-ring:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .ctx-ring svg { width: 16px; height: 16px; }
 .ctx-ring-track { fill: none; stroke: var(--border); stroke-width: 2.6; }
 .ctx-ring-arc { fill: none; stroke: var(--ok); stroke-width: 2.6; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50% 50%; transition: stroke-dashoffset var(--t-slower) var(--ease), stroke var(--t-slower) var(--ease); }
-.ctx-ring-pct { height: 20px; padding: 0 4px; border: 0; border-radius: var(--radius-sm); background: transparent; font-size: var(--fs-2xs); line-height: 1; color: var(--text-dim); font-variant-numeric: tabular-nums; cursor: pointer; opacity: .7; transition: opacity var(--t-fast) var(--ease), color var(--t-fast) var(--ease), background var(--t-fast) var(--ease); }
+.ctx-ring-pct { position: relative; height: 20px; padding: 0 4px; border: 0; border-radius: var(--radius-sm); background: transparent; font-size: var(--fs-2xs); line-height: 1; color: var(--text-dim); font-variant-numeric: tabular-nums; cursor: pointer; opacity: .7; transition: opacity var(--t-fast) var(--ease), color var(--t-fast) var(--ease), background var(--t-fast) var(--ease); }
+.ctx-ring-pct::after { content: ''; position: absolute; inset: -2px -2px; }
 .ctx-ring-pct:hover, .ctx-ring-pct:focus-visible { opacity: 1; color: var(--text); background: var(--bg-hover); }
 .ctx-ring-pct:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .ctx-ring-dock.warn .ctx-ring-arc { stroke: var(--warn); }

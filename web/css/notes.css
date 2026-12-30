@@ -6,8 +6,8 @@
    ============================================================ */
 /* 全屏覆盖：盖住整页，而不是一个居中的对话框 */
 #notes-modal.modal { padding: 0; background: var(--bg); align-items: stretch; justify-content: stretch; }
-/* 同知识库：Electron 标题栏盖在模态框上，全屏工作区要往下让出标题栏高度 */
-html.electron #notes-modal.modal { top: var(--tb-h); }
+/* 同知识库：Electron 顶栏盖在模态框上，全屏工作区要往下让出顶栏高度 */
+html.electron #notes-modal.modal:not(.notes-dock) { top: 0; padding-top: var(--topbar-h); }
 #notes-modal .notes-shell { width: 100%; height: 100%; display: flex; flex-direction: column; background: var(--bg); --nt-left-w: 256px; --nt-right-w: 320px; }
 /* ---------------- 顶栏 ---------------- */
 .notes-top { flex: none; height: 48px; display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-3) 0 var(--sp-4); border-bottom: 1px solid var(--border); background: var(--bg-side); }
@@ -470,10 +470,9 @@ mark.nt-anno.flash { animation: nt-anno-flash 1s ease; }
 }
 /* ---------------- 停靠模式 ---------------- */
 html.notes-docked #main { padding-right: var(--note-dock-w, 420px); }
-#notes-modal.notes-dock.modal { left: auto; top: calc(var(--tb-h, 0px) + 48px); width: var(--note-dock-w, 420px); padding: 0; background: transparent; animation: none; }
+#notes-modal.notes-dock.modal { left: auto; top: var(--topbar-h); width: var(--note-dock-w, 420px); padding: 0; background: transparent; animation: none; }
 #notes-modal.notes-dock.modal.closing { animation: overlayOut var(--t) var(--ease) forwards; }
 #notes-modal.notes-dock .notes-shell { border-left: 1px solid var(--border); box-shadow: var(--shadow-lg); }
-html.electron #notes-modal.notes-dock.modal { top: calc(var(--tb-h) + 48px); }
 #notes-modal.notes-dock .nt-dock-resize { position: absolute; left: -3px; top: 0; bottom: 0; width: 6px; z-index: 6; cursor: col-resize; }
 #notes-modal.notes-dock .nt-dock-resize:hover { background: var(--accent-line); }
 #notes-modal:not(.notes-dock) .nt-dock-resize, #notes-modal.notes-dock .notes-left, #notes-modal.notes-dock #nt-splitter-left, #notes-modal.notes-dock #nt-splitter-right { display: none; }

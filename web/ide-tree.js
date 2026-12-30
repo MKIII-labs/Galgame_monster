@@ -246,7 +246,8 @@ function ideCopyPath(paths) {
   if (!text) return;
   copyText(text).then((ok) => {
     if (ok) toast('已复制路径');
-    else window.prompt('复制路径：', text);
+    else if (typeof appPrompt === 'function') appPrompt('复制路径（手动复制下面内容）', text);
+    else { try { window.prompt('复制路径：', text); } catch (e) { toast('复制失败，请手动复制'); } }
   });
 }
 async function ideRevealPath(rel) {
