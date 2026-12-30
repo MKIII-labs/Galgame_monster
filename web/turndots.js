@@ -494,12 +494,19 @@ function tdFit() {
   const colBox = col.getBoundingClientRect();
   const compBox = comp.getBoundingClientRect();
   const dotsBox = dots.getBoundingClientRect();
-  const avail = Math.max(160, compBox.top - colBox.top - 12);
-  panel.style.maxHeight = Math.round(avail) + 'px';
+  const topbar = document.querySelector('#app-topbar');
+  // 内容区从窗口顶部开始排，顶栏是浮层：可用区域必须从顶栏下沿算起，
+  // 否则面板会顶到窗口顶部（Electron 下还会被顶栏盖住标题栏）并拉成近乎整窗高。
+  const topbarBottom = topbar ? Math.max(0, topbar.getBoundingClientRect().bottom) : 0;
+  const upper = Math.max(colBox.top, topbarBottom) + 10;
+  const avail = Math.max(160, compBox.top - 10 - upper);
+  // 同时尊重 CSS 设定的 60vh 上限：长会话的列表再长也不把面板撑成整屏
+  const maxH = Math.max(160, Math.min(Math.round(avail), Math.round(window.innerHeight * 0.6)));
+  panel.style.maxHeight = maxH + 'px';
   const pw = panel.offsetWidth || 300;
   const left = Math.max(12, Math.min(dotsBox.right + 8, window.innerWidth - pw - 12));
   panel.style.left = Math.round(left) + 'px';
-  panel.style.top = Math.round(colBox.top + avail / 2) + 'px';
+  panel.style.top = Math.round(upper + avail / 2) + 'px';
 }
 function tdOpen(on, pin) {
   const panel = $('#td-panel');
