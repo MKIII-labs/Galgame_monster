@@ -25,7 +25,43 @@ export const DEFAULT_CONFIG = Object.assign({}, legacy.default_config, {
   backup_pre_restore_keep: 3,
   backup_trash_days: 7,
   backup_extra_dir: "",
+  // 通知：免打扰与静默时段；事件 × 通道矩阵（notify_<事件>_<通道>）由旧开关迁移而来
+  notify_dnd: false,
+  notify_quiet_enabled: false,
+  notify_quiet_start: "22:00",
+  notify_quiet_end: "08:00",
+  notify_done_banner: true,
+  notify_done_sound: true,
+  notify_done_center: true,
+  notify_ask_banner: true,
+  notify_ask_sound: true,
+  notify_ask_center: true,
+  notify_error_banner: true,
+  notify_error_sound: true,
+  notify_error_center: true,
+  notify_remind_banner: true,
+  notify_remind_sound: true,
+  notify_remind_center: true,
 }) as Dict;
+const NOTIFY_EVENTS = ["done", "ask", "error", "remind"];
+const NOTIFY_CHANNELS = ["banner", "sound", "center"];
+function switchFlag(v: unknown, def = true): boolean {
+  if (v === undefined || v === null) return def;
+  if (typeof v === "string") return !["false", "0", "no", "off"].includes(v.trim().toLowerCase());
+  return Boolean(v);
+}
+/** 旧通知开关（notify_banner / notify_sound / notify_done 等）一次性迁移到事件 × 通道矩阵；已有新键不覆盖。 */
+function migrateNotifyMatrix(data: Dict): void {
+  const eventOn = (ev: string): boolean => (ev === "remind" ? true : switchFlag(data["notify_" + ev], true));
+  for (const ev of NOTIFY_EVENTS) {
+    for (const ch of NOTIFY_CHANNELS) {
+      const key = `notify_${ev}_${ch}`;
+      if (key in data) continue;
+      const master = ch === "center" ? true : switchFlag(data["notify_" + ch], true);
+      data[key] = eventOn(ev) && master;
+    }
+  }
+}
 const API_PROVIDERS = legacy.api_providers as Record<
   string, { url_default: string; model_default: string; protocol_default: string }
 >;
@@ -46,6 +82,7 @@ export function loadConfig(): Dict {
       if (ok in data && !data[nk]) data[nk] = data[ok];
     }
   }
+  migrateNotifyMatrix(data);
   for (const [key, val] of Object.entries(DEFAULT_CONFIG)) {
     if (!(key in data)) data[key] = cloneContainers(val);
   }

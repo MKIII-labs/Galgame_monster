@@ -370,8 +370,32 @@ function fillStaticSettings(cfg, profile) {
   setC('speech-polish-log', c.speech_polish_log !== false);
   if (typeof loadSpeechGlossaryUI === 'function') loadSpeechGlossaryUI();
   if (typeof loadSpeechLearnUI === 'function') loadSpeechLearnUI();
-  ['notify-banner', 'notify-sound', 'notify-done', 'notify-ask', 'notify-error'].forEach((id) => setC(id, c[id.replace(/-/g, '_')] !== false));
+  // 通知：事件 × 通道矩阵 + 免打扰 / 静默时段（旧配置缺新键时由 notifyCell 回退）
+  ['done', 'ask', 'error', 'remind'].forEach((ev) => {
+    ['banner', 'sound', 'center'].forEach((ch) => {
+      const el = $('#' + 'notify-' + ev + '-' + ch);
+      if (!el) return;
+      el.checked = typeof notifyCell === 'function'
+        ? notifyCell(c, ev, ch) : c['notify_' + ev + '_' + ch] !== false;
+    });
+  });
+  const flagOf = (v) => (typeof notifyFlag === 'function' ? notifyFlag(v, false) : !!v);
+  setC('notify-dnd', flagOf(c.notify_dnd));
+  setC('notify-quiet-enabled', flagOf(c.notify_quiet_enabled));
+  setV('notify-quiet-start', /^\d{2}:\d{2}$/.test(String(c.notify_quiet_start || '')) ? c.notify_quiet_start : '22:00');
+  setV('notify-quiet-end', /^\d{2}:\d{2}$/.test(String(c.notify_quiet_end || '')) ? c.notify_quiet_end : '08:00');
   setV('notify-volume', cfgVal('notify_volume', 60));
+  const nv = $('#notify-volume');
+  const nvVal = $('#notify-volume-val');
+  const syncVolLabel = () => { if (nv && nvVal) nvVal.textContent = String(nv.value) + '%'; };
+  if (nv) nv.oninput = syncVolLabel;
+  syncVolLabel();
+  const np = $('#notify-preview-sound');
+  if (np) {
+    np.onclick = () => {
+      if (typeof notifyPreviewSound === 'function') notifyPreviewSound(nv ? Number(nv.value) : undefined);
+    };
+  }
   const refreshNotifyHint = () => {
     const hint = $('#notify-perm-hint');
     if (hint && typeof notifyPermissionLabel === 'function') hint.textContent = notifyPermissionLabel();

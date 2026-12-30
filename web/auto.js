@@ -15,6 +15,10 @@ const AUTO = {
   notifyTargets: {},         // 通知 id -> 点击后的落点（Electron 主进程点击回调按 id 找回）
   notifySeq: 0,
   askNotifyAt: {},           // sid -> 最近一次「等你回答」通知时间：流 / 待办 / 快照三路共用
+  centerItems: null,         // 通知中心历史（懒加载自 localStorage）
+  centerOpen: false,
+  centerFilter: 'all',       // all / unread
+  centerBound: false,
 };
 /** Electron 壳是否可用（主进程通知点击可靠，且能还原最小化窗口） */
 function nativeNotify() {
@@ -60,8 +64,10 @@ async function notifyTest() {
     toast('系统通知被拒绝，请在浏览器 / 系统设置里允许', 'error');
     return;
   }
-  if (!notifyCfg().banner) toast('横幅已在设置里关闭，测试只会播放提示音', 'error');
-  showSystemNotify('测试通知', '如果你看到这条通知，说明系统通知正常。', 'done', null);
+  const cfg = notifyCfg();
+  if (cfg.muted) toast('免打扰中：测试通知不会弹横幅或响铃', 'error');
+  else if (!cfg.cells.done || !cfg.cells.done.banner) toast('「输出完成 → 桌面横幅」已在设置里关闭，测试只会播放提示音', 'error');
+  showSystemNotify('测试通知', '如果你看到这条通知，说明系统通知正常。', 'done', null, { skipCenter: true });
 }
 // 不同事件用不同音高区分：完成（高）/ 需要你（中）/ 需要留意（中低）/ 出错（低）/ 提醒（次高）
 const NOTIFY_TONES = {
@@ -72,25 +78,82 @@ const NOTIFY_TONES = {
   remind: 784,    // G5：提醒到点
 };
 let _notifyCtx = null;
-/* 通知配置（设置 → 语音与提醒 → 通知）：横幅 / 声音 / 按事件开关 / 音量 */
-function notifyCfg() {
-  const c = (typeof state !== 'undefined' && state && state.config) || {};
+/* 通知配置（设置 → 语音与提醒 → 通知）：
+   事件（done/ask/error/remind）× 通道（banner/sound/center）矩阵 + 免打扰 / 静默时段。 */
+const NOTIFY_EVENTS = ['done', 'ask', 'error', 'remind'];
+const NOTIFY_CHANNELS = ['banner', 'sound', 'center'];
+function notifyFlag(v, def) {
+  if (v === undefined || v === null || v === '') return def;
+  if (typeof v === 'string') return !['false', '0', 'no', 'off'].includes(v.trim().toLowerCase());
+  return !!v;
+}
+/* 通知类型 → 矩阵里的事件行：warn（截断 / 预算 / 轮数上限）归入「输出完成」。 */
+function notifyEventOf(kind) {
+  if (kind === 'ask') return 'ask';
+  if (kind === 'error') return 'error';
+  if (kind === 'remind') return 'remind';
+  return 'done';
+}
+/* 单个事件 × 通道是否开启；新键缺失时回退到旧开关（notify_banner / notify_done 等），
+   老配置升级后行为不变。 */
+function notifyCell(cfg, event, channel) {
+  const c = cfg || {};
+  const direct = c['notify_' + event + '_' + channel];
+  if (direct !== undefined && direct !== null) return notifyFlag(direct, true);
+  const eventOn = event === 'remind' ? true : notifyFlag(c['notify_' + event], true);
+  if (channel === 'center') return eventOn;
+  return eventOn && notifyFlag(c['notify_' + channel], true);
+}
+function notifyMinutes(hhmm) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || '').trim());
+  if (!m) return null;
+  const h = Number(m[1]), mi = Number(m[2]);
+  if (h > 23 || mi > 59) return null;
+  return h * 60 + mi;
+}
+/* 静默时段是否命中当前时间：开始 > 结束视为跨午夜（如 22:00–08:00）。 */
+function notifyQuietActive(cfg, now) {
+  const c = cfg || {};
+  if (!notifyFlag(c.notify_quiet_enabled, false)) return false;
+  const s = notifyMinutes(c.notify_quiet_start || '22:00');
+  const e = notifyMinutes(c.notify_quiet_end || '08:00');
+  if (s === null || e === null || s === e) return false;
+  const d = now instanceof Date ? now : new Date();
+  const cur = d.getHours() * 60 + d.getMinutes();
+  return s < e ? (cur >= s && cur < e) : (cur >= s || cur < e);
+}
+function notifyCfg(cfgOverride) {
+  const c = cfgOverride || ((typeof state !== 'undefined' && state && state.config) || {});
   const vol = Number(c.notify_volume == null ? 60 : c.notify_volume);
+  const cells = {};
+  NOTIFY_EVENTS.forEach((ev) => {
+    cells[ev] = {};
+    NOTIFY_CHANNELS.forEach((ch) => { cells[ev][ch] = notifyCell(c, ev, ch); });
+  });
+  const dnd = notifyFlag(c.notify_dnd, false);
+  const quietOn = notifyFlag(c.notify_quiet_enabled, false);
+  const quietStart = String(c.notify_quiet_start || '22:00');
+  const quietEnd = String(c.notify_quiet_end || '08:00');
+  const quiet = notifyQuietActive({ notify_quiet_enabled: quietOn, notify_quiet_start: quietStart, notify_quiet_end: quietEnd });
   return {
-    banner: c.notify_banner !== false, sound: c.notify_sound !== false,
-    volume: Math.max(0, Math.min(100, Number.isFinite(vol) ? vol : 60)) / 100, done: c.notify_done !== false,
-    ask: c.notify_ask !== false, error: c.notify_error !== false,
+    cells, dnd, quietOn, quietStart, quietEnd, quiet, muted: dnd || quiet,
+    volume: Math.max(0, Math.min(100, Number.isFinite(vol) ? vol : 60)) / 100,
   };
 }
 /* 提示音：单音短提示（WebAudio 现场合成，不需要音频文件）。
-   浏览器要求先有用户手势才让出声，所以发送 / 点按时先 warmNotifySound() 预热。 */
-function playNotifySound(kind) {
+   浏览器要求先有用户手势才让出声，所以发送 / 点按时先 warmNotifySound() 预热。
+   opts.force 给设置页「试听」用：跳过事件 / 免打扰判断，opts.volume 可临时覆盖音量。 */
+function playNotifySound(kind, opts) {
   try {
+    const o = opts || {};
     const cfg = notifyCfg();
-    if (!cfg.sound || cfg.volume <= 0) return;
-    if (kind === 'done' && !cfg.done) return;
-    if (kind === 'ask' && !cfg.ask) return;
-    if (kind === 'error' && !cfg.error) return;
+    if (!o.force) {
+      if (cfg.muted) return;
+      const cell = cfg.cells[notifyEventOf(kind)] || {};
+      if (!cell.sound) return;
+    }
+    const volume = o.volume != null ? Math.max(0, Math.min(1, Number(o.volume))) : cfg.volume;
+    if (!(volume > 0)) return;
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     if (!_notifyCtx) _notifyCtx = new AC();
@@ -103,13 +166,19 @@ function playNotifySound(kind) {
     osc.type = 'sine';
     osc.frequency.setValueAtTime(freq, t);
     gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.linearRampToValueAtTime(0.16 * cfg.volume, t + 0.015);
+    gain.gain.linearRampToValueAtTime(0.16 * volume, t + 0.015);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start(t);
     osc.stop(t + 0.24);
   } catch (e) { /* 没有音频设备不影响通知 */ }
+}
+/* 设置页「试听」：用当前滑块的音量直接播一声，不受事件开关与免打扰限制。 */
+function notifyPreviewSound(volumePercent) {
+  warmNotifySound();
+  const v = Number(volumePercent);
+  playNotifySound('done', { force: true, volume: Number.isFinite(v) ? v / 100 : undefined });
 }
 // 在用户手势里预热音频上下文：后台标签页被浏览器挂起时也能正常出声
 function warmNotifySound() {
@@ -184,15 +253,28 @@ function sessionLabel(sid) {
   return title || '未命名会话';
 }
 // kind：done / ask / warn / error / remind —— 决定提示音音高（缺省按完成）
+// opts.skipCenter：测试通知不写入通知中心
 // target：点击通知后跳到哪儿，{ sessionId } 开会话、{ taskId } 开任务详情；不传就只把窗口拉前台
-function showSystemNotify(title, text, kind, target) {
+function showSystemNotify(title, text, kind, target, opts) {
   const cfg = notifyCfg();
-  // 声音与横幅分开控制：横幅关掉时仍按事件播提示音；声音开关在 playNotifySound 里判断
-  playNotifySound(kind);
-  if (!cfg.banner) return;
+  const event = notifyEventOf(kind);
+  const cell = cfg.cells[event] || { banner: true, sound: true, center: true };
   // 标题一行、正文两三行：系统按宽度自己截断，这里先压成纯文本并控长度
   const head = mdToPlain(title, 40) || 'Galgame_monster';
   const body = mdToPlain(text, 100);
+  // 通知中心：独立的历史通道；免打扰只静默横幅与声音，不丢历史
+  if (cell.center && !(opts && opts.skipCenter)) {
+    notifyCenterAdd(head, body, kind || 'done', target);
+  }
+  if (cfg.muted) return;
+  // 声音与横幅分开控制：横幅关掉时仍可按事件播提示音
+  if (cell.sound) playNotifySound(kind);
+  if (!cell.banner) return;
+  showNativeBanner(head, body, target);
+}
+/* 桌面横幅：Electron 走主进程 Notification（点击回调可靠、可还原最小化窗口），
+   浏览器回退 HTML5 Notification。 */
+function showNativeBanner(head, body, target) {
   // Electron 壳：通知交给主进程创建。Windows 上渲染进程的 HTML5 Notification
   // 点击事件不可靠（点了没反应），主进程的 'click' 稳定，且能先还原最小化窗口。
   const gw = nativeNotify();
@@ -307,6 +389,346 @@ function bindNativeNotifyClicks() {
   });
 }
 bindNativeNotifyClicks();
+/* ------------------------------------------------------------
+   通知中心（应用内历史）：顶栏铃铛 + 未读徽标 + 分组列表
+   ------------------------------------------------------------
+   桌面横幅只是「当下」的提醒；通知中心是「回看」的落点：
+   - 记录所有通道开启的事件（默认全开），免打扰期间照常记录；
+   - 同事件 / 同标题 / 同落点 60 秒内合并为一条并累计 ×N；
+   - 保留最近 100 条，按今天 / 昨天 / 更早分组，支持全部 / 未读筛选；
+   - 点击条目回到对应会话 / 任务，未读与历史持久化到 localStorage。 */
+const NOTIFY_CENTER_KEY = 'gm.notifCenter.v1';
+const NOTIFY_CENTER_MAX = 100;
+const NOTIFY_CENTER_GROUP_MS = 60000;
+const NOTIFY_KIND_ICON = {
+  done: ['#i-check', 'done'], ask: ['#i-chat', 'ask'], warn: ['#i-alert', 'warn'],
+  error: ['#i-alert', 'error'], remind: ['#i-bell', 'remind'],
+};
+function notifyCenterStorage() {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    return localStorage;
+  } catch (e) { return null; }
+}
+function notifyCenterLoad() {
+  const ls = notifyCenterStorage();
+  if (!ls) return [];
+  try {
+    const arr = JSON.parse(ls.getItem(NOTIFY_CENTER_KEY) || '[]');
+    return Array.isArray(arr)
+      ? arr.filter((x) => x && typeof x === 'object' && x.title).slice(0, NOTIFY_CENTER_MAX)
+      : [];
+  } catch (e) { return []; }
+}
+function notifyCenterSave() {
+  const ls = notifyCenterStorage();
+  if (!ls) return;
+  try { ls.setItem(NOTIFY_CENTER_KEY, JSON.stringify(AUTO.centerItems.slice(0, NOTIFY_CENTER_MAX))); } catch (e) { /* 存满 / 隐私模式忽略 */ }
+}
+function notifyCenterItems() {
+  if (!AUTO.centerItems) AUTO.centerItems = notifyCenterLoad();
+  return AUTO.centerItems;
+}
+function notifyCenterTargetKey(target) {
+  try { return JSON.stringify(target || null); } catch (e) { return ''; }
+}
+function notifyCenterAdd(title, body, kind, target) {
+  const items = notifyCenterItems();
+  const now = Date.now();
+  const tkey = notifyCenterTargetKey(target);
+  const top = items[0];
+  if (top && top.kind === kind && top.title === title && notifyCenterTargetKey(top.target) === tkey
+      && now - (Number(top.at) || 0) < NOTIFY_CENTER_GROUP_MS) {
+    top.body = body;
+    top.at = now;
+    top.read = false;
+    top.count = Math.max(1, Number(top.count) || 1) + 1;
+  } else {
+    items.unshift({
+      id: 'n' + now.toString(36) + Math.random().toString(36).slice(2, 6),
+      at: now, kind: kind || 'done', title, body,
+      target: target || null, read: false, count: 1,
+    });
+  }
+  if (items.length > NOTIFY_CENTER_MAX) items.length = NOTIFY_CENTER_MAX;
+  notifyCenterSave();
+  syncNotifyCenterChrome();
+  if (AUTO.centerOpen) renderNotifyCenter();
+}
+function notifyCenterUnread() {
+  return notifyCenterItems().reduce((n, x) => n + (x.read ? 0 : 1), 0);
+}
+function notifyCenterDayDiff(ts) {
+  const d = new Date(Number(ts) || 0);
+  const now = new Date();
+  const a = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const b = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  return Math.round((a - b) / 86400000);
+}
+function notifyCenterTimeText(ts) {
+  const d = new Date(Number(ts) || 0);
+  const p = (n) => String(n).padStart(2, '0');
+  const hm = p(d.getHours()) + ':' + p(d.getMinutes());
+  const diff = notifyCenterDayDiff(ts);
+  if (diff <= 0) return hm;
+  if (diff === 1) return '昨天 ' + hm;
+  if (d.getFullYear() === new Date().getFullYear()) return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + hm;
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+}
+function notifyCenterGroupLabel(ts) {
+  const diff = notifyCenterDayDiff(ts);
+  if (diff <= 0) return '今天';
+  if (diff === 1) return '昨天';
+  return '更早';
+}
+function notifyCenterNode(tag, cls, text) {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  if (text != null) el.textContent = String(text);
+  return el;
+}
+function notifyCenterRow(item) {
+  const row = notifyCenterNode('div', 'nc-item' + (item.read ? '' : ' unread'));
+  row.setAttribute('role', 'listitem');
+  row.tabIndex = 0;
+  row.dataset.id = String(item.id || '');
+  const meta = NOTIFY_KIND_ICON[item.kind] || NOTIFY_KIND_ICON.done;
+  const ic = notifyCenterNode('span', 'nc-item-ic ' + meta[1]);
+  ic.innerHTML = '<svg class="ic"><use href="' + meta[0] + '"/></svg>';
+  const main = notifyCenterNode('div', 'nc-item-main');
+  const top = notifyCenterNode('div', 'nc-item-top');
+  if (!item.read) top.appendChild(notifyCenterNode('span', 'nc-item-dot'));
+  top.appendChild(notifyCenterNode('span', 'nc-item-title', item.title));
+  if (Number(item.count) > 1) top.appendChild(notifyCenterNode('span', 'nc-item-count', '×' + Number(item.count)));
+  top.appendChild(notifyCenterNode('span', 'nc-item-time', notifyCenterTimeText(item.at)));
+  main.appendChild(top);
+  if (item.body) main.appendChild(notifyCenterNode('div', 'nc-item-body', item.body));
+  const del = notifyCenterNode('button', 'nc-item-del');
+  del.type = 'button';
+  del.title = '删除这条通知';
+  del.setAttribute('aria-label', '删除通知：' + (item.title || ''));
+  del.innerHTML = '<svg class="ic"><use href="#i-cross"/></svg>';
+  del.addEventListener('click', (e) => {
+    e.stopPropagation();
+    notifyCenterRemove(item.id);
+  });
+  const open = () => notifyCenterOpenItem(item.id);
+  row.addEventListener('click', open);
+  row.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
+  });
+  row.appendChild(ic);
+  row.appendChild(main);
+  row.appendChild(del);
+  return row;
+}
+function renderNotifyCenter() {
+  if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+  const list = document.getElementById('notify-center-list');
+  if (!list) return;
+  const items = notifyCenterItems();
+  const filter = AUTO.centerFilter === 'unread' ? 'unread' : 'all';
+  const shown = filter === 'unread' ? items.filter((x) => !x.read) : items.slice();
+  const unread = notifyCenterUnread();
+  const cnt = document.getElementById('notify-center-count');
+  if (cnt) cnt.textContent = unread ? (unread + ' 条未读') : '全部已读';
+  const mark = document.getElementById('notify-mark-all');
+  if (mark) mark.disabled = unread === 0;
+  const clr = document.getElementById('notify-clear');
+  if (clr) clr.disabled = items.length === 0;
+  document.querySelectorAll('#notify-center .nc-tab').forEach((tab) => {
+    const on = tab.dataset.filter === filter;
+    tab.classList.toggle('active', on);
+    tab.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  list.innerHTML = '';
+  if (!shown.length) {
+    const empty = notifyCenterNode('div', 'nc-empty');
+    empty.innerHTML = '<svg class="ic"><use href="#i-bell"/></svg>';
+    empty.appendChild(notifyCenterNode('span', '', filter === 'unread' ? '没有未读通知' : '暂无通知'));
+    list.appendChild(empty);
+    return;
+  }
+  let group = '';
+  shown.forEach((item) => {
+    const g = notifyCenterGroupLabel(item.at);
+    if (g !== group) {
+      group = g;
+      list.appendChild(notifyCenterNode('div', 'nc-group-title', g));
+    }
+    list.appendChild(notifyCenterRow(item));
+  });
+}
+function notifyCenterOpenItem(id) {
+  const item = notifyCenterItems().find((x) => x && String(x.id) === String(id));
+  if (!item) return;
+  item.read = true;
+  notifyCenterSave();
+  syncNotifyCenterChrome();
+  renderNotifyCenter();
+  if (item.target) {
+    notifyCenterClose();
+    notifyJump(item.target);
+  }
+}
+function notifyCenterRemove(id) {
+  AUTO.centerItems = notifyCenterItems().filter((x) => x && String(x.id) !== String(id));
+  notifyCenterSave();
+  syncNotifyCenterChrome();
+  renderNotifyCenter();
+}
+function notifyCenterMarkAll() {
+  let changed = false;
+  notifyCenterItems().forEach((x) => { if (x && !x.read) { x.read = true; changed = true; } });
+  if (changed) {
+    notifyCenterSave();
+    syncNotifyCenterChrome();
+  }
+  renderNotifyCenter();
+}
+function notifyCenterClear() {
+  if (!notifyCenterItems().length) return;
+  const run = () => {
+    AUTO.centerItems = [];
+    notifyCenterSave();
+    syncNotifyCenterChrome();
+    renderNotifyCenter();
+    toast('已清空通知中心', 'success');
+  };
+  if (typeof appConfirm === 'function') {
+    appConfirm('清空全部通知？此操作不可恢复。', { okText: '清空', danger: true })
+      .then((ok) => { if (ok) run(); });
+  } else if (typeof confirm === 'function' && confirm('清空全部通知？')) {
+    run();
+  }
+}
+/* 顶栏铃铛徽标 / 免打扰状态 / 面板内快捷开关：通知变化或配置保存后统一刷新。 */
+function syncNotifyCenterChrome() {
+  if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+  const cfg = notifyCfg();
+  const unread = notifyCenterUnread();
+  const badge = document.getElementById('notify-badge');
+  if (badge) {
+    badge.textContent = unread > 99 ? '99+' : String(unread);
+    badge.classList.toggle('hidden', !unread);
+  }
+  const bell = document.getElementById('btn-notify-center');
+  if (bell) {
+    const label = unread ? ('通知中心（' + unread + ' 条未读）') : '通知中心';
+    const mutedLabel = cfg.dnd ? '免打扰中' : (cfg.quiet ? '静默时段中' : '');
+    bell.title = mutedLabel ? (label + ' · ' + mutedLabel) : label;
+    bell.setAttribute('aria-label', bell.title);
+    bell.classList.toggle('is-dnd', !!cfg.muted);
+  }
+  const quick = document.getElementById('notify-dnd-quick');
+  if (quick) quick.checked = !!cfg.dnd;
+  const sub = document.getElementById('notify-dnd-sub');
+  if (sub) {
+    if (cfg.dnd) sub.textContent = '免打扰中 · 只记录到通知中心';
+    else if (cfg.quiet) sub.textContent = '静默时段 ' + cfg.quietStart + '–' + cfg.quietEnd + ' 生效中';
+    else if (cfg.quietOn) sub.textContent = '静默时段 ' + cfg.quietStart + '–' + cfg.quietEnd + '（当前未生效）';
+    else sub.textContent = '静默时段未开启，可在设置中配置';
+  }
+}
+function notifyCenterOpen() {
+  const panel = document.getElementById('notify-center');
+  if (!panel) return;
+  AUTO.centerOpen = true;
+  panel.classList.remove('hidden');
+  const bell = document.getElementById('btn-notify-center');
+  if (bell) { bell.classList.add('is-on'); bell.setAttribute('aria-expanded', 'true'); }
+  syncNotifyCenterChrome();
+  renderNotifyCenter();
+}
+function notifyCenterClose() {
+  AUTO.centerOpen = false;
+  const panel = typeof document !== 'undefined' ? document.getElementById('notify-center') : null;
+  if (panel) panel.classList.add('hidden');
+  const bell = typeof document !== 'undefined' ? document.getElementById('btn-notify-center') : null;
+  if (bell) { bell.classList.remove('is-on'); bell.setAttribute('aria-expanded', 'false'); }
+}
+/* 免打扰即时开关（铃铛面板里）：立即写 config，并同步内存 / 设置工作副本 / 快照 */
+async function setNotifyDnd(on) {
+  const next = !!on;
+  const prev = notifyFlag((typeof state !== 'undefined' && state && state.config || {}).notify_dnd, false);
+  const applyLocal = (v) => {
+    if (typeof state !== 'undefined' && state) {
+      state.config = Object.assign({}, state.config || {}, { notify_dnd: v });
+    }
+    if (typeof draftCfg !== 'undefined' && draftCfg) {
+      draftCfg = Object.assign({}, draftCfg, { notify_dnd: v });
+    }
+    if (typeof settingsSnapshot !== 'undefined' && settingsSnapshot) {
+      try {
+        const snap = JSON.parse(settingsSnapshot);
+        snap.config = Object.assign({}, snap.config || {}, { notify_dnd: v });
+        settingsSnapshot = JSON.stringify(snap);
+      } catch (e) { /* 忽略 */ }
+    }
+    const cb = document.getElementById('notify-dnd');
+    if (cb) cb.checked = v;
+  };
+  applyLocal(next);
+  syncNotifyCenterChrome();
+  try {
+    await api('/api/config', { notify_dnd: next });
+    toast(next ? '免打扰已开启：只记录到通知中心' : '免打扰已关闭', 'ok');
+  } catch (e) {
+    applyLocal(prev);
+    syncNotifyCenterChrome();
+    toastErr('保存免打扰', e);
+  }
+  if (AUTO.centerOpen) renderNotifyCenter();
+}
+function bindNotifyCenter() {
+  if (AUTO.centerBound || typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+  const bell = document.getElementById('btn-notify-center');
+  const panel = document.getElementById('notify-center');
+  if (!bell || !panel) return;
+  AUTO.centerBound = true;
+  bell.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (AUTO.centerOpen) notifyCenterClose();
+    else notifyCenterOpen();
+  });
+  const close = document.getElementById('notify-center-close');
+  if (close) close.addEventListener('click', notifyCenterClose);
+  const mark = document.getElementById('notify-mark-all');
+  if (mark) mark.addEventListener('click', notifyCenterMarkAll);
+  const clr = document.getElementById('notify-clear');
+  if (clr) clr.addEventListener('click', notifyCenterClear);
+  const quick = document.getElementById('notify-dnd-quick');
+  if (quick) quick.addEventListener('change', () => { setNotifyDnd(quick.checked); });
+  const settingsBtn = document.getElementById('notify-center-settings');
+  if (settingsBtn) settingsBtn.addEventListener('click', () => {
+    notifyCenterClose();
+    if (typeof openModal === 'function') openModal({ tab: 'speech' });
+    else {
+      const b = document.getElementById('btn-settings');
+      if (b) b.click();
+    }
+  });
+  document.querySelectorAll('#notify-center .nc-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      AUTO.centerFilter = tab.dataset.filter === 'unread' ? 'unread' : 'all';
+      renderNotifyCenter();
+    });
+  });
+  document.addEventListener('pointerdown', (e) => {
+    if (!AUTO.centerOpen) return;
+    const t = e.target;
+    if (panel.contains(t) || bell.contains(t)) return;
+    notifyCenterClose();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && AUTO.centerOpen) {
+      e.stopPropagation();
+      notifyCenterClose();
+    }
+  }, true);
+  syncNotifyCenterChrome();
+}
+bindNotifyCenter();
 // 同一件事只弹一次：任务确认、任务完成、提问卡等事件会重复推送
 function notifyOnce(key, title, text, kind, target) {
   if (!key) { showSystemNotify(title, text, kind, target); return; }

@@ -922,3 +922,98 @@ html.electron #modal { top: 0; bottom: 0; height: auto; padding-top: var(--topba
   #modal .settings-card > .modal-foot button,
   #modal .settings-head button { min-width: 44px; }
 }
+/* ============================================================
+   通知中心（顶栏铃铛 + 浮层面板）
+   ------------------------------------------------------------
+   参考 Windows 11 通知中心 / Slack、Lark 通知面板：
+   分组历史 + 未读徽标 + 免打扰快捷开关 + 点击跳回来源。
+   ============================================================ */
+.notify-bell { position: relative; }
+.notify-bell .ic { width: 17px; height: 17px; }
+.notify-bell.is-dnd { background: var(--bg-hover); color: var(--text-mute); }
+.notify-badge {
+  position: absolute; top: 1px; right: 0; min-width: 16px; height: 16px; padding: 0 4px;
+  border-radius: var(--radius-pill); background: var(--accent); color: var(--on-accent);
+  font-size: var(--fs-2xs); font-weight: var(--fw-bold); line-height: 16px; text-align: center;
+  font-variant-numeric: tabular-nums; pointer-events: none;
+}
+.notify-badge.hidden { display: none; }
+.notify-center {
+  position: fixed; top: calc(var(--topbar-h) + 8px); right: 16px;
+  width: min(380px, calc(100vw - 24px)); max-height: min(72vh, 560px);
+  display: flex; flex-direction: column; overflow: hidden;
+  background: var(--bg-elevated); border: 1px solid var(--border);
+  border-radius: var(--radius-xl); box-shadow: var(--shadow-lg);
+  z-index: var(--z-pop);
+  animation: notify-center-in var(--t) var(--ease-out);
+}
+.notify-center.hidden { display: none; }
+@keyframes notify-center-in {
+  from { opacity: 0; transform: translateY(-6px) scale(.985); }
+  to { opacity: 1; transform: none; }
+}
+.nc-head { flex: none; display: flex; align-items: center; gap: 10px; padding: 12px 10px 10px 16px; border-bottom: 1px solid var(--border-subtle); }
+.nc-head-main { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
+.nc-title { margin: 0; font-size: var(--fs-md); font-weight: var(--fw-bold); color: var(--text); }
+.nc-count { font-size: var(--fs-2xs); color: var(--text-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nc-head-acts { flex: none; display: flex; align-items: center; gap: 4px; }
+.nc-link { padding: 4px 6px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--accent); font: inherit; font-size: var(--fs-2xs); cursor: pointer; transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.nc-link:hover { background: var(--bg-hover); }
+.nc-link:disabled { color: var(--text-mute); opacity: .55; cursor: default; background: transparent; }
+.nc-link.danger { color: var(--danger); }
+.nc-icon-btn { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-dim); cursor: pointer; transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.nc-icon-btn:hover { background: var(--bg-hover); color: var(--text); }
+.nc-icon-btn .ic { width: 15px; height: 15px; }
+.nc-dnd-row { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; background: var(--bg-side); border-bottom: 1px solid var(--border-subtle); }
+.nc-dnd-info { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.nc-dnd-title { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--text); }
+.nc-dnd-title .ic { width: 14px; height: 14px; color: var(--text-dim); }
+.nc-dnd-sub { font-size: var(--fs-2xs); color: var(--text-dim); line-height: var(--lh-tight); }
+.nc-dnd-toggle { flex: none; margin: 0; }
+.nc-tabs { flex: none; display: flex; align-items: center; gap: 2px; padding: 6px 12px 0; border-bottom: 1px solid var(--border-subtle); }
+.nc-tab { padding: 6px 10px 7px; border: 0; border-bottom: 2px solid transparent; border-radius: var(--radius-sm) var(--radius-sm) 0 0; background: transparent; color: var(--text-dim); font: inherit; font-size: var(--fs-xs); cursor: pointer; transition: color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease); }
+.nc-tab:hover { color: var(--text); }
+.nc-tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: var(--fw-bold); }
+.nc-tab:focus-visible, .nc-link:focus-visible, .nc-icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.nc-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px 8px 8px; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+.nc-group-title { padding: 8px 8px 4px; font-size: var(--fs-2xs); font-weight: var(--fw-medium); letter-spacing: var(--ls-wide); color: var(--text-dim); }
+.nc-item { position: relative; display: flex; align-items: flex-start; gap: 10px; margin-bottom: 2px; padding: 10px; border-radius: var(--radius-md); cursor: pointer; transition: background var(--t-fast) var(--ease); }
+.nc-item:hover { background: var(--bg-hover); }
+.nc-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.nc-item.unread { background: var(--accent-faint); }
+.nc-item.unread:hover { background: var(--accent-soft); }
+.nc-item-ic { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border-radius: var(--radius-md); background: var(--bg-side); color: var(--text-dim); }
+.nc-item-ic .ic { width: 15px; height: 15px; }
+.nc-item-ic.done { background: var(--ok-soft); color: var(--ok); }
+.nc-item-ic.ask, .nc-item-ic.remind { background: var(--accent-soft); color: var(--accent); }
+.nc-item-ic.warn { background: var(--warn-soft); color: var(--warn); }
+.nc-item-ic.error { background: var(--danger-soft); color: var(--danger); }
+.nc-item-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.nc-item-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.nc-item-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.nc-item-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--text); }
+.nc-item.unread .nc-item-title { font-weight: var(--fw-bold); }
+.nc-item-count { flex: none; padding: 0 5px; border-radius: var(--radius-pill); background: var(--bg-active); color: var(--text-dim); font-size: var(--fs-2xs); line-height: 1.5; font-variant-numeric: tabular-nums; }
+.nc-item-time { flex: none; margin-left: auto; font-size: var(--fs-2xs); color: var(--text-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nc-item-body { font-size: var(--fs-2xs); line-height: var(--lh-snug); color: var(--text-dim); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+.nc-item-del { flex: none; align-self: flex-start; width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-mute); cursor: pointer; opacity: 0; transition: opacity var(--t-fast) var(--ease), background var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.nc-item-del .ic { width: 13px; height: 13px; }
+.nc-item:hover .nc-item-del, .nc-item:focus-within .nc-item-del { opacity: 1; }
+.nc-item-del:hover { background: var(--bg-hover); color: var(--danger); }
+.nc-item-del:focus-visible { opacity: 1; outline: 2px solid var(--accent); outline-offset: -2px; }
+.nc-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 34px 16px; color: var(--text-dim); font-size: var(--fs-xs); text-align: center; }
+.nc-empty .ic { width: 22px; height: 22px; opacity: .55; }
+.nc-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 14px; background: var(--bg-side); border-top: 1px solid var(--border-subtle); }
+.nc-foot-hint { font-size: var(--fs-2xs); color: var(--text-mute); }
+@media (max-width: 720px) {
+  .notify-center { top: calc(var(--topbar-h) + 6px); left: 12px; right: 12px; width: auto; max-height: 72vh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .notify-center { animation: none; }
+}
+@media (pointer: coarse) {
+  .nc-item { min-height: 44px; }
+  .nc-item-del, .nc-icon-btn { width: 44px; height: 44px; }
+  .nc-item-del { opacity: 1; }
+  .nc-tab, .nc-link { min-height: 44px; }
+}

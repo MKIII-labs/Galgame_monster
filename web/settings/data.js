@@ -236,6 +236,7 @@ async function saveModal() {
   if (typeof avaMotionSync === 'function') avaMotionSync();
   ideApplyWhitespace();
   updateStatusLine();
+  if (typeof syncNotifyCenterChrome === 'function') syncNotifyCenterChrome();
   updateSettingsDirty();
   closeModal(true);
   toast('已保存');

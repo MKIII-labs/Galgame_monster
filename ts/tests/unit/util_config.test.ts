@@ -46,3 +46,16 @@ test("压缩保留比例默认值统一为 0.16", () => {
   expect(defaultConfig()["compress_keep_ratio"]).toBe(0.16);
   expect(COMPRESS_KEEP_RATIO).toBe(0.16);
 });
+
+test("通知默认配置：事件 × 通道矩阵全开，免打扰 / 静默时段默认关闭", () => {
+  const cfg = defaultConfig();
+  for (const ev of ["done", "ask", "error", "remind"]) {
+    for (const ch of ["banner", "sound", "center"]) {
+      expect(cfg["notify_" + ev + "_" + ch]).toBe(true);
+    }
+  }
+  expect(cfg["notify_dnd"]).toBe(false);
+  expect(cfg["notify_quiet_enabled"]).toBe(false);
+  expect(cfg["notify_quiet_start"]).toBe("22:00");
+  expect(cfg["notify_quiet_end"]).toBe("08:00");
+});

@@ -356,6 +356,8 @@
   <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11.5M8 11.5l4 4 4-4M4.5 15.5V19a1.5 1.5 0 001.5 1.5h12a1.5 1.5 0 001.5-1.5v-3.5"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4.5l8.5 15H3.5z"/><path d="M12 10v4M12 17v.01"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 1112 0v5.5l1.5 2h-15z"/><path d="M9.8 20.5a2.3 2.3 0 004.4 0"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 019.5 4a8.5 8.5 0 1010.5 10.5z"/></symbol>
   <symbol id="i-cross" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></symbol>
   <symbol id="i-question" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.6a2.5 2.5 0 114 2c-.9.7-1.6 1.2-1.6 2.4M12 17v.01"/></symbol>
   <symbol id="i-box" viewBox="0 0 24 24"><path d="M12 3.5l8 4v9l-8 4-8-4v-9z"/><path d="M4 7.5l8 4 8-4M12 11.5v9"/></symbol>
@@ -471,6 +473,10 @@
       </button>
       <div class="topbar-right">
         <span id="status-line" class="status-line" aria-live="polite">加载中…</span>
+        <button id="btn-notify-center" class="topbar-icon notify-bell" type="button" title="通知中心" aria-label="通知中心" aria-expanded="false" aria-controls="notify-center">
+          <svg class="ic"><use href="#i-bell"/></svg>
+          <span id="notify-badge" class="notify-badge hidden" aria-hidden="true">0</span>
+        </button>
         <button id="btn-inspector" class="topbar-icon" type="button" title="检查器：概览 / 今日 / 计划 / 变更 / 工具 / 旁注" aria-label="打开检查器" aria-controls="inspector" aria-expanded="false">
           <svg class="ic"><use href="#i-panel"/></svg>
         </button>
@@ -482,6 +488,38 @@
         <button id="tb-close" class="tb-btn tb-close" type="button" title="关闭" aria-label="关闭"><svg class="ic"><use href="#i-win-close"/></svg></button>
       </div>
     </header>
+  <!-- 通知中心：顶栏铃铛展开的应用内通知历史（桌面横幅之外的第二落点） -->
+  <section id="notify-center" class="notify-center hidden" role="dialog" aria-label="通知中心">
+    <div class="nc-head">
+      <div class="nc-head-main">
+        <h3 class="nc-title">通知中心</h3>
+        <span id="notify-center-count" class="nc-count">0 条未读</span>
+      </div>
+      <div class="nc-head-acts">
+        <button id="notify-mark-all" class="nc-link" type="button">全部已读</button>
+        <button id="notify-center-settings" class="nc-icon-btn" type="button" title="通知设置" aria-label="打开通知设置"><svg class="ic"><use href="#i-gear"/></svg></button>
+        <button id="notify-center-close" class="nc-icon-btn" type="button" title="关闭" aria-label="关闭通知中心"><svg class="ic"><use href="#i-cross"/></svg></button>
+      </div>
+    </div>
+    <div class="nc-dnd-row">
+      <div class="nc-dnd-info">
+        <span class="nc-dnd-title"><svg class="ic"><use href="#i-moon"/></svg>免打扰</span>
+        <span id="notify-dnd-sub" class="nc-dnd-sub">静默时段未开启</span>
+      </div>
+      <label class="check-row nc-dnd-toggle" title="免打扰：只记录到通知中心，不出声、不弹横幅">
+        <input type="checkbox" id="notify-dnd-quick" aria-label="免打扰">
+      </label>
+    </div>
+    <div class="nc-tabs" role="tablist" aria-label="通知筛选">
+      <button class="nc-tab active" type="button" role="tab" data-filter="all" aria-selected="true">全部</button>
+      <button class="nc-tab" type="button" role="tab" data-filter="unread" aria-selected="false">未读</button>
+    </div>
+    <div id="notify-center-list" class="nc-list" role="list"></div>
+    <div class="nc-foot">
+      <span class="nc-foot-hint">保留最近 100 条通知</span>
+      <button id="notify-clear" class="nc-link danger" type="button">清空全部</button>
+    </div>
+  </section>
   <!-- 工作区行：主内容 + 右侧检查器，位于顶栏之下（顶栏与窗口按钮始终横跨整窗） -->
   <div id="app-workarea">
   <!-- 主区 -->
@@ -1843,27 +1881,64 @@
           <label class="check-row" data-search="日程 日历 提醒">
             <input type="checkbox" id="reminder-calendar-enabled"> 日程到点提醒
           </label>
-          <h4 class="set-group" data-search="通知 横幅 提示音 音量 完成 等待回答 审批 出错">通知</h4>
-          <label class="check-row" data-search="通知 横幅 系统 弹窗">
-            <input type="checkbox" id="notify-banner"> 显示系统通知横幅
-          </label>
-          <label class="check-row" data-search="通知 提示音 声音">
-            <input type="checkbox" id="notify-sound"> 播放提示音
-          </label>
-          <label class="check-row" data-search="通知 完成 任务">
-            <input type="checkbox" id="notify-done"> 任务完成时提醒
-          </label>
-          <label class="check-row" data-search="通知 等待回答 提问 待回答 审批 批准 操作">
-            <input type="checkbox" id="notify-ask"> AI 等你回答 / 批准 / 动手操作时提醒
-          </label>
-          <label class="check-row" data-search="通知 失败 出错 异常 中断">
-            <input type="checkbox" id="notify-error"> 任务失败 / 出错时提醒
-          </label>
-          <label class="field-label" data-search="通知 音量 提示音">提示音音量</label>
-          <input id="notify-volume" class="field-input" type="range" min="0" max="100" step="5" value="60">
-          <button id="notify-test" class="ghost wide" type="button">发送测试通知</button>
-          <p class="hint" id="notify-perm-hint">系统通知：检查中…</p>
-          <p class="hint">横幅与声音分开控制：关掉横幅仍可只留提示音。提示音由本机合成，不需要音频文件。</p>
+          <h4 class="set-group" data-search="通知 横幅 提示音 音量 完成 等待回答 审批 出错 定时提醒 通知中心 免打扰 静默 专注">通知</h4>
+          <div class="notify-pref">
+            <div class="notify-mx" role="table" aria-label="按事件选择通知通道">
+              <div class="notify-mx-head" role="row">
+                <span class="notify-mx-event" role="columnheader">事件</span>
+                <span role="columnheader">桌面横幅</span>
+                <span role="columnheader">提示音</span>
+                <span role="columnheader">通知中心</span>
+              </div>
+              <div class="notify-mx-row" role="row" data-search="通知 输出完成 完成 中断 截断 横幅 提示音 通知中心">
+                <span class="notify-mx-event" role="rowheader"><b>输出完成</b><small>回复结束 / 中断 / 输出被截断</small></span>
+                <label class="notify-mx-cell"><input class="notify-mx-check" type="checkbox" id="notify-done-banner" aria-label="输出完成：桌面横幅"></label>
+                <label class="notify-mx-cell"><input class="notify-mx-check" type="checkbox" id="notify-done-sound" aria-label="输出完成：提示音"></label>
+                <label class="notify-mx-cell"><input class="notify-mx-check" type="checkbox" id="notify-done-center" aria-label="输出完成：通知中心"></label>
+              </div>
+              <div class="notify-mx-row" role="row" data-search="通知 等你回答 提问 待回答 审批 批准 等待确认 横幅 提示音 通知中心">
+                <span class="notify-mx-event" role="rowheader"><b>等你回答 / 审批</b><small>提问卡、审批卡、任务等待确认或手动步骤</small></span>
+                <label class="notify-mx-cell"><input class="notify-mx-check" type="checkbox" id="notify-ask-banner" aria-label="等你回答或审批：桌面横幅"></label>
+                <label class="notify-mx-cell"><input class="notify-mx-check" type="checkbox" id="notify-ask-sound" aria-label="等你回答或审批：提示音"></label>
+                <label class="notify-mx-cell"><input class="notify-mx-check" type="checkbox" id="notify-ask-center" aria-label="等你回答或审批：通知中心"></label>
+              </div>
+              <div class="notify-mx-row" role="row" data-search="通知 失败 出错 异常 余额不足 连接中断 横幅 提示音 通知中心">
+                <span class="notify-mx-event" role="rowheader"><b>失败 / 出错</b><small>余额不足、连接中断、任务失败</small></span>
+                <label class="notify-mx-cell"><input class="notify-mx-check" type="checkbox" id="notify-error-banner" aria-label="失败或出错：桌面横幅"></label>
+                <label class="notify-mx-cell"><input class="notify-mx-check" type="checkbox" id="notify-error-sound" aria-label="失败或出错：提示音"></label>
+                <label class="notify-mx-cell"><input class="notify-mx-check" type="checkbox" id="notify-error-center" aria-label="失败或出错：通知中心"></label>
+              </div>
+              <div class="notify-mx-row" role="row" data-search="通知 定时提醒 提醒 日程 闹钟 横幅 提示音 通知中心">
+                <span class="notify-mx-event" role="rowheader"><b>定时提醒</b><small>到点提醒与日程提醒</small></span>
+                <label class="notify-mx-cell"><input class="notify-mx-check" type="checkbox" id="notify-remind-banner" aria-label="定时提醒：桌面横幅"></label>
+                <label class="notify-mx-cell"><input class="notify-mx-check" type="checkbox" id="notify-remind-sound" aria-label="定时提醒：提示音"></label>
+                <label class="notify-mx-cell"><input class="notify-mx-check" type="checkbox" id="notify-remind-center" aria-label="定时提醒：通知中心"></label>
+              </div>
+            </div>
+            <div class="notify-mute" data-search="通知 免打扰 勿扰 专注 静默 时段 夜间 横幅 提示音">
+              <label class="check-row" data-search="通知 免打扰 勿扰 专注 横幅 提示音">
+                <input type="checkbox" id="notify-dnd"> 免打扰（只记入通知中心，不出声、不弹横幅）
+              </label>
+              <label class="check-row" data-search="通知 定时静默 时段 夜间 免打扰">
+                <input type="checkbox" id="notify-quiet-enabled"> 定时静默时段
+              </label>
+              <div class="notify-quiet-times">
+                <input id="notify-quiet-start" class="field-input" type="time" value="22:00" aria-label="静默开始时间">
+                <span>至</span>
+                <input id="notify-quiet-end" class="field-input" type="time" value="08:00" aria-label="静默结束时间">
+                <span class="notify-quiet-note">跨午夜自动按次日计算</span>
+              </div>
+            </div>
+            <div class="notify-sound" data-search="通知 音量 提示音 声音 试听 测试">
+              <label for="notify-volume">提示音音量</label>
+              <input id="notify-volume" type="range" min="0" max="100" step="5" value="60">
+              <span id="notify-volume-val" class="notify-vol-val">60%</span>
+              <button id="notify-preview-sound" class="notify-btn" type="button">试听</button>
+              <button id="notify-test" class="notify-btn" type="button">发送测试通知</button>
+            </div>
+            <p class="hint" id="notify-perm-hint">系统通知：检查中…</p>
+            <p class="hint">免打扰或进入静默时段时，桌面横幅与提示音全部暂停，只记入通知中心；程序关闭后由 Windows 计划任务弹出的系统通知不受影响。提示音由本机合成，不需要音频文件。</p>
+          </div>
           <h4 class="set-group" data-search="定时提醒 添加 提醒 日程 工作台">添加提醒</h4>
           <p class="hint" id="remind-syshint">系统通知：检查中…</p>
           <label class="field-label">时间</label>
@@ -3169,14 +3244,14 @@
             <p class="help-tip"><strong>什么时候用：</strong>不方便打字或长段口述时用；重要文字可开 AI 矫正并检查差异，术语多的项目先在词典里登记。</p>
           </div>
         </details>
-        <details class="help-sec" data-search="提醒 通知 闹钟 定时 重复 计划任务 横幅 提示音 音量 完成 等待回答 审批 出错">
+        <details class="help-sec" data-search="提醒 通知 通知中心 免打扰 静默 闹钟 定时 重复 计划任务 横幅 提示音 音量 完成 等待回答 审批 出错">
           <summary>提醒与通知</summary>
           <div class="help-body">
             <ul>
               <li><strong>提醒</strong>（设置 →「语音与提醒 → 提醒开关」）：总开关关掉后下面四项全停，并注销已注册的 Windows 计划任务（任务本身不删，重开后按原计划继续）；到点可以在会话里写一条提醒、弹 Windows 系统通知（程序关闭也能弹，由系统计划任务负责）、日程到点提醒。新提醒会进入工作台「日程」，也可在工作台快速添加或点「＋ 日程」创建；下方列出当前仍在系统里的提醒任务，可直接删除。</li>
-              <li><strong>通知</strong>：横幅与提示音分开控制；完成 / 等你回答或审批 / 失败出错可分别开关；音量滑块与「发送测试通知」；提示音由本机合成。「等你回答」按会话 5 秒去重，一次只弹信息最全的一条，提示音也只响一声（审批通知保持原逻辑）。</li>
+              <li><strong>通知</strong>（设置 →「语音与提醒 → 通知」）：按事件（输出完成 / 等你回答或审批 / 失败出错 / 定时提醒）× 通道（桌面横幅 / 提示音 / 通知中心）分别开关；音量滑块可「试听」与「发送测试通知」，提示音由本机合成。顶栏铃铛打开<strong>通知中心</strong>：保留最近 100 条、按今天 / 昨天 / 更早分组，支持全部 / 未读筛选、全部已读、点击跳回对应会话或任务；同一会话短时间内的重复通知合并计数。面板内可一键<strong>免打扰</strong>，也可在设置里配置静默时段（支持跨午夜）；免打扰或静默时段内横幅与提示音全部暂停，只记入通知中心。「等你回答」按会话 5 秒去重，一次只弹信息最全的一条，提示音也只响一声（审批通知保持原逻辑）。</li>
             </ul>
-            <p class="help-tip"><strong>什么时候用：</strong>常让 AI 后台跑长任务就开「完成 / 等你回答」通知；不想被打扰可只留提示音或全关；需要程序关闭后仍提醒才保持系统通知开启。</p>
+            <p class="help-tip"><strong>什么时候用：</strong>常让 AI 后台跑长任务就开「完成 / 等你回答」通知；不想被打扰可开免打扰或只留通知中心；需要程序关闭后仍提醒才保持系统通知开启（免打扰不影响程序关闭时由 Windows 计划任务弹出的通知）。</p>
           </div>
         </details>
         <details class="help-sec" data-search="快捷键 按键 改键">

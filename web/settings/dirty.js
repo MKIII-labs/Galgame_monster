@@ -89,11 +89,18 @@ function collectSettings() {
   if ($('#speech-polish-verify')) cfg.speech_polish_verify = !!$('#speech-polish-verify').checked;
   if ($('#speech-polish-auto-learn')) cfg.speech_polish_auto_learn = !!$('#speech-polish-auto-learn').checked;
   if ($('#speech-polish-log')) cfg.speech_polish_log = !!$('#speech-polish-log').checked;
-  // 通知设置（「语音与提醒」页）
-  ['notify-banner', 'notify-sound', 'notify-done', 'notify-ask', 'notify-error'].forEach((id) => {
-    const el = $('#' + id);
-    if (el) cfg[id.replace(/-/g, '_')] = !!el.checked;
+  // 通知设置（「语音与提醒」页）：事件 × 通道矩阵 + 免打扰 / 静默时段
+  ['done', 'ask', 'error', 'remind'].forEach((ev) => {
+    ['banner', 'sound', 'center'].forEach((ch) => {
+      const el = $('#notify-' + ev + '-' + ch);
+      if (el) cfg['notify_' + ev + '_' + ch] = !!el.checked;
+    });
   });
+  if ($('#notify-dnd')) cfg.notify_dnd = !!$('#notify-dnd').checked;
+  if ($('#notify-quiet-enabled')) cfg.notify_quiet_enabled = !!$('#notify-quiet-enabled').checked;
+  const notifyHm = (v) => (/^\d{2}:\d{2}$/.test(String(v || '')) ? String(v) : '');
+  if ($('#notify-quiet-start')) cfg.notify_quiet_start = notifyHm($('#notify-quiet-start').value) || '22:00';
+  if ($('#notify-quiet-end')) cfg.notify_quiet_end = notifyHm($('#notify-quiet-end').value) || '08:00';
   if ($('#notify-volume')) {
     const nvol = parseInt($('#notify-volume').value, 10);
     cfg.notify_volume = Number.isFinite(nvol) ? Math.max(0, Math.min(100, nvol)) : 60;
