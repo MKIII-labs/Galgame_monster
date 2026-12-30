@@ -765,6 +765,13 @@ function ideRecentList() {
 function ideWelcomeVisible(on) {
   const w = $('#ide-welcome');
   if (!w) return;
+  const multi = typeof ideLayoutLeafIds === 'function' && ideLayoutLeafIds().length > 1;
+  if (on && multi) {
+    // 分屏后空分组改用各自的「空编辑组」占位，不再把整页欢迎页搬来搬去
+    w.classList.add('hidden');
+    if (typeof ideLayoutSyncEmpty === 'function') ideLayoutSyncEmpty();
+    return;
+  }
   if (on) {
     if (typeof ideRenderWelcome === 'function') ideRenderWelcome();
     const wrap = ideActiveWrap();
@@ -778,6 +785,7 @@ function ideWelcomeVisible(on) {
   } else {
     w.classList.add('hidden');
   }
+  if (typeof ideLayoutSyncEmpty === 'function') ideLayoutSyncEmpty();
 }
 function ideRenderWelcome() {
   const box = $('#ide-welcome-recent');

@@ -818,9 +818,9 @@ async function main() {
         menuLabels = Array.from((menu && menu.querySelectorAll('.ide-ctx-item .ide-ctx-label')) || []).map((e) => e.textContent.trim());
         menuOk = !!(menu && !menu.classList.contains('hidden') && menuLabels.includes('向右拆分编辑器')
           && menuLabels.includes('向下拆分编辑器') && menuLabels.includes('最大化分组')
-          && menuLabels.includes('锁定分组') && menuLabels.includes('布局：2×2 网格')
+          && menuLabels.includes('锁定分组') && menuLabels.includes('2×2 网格')
           && menuLabels.includes('关闭 Markdown 预览'));
-        const item = Array.from((menu && menu.querySelectorAll('.ide-ctx-item')) || []).find((b) => b.textContent.includes('布局：2×2 网格'));
+        const item = Array.from((menu && menu.querySelectorAll('.ide-ctx-item')) || []).find((b) => b.textContent.includes('2×2 网格'));
         if (item) item.click();
       }
       const gridOk = await wait(() => {

@@ -49,7 +49,7 @@ const HK_DOC_GROUPS = [{
       { def: 'ide.navBack', cond: 'IDE 模式；编辑器聚焦时由 Monaco 接管' }, { def: 'ide.navForward', cond: 'IDE 模式；编辑器聚焦时由 Monaco 接管' },
       { def: 'ide.nextProblem', cond: 'IDE 模式；编辑器聚焦时由 Monaco 接管' },
       { def: 'ide.prevProblem', cond: 'IDE 模式；编辑器聚焦时由 Monaco 接管' }, { def: 'ide.zen', cond: 'IDE 模式' },
-      { def: 'ide.split', cond: 'IDE 模式；编辑器聚焦时也可用' },
+      { def: 'ide.split', cond: 'IDE 模式；在活动组右侧拆分，最多 4 个编辑组（编辑器聚焦时也可用）' },
       { def: 'ide.group1', cond: 'IDE 模式；Ctrl+1（浏览器占用时用 Alt+1）' },
       { def: 'ide.group2', cond: 'IDE 模式；Ctrl+2（浏览器占用时用 Alt+2）' },
       { def: 'ide.group3', cond: 'IDE 模式；Ctrl+3（浏览器占用时用 Alt+3）' },

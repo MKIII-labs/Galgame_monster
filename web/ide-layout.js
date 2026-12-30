@@ -55,6 +55,37 @@
   const SVG_GLOBE = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3.5 12h17M12 3.5c2.6 2.6 2.6 14.4 0 17M12 3.5c-2.6 2.6-2.6 14.4 0 17" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
   const SVG_HISTORY = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 108.5-8.5A8.5 8.5 0 005 7.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3.4 3.6v3.9h3.9M12 8.2V12l2.8 1.7" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
   const SVG_SAVE = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3.5h11l3.5 3.5v13a1.5 1.5 0 01-1.5 1.5H5A1.5 1.5 0 013.5 20V5A1.5 1.5 0 015 3.5z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7.5 3.5v5h8v-5M7.5 20.5v-6h9v6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
+  const SVG_CARET = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chevron"/></svg>';
+  const GA_ICON_LOCK = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5.5" y="10.5" width="13" height="9.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8.5 10.5V8a3.5 3.5 0 017 0v2.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
+  const GA_SPLIT_ICONS = {
+    right: SVG_SPLIT,
+    down: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4.8 12h14.4" stroke="currentColor" stroke-width="1.6"/></svg>',
+    left: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 4.8v14.4M5.5 9.5L8 12l-2.5 2.5M18.5 9.5L16 12l2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>',
+    up: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4.8 12h14.4" stroke="currentColor" stroke-width="1.6"/></svg>',
+  };
+  const GA_MENU_ICON = {
+    copy: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-copy"/></svg>',
+    merge: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="7" height="15" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="13.5" y="4.5" width="7" height="15" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 12h4M12 10l2 2-2 2" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>',
+    max: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4.5H4.5V9M15 4.5h4.5V9M9 19.5H4.5V15M15 19.5h4.5V15" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>',
+    lock: GA_ICON_LOCK,
+    unlock: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5.5" y="10.5" width="13" height="9.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8.5 10.5V8a3.5 3.5 0 016.7-1.3" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>',
+    close: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>',
+    joinAll: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="7" height="15" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M14 8.5h6M14 12h6M14 15.5h6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>',
+  };
+  const GA_LAYOUT_ICON = {
+    single: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
+    'two-col': '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 2.8v10.4" stroke="currentColor" stroke-width="1.3"/></svg>',
+    'three-col': '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5.8 2.8v10.4M10.2 2.8v10.4" stroke="currentColor" stroke-width="1.3"/></svg>',
+    'two-row': '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M1.8 8h12.4" stroke="currentColor" stroke-width="1.3"/></svg>',
+    'grid-2x2': '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 2.8v10.4M1.8 8h12.4" stroke="currentColor" stroke-width="1.3"/></svg>',
+  };
+  const GA_LAYOUTS = [
+    ['single', '单组'],
+    ['two-col', '两列'],
+    ['three-col', '三列'],
+    ['two-row', '两行'],
+    ['grid-2x2', '2×2 网格'],
+  ];
 
   function ideLayoutPaneEl(gid) {
     const g = typeof ideGroup === 'function' ? ideGroup(gid) : null;
@@ -115,6 +146,18 @@
           + '<button type="button" class="ico-btn ide-ga-save" data-ga="save" title="保存（Ctrl+S）" aria-label="保存">' + SVG_SAVE + '</button>'
           + '<span class="ide-ga-sep" aria-hidden="true"></span>';
       }
+      const lockFlag = document.createElement('span');
+      lockFlag.className = 'ide-group-lock hidden';
+      lockFlag.title = '分组已锁定：新打开的文件会进入其他分组';
+      lockFlag.setAttribute('aria-label', '分组已锁定');
+      lockFlag.innerHTML = GA_ICON_LOCK;
+      const restoreBtn = document.createElement('button');
+      restoreBtn.type = 'button';
+      restoreBtn.className = 'ide-btn ide-group-restore hidden';
+      restoreBtn.setAttribute('data-group-act', 'restore');
+      restoreBtn.title = '还原分组（退出最大化）';
+      restoreBtn.setAttribute('aria-label', '还原分组');
+      restoreBtn.textContent = '还原分组';
       const splitBtn = document.createElement('button');
       splitBtn.type = 'button';
       splitBtn.className = 'ico-btn ide-group-split';
@@ -122,10 +165,18 @@
       splitBtn.title = '向右拆分编辑器（Ctrl+\\；Alt+点击向下拆分）';
       splitBtn.setAttribute('aria-label', '拆分编辑器');
       splitBtn.innerHTML = SVG_SPLIT;
+      const splitCaret = document.createElement('button');
+      splitCaret.type = 'button';
+      splitCaret.className = 'ico-btn ide-group-split-caret';
+      splitCaret.setAttribute('data-group-act', 'split-menu');
+      splitCaret.title = '选择拆分方向';
+      splitCaret.setAttribute('aria-label', '选择拆分方向');
+      splitCaret.setAttribute('aria-haspopup', 'menu');
+      splitCaret.innerHTML = SVG_CARET;
       const tip = document.createElement('div');
       tip.className = 'ide-group-tip';
       tip.setAttribute('role', 'tooltip');
-      tip.innerHTML = '<div>向右拆分编辑器 <kbd>Ctrl</kbd><kbd>\\</kbd></div><div><kbd>Alt</kbd> 点击：向下拆分编辑器</div>';
+      tip.innerHTML = '<div>向右拆分编辑器 <kbd>Ctrl</kbd><kbd>\\</kbd></div><div>点击 <kbd>▾</kbd> 选择拆分方向</div><div><kbd>Alt</kbd> 点击：向下拆分</div>';
       const moreBtn = document.createElement('button');
       moreBtn.type = 'button';
       moreBtn.className = 'ico-btn ide-group-more';
@@ -134,12 +185,24 @@
       moreBtn.setAttribute('aria-label', '更多编辑器组操作');
       moreBtn.setAttribute('aria-haspopup', 'menu');
       moreBtn.innerHTML = SVG_MORE;
-      box.append(splitBtn, tip, moreBtn);
+      box.append(lockFlag, restoreBtn, splitBtn, splitCaret, tip, moreBtn);
       bar.appendChild(box);
       splitBtn.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
+        if (splitBtn.disabled) return;
         ideLayoutSplit(gid, e.altKey ? 'down' : 'right');
+      });
+      splitCaret.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (splitCaret.disabled) return;
+        ideLayoutSplitMenu(gid, splitCaret);
+      });
+      restoreBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        ideLayoutToggleMaximize(gid);
       });
       moreBtn.addEventListener('click', (e) => {
         e.preventDefault();
@@ -188,6 +251,53 @@
     }
   }
 
+  /* ---------------- 空编辑组占位（布局预设新建的分组默认留空） ---------------- */
+  function ideLayoutEmptyBox(gid, pane) {
+    const wrap = pane && pane.querySelector('.ide-editor-wrap');
+    if (!wrap) return null;
+    let box = wrap.querySelector(':scope > .ide-empty-group');
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'ide-empty-group hidden';
+      box.dataset.gid = gid;
+      box.innerHTML = '<div class="ide-empty-group-inner">'
+        + '<div class="ide-empty-group-ico" aria-hidden="true">' + SVG_SPLIT + '</div>'
+        + '<div class="ide-empty-group-title">空编辑组</div>'
+        + '<div class="ide-empty-group-sub">把标签拖到这里，或打开一个文件</div>'
+        + '<button type="button" class="ide-btn ide-empty-group-open">打开文件 <kbd>Ctrl</kbd><kbd>P</kbd></button>'
+        + '</div>';
+      const openBtn = box.querySelector('.ide-empty-group-open');
+      if (openBtn) openBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        ideSetActiveGroup(gid);
+        if (typeof idePaletteOpen === 'function') idePaletteOpen('file');
+      });
+      wrap.appendChild(box);
+    }
+    return box;
+  }
+  function ideLayoutSyncEmpty() {
+    if (typeof ideGroupsInit !== 'function') return;
+    const groups = ideGroupsInit();
+    const ids = ideLayoutLeafIds();
+    const multi = ids.length > 1;
+    Object.keys(groups).forEach((gid) => {
+      const pane = ideLayoutPaneEl(gid);
+      if (!pane) return;
+      const g = groups[gid];
+      const box = ideLayoutEmptyBox(gid, pane);
+      if (!box) return;
+      const empty = !!(g && ids.includes(gid) && g.view === 'editor' && !g.open
+        && !(g.tabs || []).length && !g.loadingRel && !(g.md && g.mdActive));
+      box.classList.toggle('hidden', !(multi && empty));
+    });
+    if (multi) {
+      const w = document.getElementById('ide-welcome');
+      if (w) w.classList.add('hidden');
+    }
+  }
+
   /* ---------------- 每组编辑器动作注册表 + 窄宽溢出 ---------------- */
   const EDITOR_ACTION_META = [
     { id: 'save', priority: 100, label: '保存当前文件', sels: ['#ide-save', '.ide-ga-save'] },
@@ -231,7 +341,9 @@
     const entries = ideEditorActionEntries(gid, pane);
     entries.forEach((e) => e.btn.classList.remove('ide-act-overflowed'));
     const split = pane.querySelector('.ide-group-actions .ide-group-split');
+    const splitCaret = pane.querySelector('.ide-group-actions .ide-group-split-caret');
     if (split) split.classList.remove('ide-act-overflowed');
+    if (splitCaret) splitCaret.classList.remove('ide-act-overflowed');
     const hidden = [];
     const visibleCandidates = () => entries
       .filter((e) => !e.btn.classList.contains('hidden') && !e.btn.classList.contains('ide-act-overflowed'))
@@ -243,7 +355,10 @@
       next.btn.classList.add('ide-act-overflowed');
       hidden.push(next);
     }
-    if (split && ideEditorHeaderOverflowed(tb)) split.classList.add('ide-act-overflowed');
+    if (ideEditorHeaderOverflowed(tb)) {
+      if (splitCaret) splitCaret.classList.add('ide-act-overflowed');
+      if (split) split.classList.add('ide-act-overflowed');
+    }
     g.overflowActions = hidden.map((x) => ({ id: x.meta.id, meta: x.meta, btn: x.btn }));
   }
   function ideEditorOverflowMenuItems(gid, g) {
@@ -273,18 +388,37 @@
   function ideLayoutSyncGroupActions() {
     if (typeof ideGroupsInit !== 'function') return;
     const groups = ideGroupsInit();
+    const leaves = ideLayoutLeafIds();
+    const atMax = leaves.length >= MAX_GROUPS;
+    const narrow = typeof IDE_SPLIT_MIN_W === 'number' && window.innerWidth < IDE_SPLIT_MIN_W;
+    const canSplit = !atMax && !narrow;
+    const splitTip = atMax ? '已达到 ' + MAX_GROUPS + ' 个编辑组上限' : (narrow ? '窗口较窄，暂时不能拆分（可折叠 AI 对话扩大编辑区）' : '向右拆分编辑器（Ctrl+\\；Alt+点击向下拆分）');
     Object.keys(groups).forEach((gid) => {
       const g = groups[gid];
       const pane = g && (g.paneEl || ideLayoutPaneEl(gid));
       if (!pane) return;
       pane.classList.toggle('locked', !!g.locked);
+      pane.classList.toggle('is-max', state.ideMaxGroup === gid);
+      const lockFlag = pane.querySelector('.ide-group-lock');
+      if (lockFlag) lockFlag.classList.toggle('hidden', !(g && g.locked));
+      const restoreBtn = pane.querySelector('.ide-group-restore');
+      if (restoreBtn) restoreBtn.classList.toggle('hidden', state.ideMaxGroup !== gid);
       const moreBtn0 = pane.querySelector('.ide-group-more');
       if (moreBtn0) {
         moreBtn0.title = g && g.locked ? '更多编辑器组操作（已锁定）' : '更多编辑器组操作';
         moreBtn0.classList.toggle('on', !!(g && g.locked));
       }
       const splitBtn0 = pane.querySelector('.ide-group-split');
-      if (splitBtn0) splitBtn0.disabled = ideLayoutLeafIds().length >= MAX_GROUPS;
+      if (splitBtn0) {
+        splitBtn0.disabled = !canSplit;
+        splitBtn0.title = splitTip;
+        splitBtn0.setAttribute('aria-label', '拆分编辑器：' + splitTip);
+      }
+      const splitCaret0 = pane.querySelector('.ide-group-split-caret');
+      if (splitCaret0) {
+        splitCaret0.disabled = !canSplit;
+        splitCaret0.title = canSplit ? '选择拆分方向' : splitTip;
+      }
       if (gid === 'left') { ideEditorActionsReflow(gid); return; }
       const rel = g ? g.open : '';
       const q = (sel) => pane.querySelector(sel);
@@ -323,6 +457,44 @@
     ideLayoutSyncGroupActions();
   }
 
+  function ideLayoutPresetNow() {
+    const t = ideLayoutTree();
+    const leaves = ideLayoutLeafIds();
+    if (leaves.length === 1) return 'single';
+    if (!t || t.type !== 'branch' || !Array.isArray(t.children)) return '';
+    const kids = t.children;
+    const allLeaves = kids.every((c) => c && c.type === 'leaf');
+    if (t.dir === 'row' && allLeaves && kids.length === 2) return 'two-col';
+    if (t.dir === 'col' && allLeaves && kids.length === 2) return 'two-row';
+    if (t.dir === 'row' && allLeaves && kids.length === 3) return 'three-col';
+    if (t.dir === 'row' && kids.length === 2 && kids.every((c) =>
+      c && c.type === 'branch' && c.dir === 'col' && Array.isArray(c.children) && c.children.length === 2)) return 'grid-2x2';
+    return '';
+  }
+
+  function ideLayoutSplitMenu(gid, anchor) {
+    const menu = document.getElementById('ide-ctxmenu');
+    if (!menu || typeof ideMenuShow !== 'function') return;
+    const r = anchor.getBoundingClientRect();
+    const atMax = ideLayoutLeafIds().length >= MAX_GROUPS;
+    const narrow = window.innerWidth < IDE_SPLIT_MIN_W;
+    const disabled = atMax || narrow;
+    const reason = atMax ? '已达到 ' + MAX_GROUPS + ' 个编辑组上限' : (narrow ? '窗口较窄，暂时不能拆分' : '');
+    const item = (label, dir, icon, extra) => Object.assign({
+      label: label, icon: icon, disabled: disabled, reason: disabled ? reason : '',
+      run: () => ideLayoutSplit(gid, dir),
+    }, extra || {});
+    const items = [
+      { header: '拆分方向' },
+      item('向右拆分编辑器', 'right', GA_SPLIT_ICONS.right, { key: 'Ctrl+\\' }),
+      item('向下拆分编辑器', 'down', GA_SPLIT_ICONS.down),
+      item('向左拆分编辑器', 'left', GA_SPLIT_ICONS.left),
+      item('向上拆分编辑器', 'up', GA_SPLIT_ICONS.up),
+    ];
+    if (typeof ideMenuReturnEl !== 'undefined') ideMenuReturnEl = anchor;
+    ideMenuShow(menu, Math.max(4, r.right - 220), r.bottom + 2, items);
+  }
+
   function ideLayoutGroupMenu(gid, anchor) {
     const g = ideGroup(gid);
     const ids = ideLayoutLeafIds();
@@ -331,26 +503,35 @@
     const mdActive = !!(g && g.md && g.mdActive);
     const hasActive = !!(g && (mdActive ? g.mdRel : ideActiveItemId(g)));
     const overflow = ideEditorOverflowMenuItems(gid, g);
+    const maxed = state.ideMaxGroup === gid;
+    const atMax = ids.length >= MAX_GROUPS;
+    const narrow = window.innerWidth < IDE_SPLIT_MIN_W;
+    const splitBlocked = atMax || narrow;
+    const splitReason = atMax ? '已达到 ' + MAX_GROUPS + ' 个编辑组上限' : (narrow ? '窗口较窄，暂时不能拆分' : '');
+    const preset = ideLayoutPresetNow();
     const items = [];
+    items.push({ header: '编辑组' + (ids.length > 1 ? ' · ' + (typeof ideLayoutGroupLabel === 'function' ? ideLayoutGroupLabel(gid) : '') : '') + (g && g.locked ? ' · 已锁定' : '') });
     if (overflow.length) items.push(...overflow, { sep: true });
     items.push(
-      item('向右拆分编辑器', () => ideLayoutSplit(gid, 'right')),
-      item('向下拆分编辑器', () => ideLayoutSplit(gid, 'down')),
+      item('向右拆分编辑器', () => ideLayoutSplit(gid, 'right'), { icon: GA_SPLIT_ICONS.right, key: 'Ctrl+\\', disabled: splitBlocked, reason: splitReason }),
+      item('向下拆分编辑器', () => ideLayoutSplit(gid, 'down'), { icon: GA_SPLIT_ICONS.down, disabled: splitBlocked, reason: splitReason }),
+      item('向左拆分编辑器', () => ideLayoutSplit(gid, 'left'), { icon: GA_SPLIT_ICONS.left, disabled: splitBlocked, reason: splitReason }),
+      item('向上拆分编辑器', () => ideLayoutSplit(gid, 'up'), { icon: GA_SPLIT_ICONS.up, disabled: splitBlocked, reason: splitReason }),
       { sep: true },
-      item(mdActive ? '在另一分栏打开预览' : '复制当前编辑器到下一分组', () => { void ideLayoutCopyToNeighbor(gid); }, { disabled: !hasActive }),
+      item(mdActive ? '在另一分栏打开预览' : '复制当前编辑器到下一分组', () => { void ideLayoutCopyToNeighbor(gid); }, { icon: GA_MENU_ICON.copy, disabled: !hasActive }),
       item('关闭 Markdown 预览', () => { ideSetActiveGroup(gid); if (typeof ideMdToggle === 'function') void ideMdToggle(false); }, { disabled: !(g && (g.md || g.mdActive)) }),
       { sep: true },
-      item('合并到相邻分组', () => ideLayoutJoinGroup(gid), { disabled: ids.length < 2 }),
-      item(state.ideMaxGroup === gid ? '还原分组大小' : '最大化分组', () => ideLayoutToggleMaximize(gid)),
-      item(g.locked ? '解锁分组' : '锁定分组', () => ideLayoutToggleLock(gid)),
+      item(maxed ? '还原分组大小' : '最大化分组', () => ideLayoutToggleMaximize(gid), { icon: GA_MENU_ICON.max }),
+      item(g && g.locked ? '解锁分组' : '锁定分组', () => ideLayoutToggleLock(gid), { icon: g && g.locked ? GA_MENU_ICON.unlock : GA_MENU_ICON.lock, checked: !!(g && g.locked) }),
+      item('合并到相邻分组', () => ideLayoutJoinGroup(gid), { icon: GA_MENU_ICON.merge, disabled: ids.length < 2 }),
+      item('合并全部编辑组', () => ideLayoutJoinAll('left'), { icon: GA_MENU_ICON.joinAll, disabled: ids.length < 2 }),
       { sep: true },
-      item('布局：单组', () => ideLayoutApplyPreset('single')),
-      item('布局：两列', () => ideLayoutApplyPreset('two-col')),
-      item('布局：三列', () => ideLayoutApplyPreset('three-col')),
-      item('布局：两行', () => ideLayoutApplyPreset('two-row')),
-      item('布局：2×2 网格', () => ideLayoutApplyPreset('grid-2x2')),
+      { header: '编辑器布局' },
+      ...GA_LAYOUTS.map(([name, label]) => item(label, () => ideLayoutApplyPreset(name), {
+        icon: GA_LAYOUT_ICON[name], checked: preset === name,
+      })),
       { sep: true },
-      item('关闭分组', () => ideLayoutCloseGroup(gid), { disabled: ids.length < 2, cls: 'danger' }),
+      item('关闭分组', () => ideLayoutCloseGroup(gid), { icon: GA_MENU_ICON.close, disabled: ids.length < 2 || gid === 'left', danger: true }),
     );
     const menu = document.getElementById('ide-ctxmenu');
     if (!menu) return;
@@ -363,50 +544,118 @@
     const s = document.createElement('div');
     s.className = 'ide-split-resizer';
     s.dataset.dir = node.dir;
-    s.title = '拖动调整分组大小（双击平分）';
+    s.title = '拖动调整分组大小（双击平分；方向键微调）';
     s.setAttribute('role', 'separator');
     s.setAttribute('aria-orientation', node.dir === 'row' ? 'vertical' : 'horizontal');
+    s.tabIndex = 0;
+    s.setAttribute('aria-label', '调整编辑组大小');
+    const grip = document.createElement('span');
+    grip.className = 'ide-sash-grip';
+    grip.setAttribute('aria-hidden', 'true');
+    s.appendChild(grip);
+    const partsOf = () => {
+      const box = s.parentElement;
+      if (!box) return null;
+      const kids = Array.from(box.children).filter((c) => !c.classList.contains('ide-split-resizer'));
+      const a = kids[index], b = kids[index + 1];
+      if (!a || !b) return null;
+      return { box: box, a: a, b: b };
+    };
+    const clamp = (v) => Math.max(MIN_RATIO, Math.min(1 - MIN_RATIO, v));
+    const sumSizes = () => (Number(node.sizes[index]) || 1) + (Number(node.sizes[index + 1]) || 1) || 2;
+    const syncAria = () => {
+      const total = sumSizes();
+      const pct = Math.round(((Number(node.sizes[index]) || 1) / total) * 100);
+      s.setAttribute('aria-valuemin', String(Math.round(MIN_RATIO * 100)));
+      s.setAttribute('aria-valuemax', String(Math.round((1 - MIN_RATIO) * 100)));
+      s.setAttribute('aria-valuenow', String(pct));
+      s.setAttribute('aria-valuetext', '第一个分组占 ' + pct + '%');
+    };
+    syncAria();
+    const applyRatio = (ratio) => {
+      const p = partsOf();
+      if (!p) return;
+      const r = clamp(ratio);
+      const sum = sumSizes();
+      node.sizes[index] = r * sum;
+      node.sizes[index + 1] = (1 - r) * sum;
+      p.a.style.flex = node.sizes[index] + ' 1 0';
+      p.b.style.flex = node.sizes[index + 1] + ' 1 0';
+      updatePrimarySplitRatio(node);
+      syncAria();
+      if (typeof ideLayoutEditors === 'function') ideLayoutEditors();
+    };
     s.addEventListener('dblclick', () => {
-      const a = Number(node.sizes[index]) || 1;
-      const b = Number(node.sizes[index + 1]) || 1;
-      node.sizes[index] = (a + b) / 2;
-      node.sizes[index + 1] = (a + b) / 2;
+      const total = sumSizes();
+      node.sizes[index] = total / 2;
+      node.sizes[index + 1] = total / 2;
       ideLayoutRender();
+      if (window.GMIDE && GMIDE.workspace) GMIDE.workspace.touch();
+    });
+    s.addEventListener('keydown', (e) => {
+      const row = node.dir === 'row';
+      const dec = row ? 'ArrowLeft' : 'ArrowUp';
+      const inc = row ? 'ArrowRight' : 'ArrowDown';
+      const total = sumSizes();
+      const cur = (Number(node.sizes[index]) || 1) / total;
+      const step = e.shiftKey ? 0.1 : 0.05;
+      let next = null;
+      if (e.key === dec) next = cur - step;
+      else if (e.key === inc) next = cur + step;
+      else if (e.key === 'Home') next = MIN_RATIO;
+      else if (e.key === 'End') next = 1 - MIN_RATIO;
+      else if (e.key === 'Enter' || e.key === ' ') next = 0.5;
+      if (next === null) return;
+      e.preventDefault();
+      applyRatio(next);
       if (window.GMIDE && GMIDE.workspace) GMIDE.workspace.touch();
     });
     s.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return;
       e.preventDefault();
-      const box = s.parentElement;
-      if (!box) return;
-      const kids = Array.from(box.children).filter((c) => !c.classList.contains('ide-split-resizer'));
-      const a = kids[index], b = kids[index + 1];
-      if (!a || !b) return;
+      const p = partsOf();
+      if (!p) return;
       const row = node.dir === 'row';
+      const box = p.box, a = p.a, b = p.b;
       const total = (row ? box.getBoundingClientRect().width : box.getBoundingClientRect().height)
         - (node.children.length - 1) * 4;
       if (total <= 0) return;
       const sa = row ? a.getBoundingClientRect().width : a.getBoundingClientRect().height;
       const sb = row ? b.getBoundingClientRect().width : b.getBoundingClientRect().height;
-      const sum = (node.sizes[index] || 1) + (node.sizes[index + 1] || 1);
       const start = row ? e.clientX : e.clientY;
       const minPx = Math.min(total * MIN_RATIO, 160);
+      const tip = document.createElement('div');
+      tip.className = 'ide-sash-tip';
+      tip.textContent = (s.getAttribute('aria-valuenow') || '50') + '%';
+      document.body.appendChild(tip);
+      const placeTip = (ev) => {
+        tip.style.left = (ev.clientX + 12) + 'px';
+        tip.style.top = (ev.clientY + 12) + 'px';
+      };
+      placeTip(e);
       s.classList.add('dragging');
       document.body.classList.add('ide-layout-resizing');
+      document.body.dataset.layoutResizeDir = node.dir;
       const move = (ev) => {
         const delta = (row ? ev.clientX : ev.clientY) - start;
         const na = Math.max(minPx, Math.min(sa + sb - minPx, sa + delta));
         const ratioA = na / (sa + sb);
+        const sum = sumSizes();
         node.sizes[index] = sum * ratioA;
         node.sizes[index + 1] = sum * (1 - ratioA);
         a.style.flex = node.sizes[index] + ' 1 0';
         b.style.flex = node.sizes[index + 1] + ' 1 0';
         updatePrimarySplitRatio(node);
+        syncAria();
+        tip.textContent = (s.getAttribute('aria-valuenow') || '50') + '%';
+        placeTip(ev);
         if (typeof ideLayoutEditors === 'function') ideLayoutEditors();
       };
       const up = () => {
         s.classList.remove('dragging');
         document.body.classList.remove('ide-layout-resizing');
+        delete document.body.dataset.layoutResizeDir;
+        if (tip.parentNode) tip.parentNode.removeChild(tip);
         document.removeEventListener('mousemove', move);
         document.removeEventListener('mouseup', up);
         if (typeof ideLayoutEditors === 'function') ideLayoutEditors();
@@ -507,7 +756,9 @@
     Array.from(rootEl.querySelectorAll('.ide-pane')).forEach((p) => {
       p.classList.toggle('active', p.dataset.pane === state.ideActiveGroup);
     });
+    rootEl.classList.toggle('is-split', leaves.length > 1);
     ideLayoutSyncGroupActions();
+    if (typeof ideLayoutSyncEmpty === 'function') ideLayoutSyncEmpty();
     if (typeof ideLayoutEditors === 'function') ideLayoutEditors();
     if (typeof ideBrowserSyncBounds === 'function') { try { ideBrowserSyncBounds(); } catch (e) { /* 忽略 */ } }
   }
@@ -841,6 +1092,7 @@
   function ideLayoutJoinAll(targetGid) {
     let guard = 0;
     const keep = targetGid || 'left';
+    const hadSplit = ideLayoutLeafIds().length > 1;
     while (ideLayoutLeafIds().length > 1 && guard++ < 6) {
       const ids = ideLayoutLeafIds();
       let removeId = '';
@@ -860,6 +1112,7 @@
       ideApplyGroupView('left');
     }
     if (window.GMIDE && GMIDE.workspace) GMIDE.workspace.touch();
+    if (hadSplit && typeof toast === 'function') toast('已合并全部编辑组');
     return true;
   }
   function ideLayoutCloseGroup(gid) {
@@ -930,7 +1183,6 @@
   async function ideLayoutEnsureGroupCount(n) {
     let ids = ideLayoutLeafIds();
     while (ids.length < n) {
-      const srcId = ids[ids.length - 1] || 'left';
       const newGid = allocGroupId();
       if (!newGid) break;
       ideCreateGroupState(newGid);
@@ -941,9 +1193,6 @@
       state.ideLayoutTree = branch('row', [ideLayoutTree(), leaf(newGid)], [0.5, 0.5]);
       ideLayoutFlag();
       ideLayoutRender();
-      const src = ideGroup(srcId);
-      const active = ideActiveItemId(src);
-      if (active) { try { await ideLayoutDuplicateItem(srcId, newGid, active, src); } catch (e) { /* 忽略 */ } }
       ids = ideLayoutLeafIds();
     }
     return ids;
@@ -1010,9 +1259,10 @@
         ideSetActiveGroup(pane.dataset.pane);
       }
     }, true);
-    // 容器尺寸变化时重排各组 Monaco
+    // 容器尺寸变化时重排各组 Monaco，并同步拆分按钮的可用状态
     window.addEventListener('resize', () => {
       if (state.uiMode !== 'ide') return;
+      if (typeof ideLayoutSyncGroupActions === 'function') ideLayoutSyncGroupActions();
       if (typeof ideLayoutEditors === 'function') ideLayoutEditors();
     });
   }
@@ -1079,6 +1329,9 @@
   window.ideLayoutEditors = ideLayoutEditors;
   window.ideLayoutSyncGroupActions = ideLayoutSyncGroupActions;
   window.ideLayoutSyncHeaders = ideLayoutSyncHeaders;
+  window.ideLayoutSyncEmpty = ideLayoutSyncEmpty;
+  window.ideLayoutPresetNow = ideLayoutPresetNow;
+  window.ideLayoutSplitMenu = ideLayoutSplitMenu;
   window.ideLayoutGroupLabel = ideLayoutGroupLabel;
   window.ideLayoutSerialize = ideLayoutSerialize;
   window.ideLayoutRestore = ideLayoutRestore;

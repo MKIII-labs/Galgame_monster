@@ -331,12 +331,21 @@ function ideMenuShow(el, x, y, items) {
   });
   el.innerHTML = resolved.map((it, i) => {
     if (it.sep) return '<div class="ide-ctx-sep" role="separator"></div>';
+    if (it.header) return '<div class="ide-ctx-head" role="presentation">' + escapeHtml(it.header) + '</div>';
     const dis = it.disabled ? ' disabled' : '';
     const aria = it.disabled && it.reason ? ' aria-label="' + escapeHtml(it.label + '（不可用：' + it.reason + '）') + '"' : '';
-    return '<button type="button" role="menuitem" tabindex="-1" class="ide-ctx-item' + dis
-      + (it.danger ? ' danger' : '') + '" data-i="' + i + '"' + dis + aria + '>'
+    const title = it.disabled && it.reason ? ' title="' + escapeHtml(it.reason) + '"' : '';
+    const role = (it.checked === true || it.checked === false) ? 'menuitemcheckbox' : 'menuitem';
+    const checked = (it.checked === true || it.checked === false) ? ' aria-checked="' + (it.checked ? 'true' : 'false') + '"' : '';
+    const ico = it.icon ? '<span class="ide-ctx-ico" aria-hidden="true">' + it.icon + '</span>' : '';
+    const trail = it.checked
+      ? '<span class="ide-ctx-check" aria-hidden="true">✓</span>'
+      : (it.key ? '<span class="ide-ctx-key">' + escapeHtml(it.key) + '</span>' : '');
+    return '<button type="button" role="' + role + '" tabindex="-1" class="ide-ctx-item' + dis
+      + (it.danger ? ' danger' : '') + (it.checked ? ' checked' : '') + '" data-i="' + i + '"' + dis + aria + title + checked + '>'
+      + ico
       + '<span class="ide-ctx-label">' + escapeHtml(it.label) + '</span>'
-      + (it.key ? '<span class="ide-ctx-key">' + escapeHtml(it.key) + '</span>' : '')
+      + trail
       + '</button>';
   }).join('');
   el.querySelectorAll('.ide-ctx-item').forEach((b) => {

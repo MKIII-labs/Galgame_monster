@@ -19,20 +19,24 @@ try {
 } catch (e) { /* 使用默认 50% */ }
 function ideSplitRatioNow() { return ideSplitRatio; }
 
-/* 兼容入口：Ctrl+\\ / 命令“拆分/取消拆分”。分屏开启 = 在活动组右侧拆出新组（复制当前编辑器）；取消 = 全部并回左组。 */
+/* 拆分入口：Ctrl+\\ 与命令面板「拆分编辑器向右」都走这里 —— 始终在活动组右侧新建一个编辑组
+   （对齐 VS Code；最多 4 组）。显式传 false 才是「合并全部编辑组 / 取消拆分」，由组菜单与
+   命令面板的独立命令触发；旧测试/内部复位仍可传 true / false 兼容。 */
 function ideSplitToggle(force) {
-  const on = (typeof force === 'boolean') ? force : !state.ideSplit;
-  if (on === !!state.ideSplit) return state.ideSplit;
-  if (on) {
-    if (!state.ideMonaco) { toast('编辑器还在加载，稍后再分屏'); return false; }
-    // 窄屏行为：窗口过窄时不允许手动分屏；已在分屏的由 resize 监听自动合并
-    if (window.innerWidth < IDE_SPLIT_MIN_W) { toast('窗口较窄，暂时不能分屏'); return false; }
-    if (typeof ideLayoutSplit !== 'function') return state.ideSplit;
-    const gid = ideLayoutSplit(state.ideActiveGroup || 'left', 'right', { force: true });
-    return !!gid && state.ideSplit;
+  if (force === false) {
+    if (typeof ideLayoutJoinAll === 'function') ideLayoutJoinAll('left');
+    else state.ideSplit = false;
+    return state.ideSplit;
   }
-  if (typeof ideLayoutJoinAll === 'function') ideLayoutJoinAll('left');
-  else state.ideSplit = false;
+  if (!state.ideMonaco) { toast('编辑器还在加载，稍后再分屏'); return false; }
+  // 窄屏行为：窗口过窄时不允许手动分屏；已在分屏的由 resize 监听自动合并
+  if (window.innerWidth < IDE_SPLIT_MIN_W) { toast('窗口较窄，暂时不能分屏'); return false; }
+  if (typeof ideLayoutSplit !== 'function') return state.ideSplit;
+  if (typeof ideLayoutLeafIds === 'function' && ideLayoutLeafIds().length >= 4) {
+    toast('最多支持 4 个编辑组');
+    return false;
+  }
+  ideLayoutSplit(state.ideActiveGroup || 'left', 'right', { force: true });
   return state.ideSplit;
 }
 /* 在另一侧分组打开文件：优先相邻分组；未分屏时自动向右拆分 */
@@ -364,6 +368,7 @@ function ideSyncSurface() {
   if (typeof ideMdCtxRefresh === 'function') ideMdCtxRefresh();
   if (typeof ideBrowserItemsSync === 'function') ideBrowserItemsSync();
   if (typeof ideLayoutSyncGroupActions === 'function') ideLayoutSyncGroupActions();
+  if (typeof ideLayoutSyncEmpty === 'function') ideLayoutSyncEmpty();
   return s;
 }
 function renderIdeTabs() {
@@ -864,12 +869,24 @@ function ideTabDropOverlay(pane) {
     el = document.createElement('div');
     el.className = 'ide-tab-drop-overlay';
     el.setAttribute('aria-hidden', 'true');
+    el.innerHTML = '<div class="ide-tab-drop-card"><span class="ide-tab-drop-ico" aria-hidden="true"></span><span class="ide-tab-drop-label"></span></div>';
     host.appendChild(el);
   }
   return el;
 }
-function ideTabDropShow(pane, zone) {
+function ideTabDropShow(pane, zone, info) {
   const el = ideTabDropOverlay(pane);
+  const copy = !!(info && info.copy);
+  const ico = el.querySelector('.ide-tab-drop-ico');
+  const label = el.querySelector('.ide-tab-drop-label');
+  const arrow = (zone === 'left' || zone === 'right' || zone === 'top' || zone === 'bottom');
+  if (ico) ico.innerHTML = '<svg class="ic" aria-hidden="true"><use href="' + (arrow ? '#i-arrow-right' : '#i-copy') + '"/></svg>';
+  if (label) {
+    const where = { left: '左侧', right: '右侧', top: '上方', bottom: '下方' }[zone] || '';
+    label.textContent = zone === 'center'
+      ? (copy ? '复制到这里' : '移动到这里')
+      : (copy ? '复制并拆分到' : '拆分到') + where;
+  }
   el.dataset.dir = zone;
   el.classList.add('on');
   el.classList.toggle('center', zone === 'center');
@@ -919,7 +936,8 @@ function ideTabsBindPane(pane) {
       if (e.dataTransfer) {
         try { e.dataTransfer.dropEffect = (e.ctrlKey || e.metaKey) ? 'copy' : 'move'; } catch (err) { /* 忽略 */ }
       }
-      ideTabDropShow(pane, zone);
+      const copyShow = !!(e.ctrlKey || e.metaKey) && !(typeof ideIsBrowserItem === 'function' && ideIsBrowserItem(state.ideDragTab));
+      ideTabDropShow(pane, zone, { copy: copyShow });
     });
     pane.addEventListener('dragleave', (e) => {
       if (!e.relatedTarget || !pane.contains(e.relatedTarget)) ideTabDropHide(pane);

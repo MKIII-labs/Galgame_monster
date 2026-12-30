@@ -4228,9 +4228,9 @@ try {
         labels = Array.from((menu && menu.querySelectorAll('.ide-ctx-item .ide-ctx-label')) || []).map((e) => e.textContent.trim());
         menuOk = !!(menu && !menu.classList.contains('hidden') && labels.includes('向右拆分编辑器')
           && labels.includes('向下拆分编辑器') && labels.includes('最大化分组')
-          && labels.includes('锁定分组') && labels.includes('布局：2×2 网格')
+          && labels.includes('锁定分组') && labels.includes('2×2 网格')
           && labels.includes('关闭 Markdown 预览') && !document.getElementById('ide-md-more-btn'));
-        const item = Array.from((menu && menu.querySelectorAll('.ide-ctx-item')) || []).find((b) => b.textContent.includes('布局：2×2 网格'));
+        const item = Array.from((menu && menu.querySelectorAll('.ide-ctx-item')) || []).find((b) => b.textContent.includes('2×2 网格'));
         if (item) item.click(); else menuClosed();
       }
       const gridOk = await wait(() => {
