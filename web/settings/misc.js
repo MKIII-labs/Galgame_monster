@@ -9,7 +9,7 @@
    高度一律按整行计算，避免可视区停在半行上把文字裁掉。 */
 const INPUT_LINE_H = 26;
 const INPUT_PAD_V = 8;
-const INPUT_MIN_LINES = 2;
+const INPUT_MIN_LINES = 1;
 const INPUT_MAX_LINES = 12;
 let _autoGrowRaf = 0;
 function autoGrow() {

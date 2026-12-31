@@ -1442,14 +1442,11 @@
       <div id="compose-preview" class="compose-preview hidden" role="region" aria-label="AI 优化预览"></div>
       <div class="composer-box">
         <div id="composer-pop" class="composer-pop hidden" role="listbox" aria-label="输入建议"></div>
-        <!-- 渐进披露（UX-06）：输入框上方一行状态摘要 + 场景预设；完整能力仍在「能力」面板里 -->
-        <div id="composer-caps" class="composer-caps" aria-label="能力摘要与场景预设"></div>
         <div class="composer-input-wrap">
           <pre id="input-mirror" class="composer-input-mirror" aria-hidden="true"></pre>
-          <textarea id="input" rows="2" placeholder="给 AI 发送消息…（/ 查看指令 · # 引用文件/知识 · 拖入附件）" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="composer-pop" aria-label="给 AI 发送消息"></textarea>
+          <textarea id="input" rows="1" placeholder="给 AI 发送消息…（# 引用上下文）" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="composer-pop" aria-label="给 AI 发送消息"></textarea>
         </div>
         <button id="btn-clear-input" class="composer-clear hidden" type="button" title="清空输入" aria-label="清空输入">✕</button>
-        <div id="composer-inline-tip" class="composer-inline-tip hidden" role="status"></div>
         <div class="composer-toolbar">
           <div class="toolbar-left">
             <button id="btn-cap" class="pill cap-btn" type="button" title="能力：深度思考 / 联网搜索 / Agent / 输入优化" aria-expanded="false" aria-controls="cap-tray">
@@ -4099,7 +4096,6 @@
 <script defer src="/static/activity-tracker.js"></script>
 <script defer src="/static/composer-cap.js"></script>
 <script defer src="/static/composer-tray.js"></script>
-<script defer src="/static/composer-ux.js"></script>
 <script defer src="/static/ui-shell.js"></script>
 <script defer src="/static/browser.js"></script>
 <script defer src="/static/palette.js"></script>

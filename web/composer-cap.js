@@ -68,7 +68,6 @@
     setPressed('#btn-think', !!st.thinkEnabled);
     setPressed('#btn-search', !!st.searchEnabled && (typeof hasSearchKey === 'function' ? hasSearchKey() : true));
     setPressed('#btn-agent', capAgent().on);
-    if (window.gmComposerUx && typeof window.gmComposerUx.sync === 'function') window.gmComposerUx.sync();
   }
   function setHint(text) {
     const el = currentView === 'agent' ? detailHint : hint;
