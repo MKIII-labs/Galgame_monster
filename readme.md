@@ -31,8 +31,9 @@ Galgame Monster 是一个**本地优先、单用户**的 AI 工作台：把「�
 | **阅读与知识** | PDF / Word / PPT 阅读与对照翻译、术语表与批注、笔记与关系图谱、知识库、长期记忆与用户画像 |
 | **联网与检索** | 多搜索引擎、查询规划与 facet 覆盖、正文抓取与引用溯源、代码库语义索引 |
 | **自动化** | 工作台任务与产物、日程与提醒（Windows 计划任务，程序关闭也能弹）、工作流、系统通知中心与免打扰 / 静默时段 |
-| **多端访问** | Electron 桌面端、局域网 HTTPS/WSS 手机配对、CLI（`gm.js`）、内置功能大厅与插件面板 |
-| **扩展机制** | Skills、Hooks、MCP、Python 工具插件、命令面板（Ctrl+K）与可改键快捷键 |
+| **多端访问** | Electron 桌面端、局域网 HTTPS/WSS 手机配对、CLI（`gm.js`）、内置功能大厅与插件面板；手机端「在桌面继续」交接（最近会话 / 文字草稿 / 待处理）与断连重连提示 |
+| **扩展机制** | Skills、Hooks、MCP、Python 工具插件、统一命令与搜索中心（Ctrl+K，跨会话全文 / 笔记 / 知识库 / 代码索引 / 文件 / 设置）与可改键快捷键（预设方案、冲突提示） |
+| **体验与可访问性** | 统一待处理行动中心、站内弹窗 / 浮层 / Toast 反馈体系、载入 / 慢提示 / 失败重试三态、草稿与可逆操作；模态 `aria-modal` 契约、读屏状态与流式节流播报、图谱与图表数据表 / 文字摘要、减弱动效降级 |
 
 ## 架构一览
 
@@ -118,14 +119,17 @@ bun run tools/run_integration.ts           # 全量集成
 cd ..
 node scripts/check_web_syntax.mjs
 node scripts/check_ui_tokens.mjs
+node scripts/check_ux_gates.mjs     # 原生弹窗 0 / 首屏脚本预算 / 模态可访问 / 术语 / P2 资产
+node scripts/hotkeys_test.js        # 快捷键注册表与说明同源
+node scripts/check_ide_ci.mjs       # IDE 收尾门禁（含上述 Web / UX 门禁）
 
 # Python：插件 ABI 与版本单一源
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-当前基线（2026-12-31）：`tsc` 0 error；TS 单测 1048 pass / 149 文件；集成冒烟 38/38；Web 语法 156 文件；UI 令牌 / 对比度 64 项与字面量棘轮通过；`pytest` 4 项通过。
+当前基线（2026-12-31）：`tsc` 0 error；TS 单测 1048 pass / 149 文件；集成冒烟 38/38；Web 语法 167 文件；UI 令牌 / 对比度 64 项与字面量棘轮通过；UX 门禁通过（首屏 60 脚本约 1731KB ≤ 1750KB、单脚本 ≤ 430KB、15 项可访问性 / 性能 / 搜索 / 交接资产）；快捷键单测 93/93；`check_ide_ci` 22/22（IDE UX 静态验收 74/74）。
 
-CI 见 [`.github/workflows/ci.yml`](.github/workflows/ci.yml)。
+CI 见 [`.github/workflows/ci.yml`](.github/workflows/ci.yml)（包含语法、令牌、UX 回归门禁与 IDE 收尾门禁）。
 
 ### 二次开发速查
 
@@ -179,6 +183,8 @@ Galgame_monster/
 - **仅支持 Windows**：系统通知、计划任务、AppContainer、内置浏览器桥等按 Windows 实现。
 - **单机单用户**：无账号与云端同步；关闭应用后工作流 / 任务不运行（Windows 计划任务的提醒除外），手机网关需手动开启且仅在运行时可用。
 - **部分操作不进入撤销账本**：`run_command`、持久终端、外部编辑器与 Git 操作产生的改动不在 ChangeSet 中；超大文件审阅会降级为摘要。
+- **可访问性走查方式**：仓库未内置 `axe-core`，UX 可访问性检查以自定义静态 / 运行时审计子集 + 键盘 / 读屏走查为准。
+- **手机交接范围**：桌面端每 20 秒轮询一次手机交接状态（非实时推送），只同步会话、文字草稿与待处理提示，不同步图片 / 文档附件。
 - **扩展默认关闭**：MCP、Hooks、Python 插件按需启用；Python 插件启用后需重启加载。
 
 ## 文档
