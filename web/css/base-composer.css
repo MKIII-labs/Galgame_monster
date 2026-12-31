@@ -228,7 +228,7 @@
   /* 行高取整 24px（14px × 1.714）：避免分数行高把最后一行裁掉半行 */
   line-height: 24px;
   /* 上下内边距合计 8px（2 + 6），故 高度 = 行数 × 26 + 8，永远是整行 */
-  min-height: 34px;    /* 1 行；空态不占多余空间，随输入逐行增长 */
+  min-height: 60px;    /* 2 行：输入区保持明显主体，随输入逐行增长 */
   max-height: 320px;   /* 12 行 */
   /* 右侧留出清空按钮的宽度，长文本不会压到 ✕ 下面 */
   padding: 2px 30px 6px 0;
@@ -288,29 +288,8 @@
 /* 输入框内工具栏（对齐 DeepSeek 网页版：开关在框内左下）
    允许换行兜底：正常只有 4 个开关，窄窗口仍可换行而不会压到右侧按钮 */
 /* ---------------- 输入区渐进披露（UX-06） ---------------- */
-/* 空输入轻提示：与 textarea 同字号 / 同内边距，点击 / # 直接展开分组面板 */
-.composer-empty-tip {
-  position: absolute; inset: 0;
-  display: flex; align-items: flex-start; flex-wrap: wrap; gap: 4px;
-  padding: 2px 30px 6px 0;
-  font-size: var(--fs-sm); line-height: 24px;
-  color: var(--text-mute);
-  pointer-events: none;
-}
-.composer-empty-tip.hidden { display: none; }
-.cet-key {
-  pointer-events: auto;
-  padding: 0 5px;
-  border: 1px solid var(--border); border-radius: var(--radius-xs);
-  background: var(--bg-input); color: var(--text-dim);
-  font: inherit; font-size: var(--fs-xs); line-height: 18px;
-  cursor: pointer;
-  transition: border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
-}
-.cet-key:hover { border-color: var(--accent); color: var(--accent); }
-.cet-key:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-/* 状态摘要 chips + 场景预设 */
-.composer-caps { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 0 0; }
+/* 状态摘要 chips + 场景预设：放在输入框上方一行，输入框保持主体地位 */
+.composer-caps { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 0 0 6px; }
 .cap-chip {
   display: inline-flex; align-items: center; gap: 4px;
   padding: 2px 8px;
@@ -329,6 +308,13 @@
 .cap-chip-v { font-weight: var(--fw-medium); }
 .composer-caps-state { margin-left: 2px; font-size: var(--fs-2xs); color: var(--text-mute); }
 .composer-caps-state.is-custom { color: var(--warn); }
+@media (max-width: 720px) {
+  /* 窄屏：摘要 + 预设保持一行横向滚动，避免把输入区挤成多行 */
+  .composer-caps { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .composer-caps::-webkit-scrollbar { display: none; }
+  .composer-caps > * { flex: none; }
+  .composer-presets { flex-wrap: nowrap; margin-left: 4px; }
+}
 .composer-presets { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; flex-wrap: wrap; }
 .cap-preset {
   padding: 2px 8px;
@@ -342,7 +328,7 @@
 .cap-preset.active { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); font-weight: var(--fw-bold); }
 .cap-preset:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* 内联风险 / 待办提示 */
-.composer-inline-tip { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding: 5px 8px; border-radius: var(--radius-sm); background: var(--bg-hover); color: var(--text-dim); font-size: var(--fs-2xs); line-height: var(--lh-snug); }
+.composer-inline-tip { display: flex; align-items: center; gap: 8px; margin-top: 4px; padding: 2px 2px 0; background: transparent; color: var(--text-dim); font-size: var(--fs-2xs); line-height: var(--lh-snug); }
 .composer-inline-tip.hidden { display: none; }
 .composer-inline-tip.is-warn { color: var(--warn); }
 .composer-inline-tip .cit-msg { flex: 1; min-width: 0; }

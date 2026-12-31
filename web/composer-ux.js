@@ -6,7 +6,7 @@
    - 场景预设：只聊聊 / 读资料 / 改代码 / 自动化，一键改变本轮能力组合，
      与预设不一致时显示「已自定义」；
    - 内联提示：Agent 开但未选目录 → 「选择目录」；完全访问审批 / 联网开启 → 浅色提示；
-   - 空输入轻提示：/ 查看指令 · # 引用文件/知识 · 拖入附件（点击可直接展开分组面板）；
+   - 输入框保持 2 行主体高度，空态用普通 placeholder 提示 `/` 与 `#`；
    - 高级项仍在「能力」面板（composer-cap.js）内，能力面板保留全部原有入口。
    ============================================================ */
 'use strict';
@@ -191,7 +191,6 @@
       }
     }
     syncTip(s);
-    refreshEmptyTip();
   }
   function scheduleSync() {
     if (raf) return;
@@ -253,38 +252,6 @@
     if (pbtn) applyPreset(pbtn.dataset.preset);
   });
 
-  /* ---------------- 空输入轻提示 ---------------- */
-  function refreshEmptyTip() {
-    const tip = document.getElementById('composer-empty-tip');
-    const inp = document.getElementById('input');
-    if (!tip || !inp) return;
-    const composing = inp.dataset.composing === '1';
-    tip.classList.toggle('hidden', composing || !!inp.value);
-  }
-  function bindEmptyTip() {
-    const tip = document.getElementById('composer-empty-tip');
-    const inp = document.getElementById('input');
-    if (!tip || !inp) return;
-    inp.addEventListener('input', refreshEmptyTip);
-    inp.addEventListener('compositionstart', () => { inp.dataset.composing = '1'; refreshEmptyTip(); });
-    inp.addEventListener('compositionend', () => { delete inp.dataset.composing; setTimeout(refreshEmptyTip, 0); });
-    tip.querySelectorAll('[data-cet]').forEach((b) => {
-      b.addEventListener('mousedown', (e) => e.preventDefault());
-      b.addEventListener('click', (e) => {
-        e.preventDefault();
-        const ch = b.dataset.cet;
-        try { inp.focus(); } catch (err) { /* 忽略 */ }
-        if (inp.value) return;
-        inp.value = ch;
-        try { inp.setSelectionRange(1, 1); } catch (err) { /* 忽略 */ }
-        // 走原生 input 事件：composer.js 会据此展开 `/` 指令或 `#` 引用分组面板
-        inp.dispatchEvent(new Event('input', { bubbles: true }));
-        refreshEmptyTip();
-      });
-    });
-    refreshEmptyTip();
-  }
-
   /* ---------------- 上下文条：接近上限时可点击打开压缩 / 来源 ---------------- */
   function bindCtxMeter() {
     const el = document.getElementById('ctx-meter');
@@ -311,7 +278,6 @@
     window.addEventListener('focus', scheduleSync);
   }
 
-  bindEmptyTip();
   bindCtxMeter();
   watch();
   sync();
