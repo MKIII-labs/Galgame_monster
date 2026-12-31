@@ -727,6 +727,7 @@
     renderResume(root);
     if (panelOn(root, 'recent')) renderRecent(root, true);
     if (panelOn(root, 'project')) renderProjects(root, true);
+    if (window.gmOnboarding && typeof window.gmOnboarding.sync === 'function') window.gmOnboarding.sync();
     // 分段切换
     const tabs = qa('.nh-switch-btn', root);
     tabs.forEach(function (btn, i) {
@@ -780,6 +781,7 @@
     renderResume(root);
     if (panelOn(root, 'recent')) renderRecent(root);
     if (panelOn(root, 'project')) renderProjects(root);
+    if (window.gmOnboarding && typeof window.gmOnboarding.sync === 'function') window.gmOnboarding.sync();
   };
   /* send.js 发送前调用：占位没替换 / 被删空时阻止发送。 */
   window.nhCheckTemplate = function (text) {

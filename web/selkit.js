@@ -275,6 +275,14 @@
     bar.classList.remove('hidden');
     S.shownAt = Date.now();
     place(bar, ctx.rect);
+    // UX-09：轻量浮层也接入统一管理器，保证 Esc 只关栈顶、不抢焦点
+    if (window.gmOverlay && !S.ov) {
+      S.ov = window.gmOverlay.open({
+        id: 'selkit', root: bar, panel: bar, initial: 'none',
+        trap: false, inert: false, esc: true, restoreFocus: false,
+        onClose: () => { hideBarUi(); },
+      });
+    }
   }
   /* 刚弹出时的滚动多半是适配器自己的「联动」滚动（选中左边 → 右边自动定位），
      不能把它当成用户翻页而关掉浮层；稍后用户自己滚动仍然关闭。 */
@@ -340,13 +348,19 @@
     close();
     try { action.run(ctx); } catch (e) { console.error('[SelKit]', action.id, e); }
   }
-  function close() {
+  function hideBarUi() {
+    S.ov = null;
     clearTimeout(S.timer);
     if (S.bar) S.bar.classList.add('hidden');
     hideMore();
     S.adapter = null;
     S.ctx = null;
     S.external = false;
+  }
+  function close() {
+    if (S.ov && !S.ov.isClosed()) { S.ov.close('api'); return; }
+    S.ov = null;
+    hideBarUi();
   }
   /* 由没有 DOM 选区的编辑器（Monaco / textarea）主动调用：
      自己算好文字与矩形，SelKit 只负责外观、定位与动作分发。 */

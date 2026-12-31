@@ -895,6 +895,8 @@ async function streamChat(extra, resume, attach, opts) {
       if (sourcesBox && typeof decorateCitations === 'function') decorateCitations(tailBox, sourcesBox);
       if (window.enhanceRichMedia) window.enhanceRichMedia(tailBox);
     }
+    // UX-17：流式正文节流朗读（约每 2.5 秒念最近一段，不逐字刷屏）
+    if (typeof window.gmAnnounceStream === 'function' && tail) window.gmAnnounceStream(tail);
     // 输出阶段把「已经上屏多少字」带上，让用户看到确实在推进
     if (phase === 'output') setLive('正在输出', revealPos + ' 字');
     if (wasAtBottom) {
@@ -1772,7 +1774,14 @@ async function streamChat(extra, resume, attach, opts) {
           phaseAt = Date.now();
           // tool_done 事件本身不带 args：用建卡时记下的参数补上，
           // 否则 ideOnToolDone 取不到路径，边改边显示的改动卡 / 文件树高亮 / 审阅队列都不会出现。
-          ideOnToolDone(card && card._toolArgs ? Object.assign({}, obj, { args: card._toolArgs }) : obj, row, sid);
+          // 审阅中心按需加载（UX-01）：未加载时先拉 review 分组再补一次调用。
+          const doneObj = card && card._toolArgs ? Object.assign({}, obj, { args: card._toolArgs }) : obj;
+          if (typeof ideOnToolDone === 'function') ideOnToolDone(doneObj, row, sid);
+          else if (typeof ensureReviewGroup === 'function') {
+            ensureReviewGroup().then(() => {
+              try { if (typeof ideOnToolDone === 'function') ideOnToolDone(doneObj, row, sid); } catch (e) { /* 忽略 */ }
+            });
+          }
           if (!card) scrollToBottom();
           else followProcessStep(card);
           auditLiveStructure();           // 工具落定后对一次账：正文段不能被工具卡挤坏
@@ -1918,6 +1927,7 @@ async function streamChat(extra, resume, attach, opts) {
             if (typeof planAutoCollapse === 'function') planAutoCollapse(row);
             // 变更审阅：把本轮写过的文件一次性交给用户确认（撤销 / 保留）
             if (typeof ideReviewEndTurn === 'function') ideReviewEndTurn(row, false, sid);
+            else if (typeof ensureReviewGroup === 'function') ensureReviewGroup().then(() => { try { if (typeof ideReviewEndTurn === 'function') ideReviewEndTurn(row, false, sid); } catch (e) { /* 忽略 */ } });
           }
           renderSessions();
           if (obj.context && isCur()) renderContextBar(obj.context);
@@ -2255,7 +2265,10 @@ async function streamChat(extra, resume, attach, opts) {
     if (!bg && typeof placeRunEvidence === 'function') placeRunEvidence(row);
     // 停止 / 断流时收不到 done：本轮已经写过的文件也要结算进审阅队列，
     // 否则 pending 留到下一轮，会和同一文件的下一次写入合并成一条（baseToken 串轮）。
-    if (!bg && !gotDone && typeof ideReviewEndTurn === 'function') ideReviewEndTurn(row, true, sid);
+    if (!bg && !gotDone) {
+      if (typeof ideReviewEndTurn === 'function') ideReviewEndTurn(row, true, sid);
+      else if (typeof ensureReviewGroup === 'function') ensureReviewGroup().then(() => { try { if (typeof ideReviewEndTurn === 'function') ideReviewEndTurn(row, true, sid); } catch (e) { /* 忽略 */ } });
+    }
     // 正常收到 done：内容已经落库，这一行不再是「未落库实时行」。
     // 断流 / 停止时保留 data-live，回放接管会用它清掉半截旧行。
     if (gotDone && row) delete row.dataset.live;

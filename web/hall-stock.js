@@ -290,7 +290,7 @@ function stockRenderSetup(games) {
   });
   root.querySelectorAll('[data-del]').forEach((btn) => {
     btn.onclick = async () => {
-      if (!confirm('删除这个模拟盘？')) return;
+      if (!(await appConfirm('删除这个模拟盘？', { okText: '删除模拟盘', danger: true }))) return;
       try {
         await api('/api/hall/stock/delete', { game_id: btn.dataset.del });
         stockLoadSetup(stockState.gen);
@@ -1278,7 +1278,7 @@ async function stockNextDay() {
   if (stockState.busy || !stockState.game) return;
   if (stockState.game.status === 'finished') return;
   const undecided = (stockState.game.players || []).filter((p) => p.kind === 'ai' && !p.decided).length;
-  if (undecided && !confirm('还有 ' + undecided + ' 个 AI 没有决策，继续会跳过它们本日决策。继续？')) return;
+  if (undecided && !(await appConfirm('还有 ' + undecided + ' 个 AI 没有决策，继续会跳过它们本日决策。继续？', { okText: '跳过并继续' }))) return;
   stockState.busy = true;
   stockMsg('正在结算…');
   try {
@@ -1433,6 +1433,7 @@ function stockSvg(tag, attrs) {
 /* 小图（对局页那张）的几何：720×360。原为 720×300，为把图拉高、压窄价格区与量区的
    比例（priceBottom 276 后留 16 给分隔、量区 292–346）而增高 60px；
    gapRight 是后加的「绘图区右留白」—— 让最新一根 K 线不贴着右侧价格刻度 */
+const STOCK_CHART_MAX_BARS = 180;    // UX-19：主 K 线单次最多绘制的根数（超过只保留最近一段）
 const STOCK_CHART_GEOM = {
   w: 720, h: 360, left: 8, right: 62, gapRight: 14, top: 14, priceBottom: 276, volTop: 292, volBottom: 346,
   fs: 1, barMax: 8,
@@ -1455,8 +1456,11 @@ function stockSymbolName(sym) {
 function stockDrawChart(emptyText) {
   const svg = stockState.el.chart;
   if (!svg) return;
+  // UX-19 行情图降级：单次绘制最多画最近 N 根 K 线，避免超长区间一次性生成过多 SVG 节点
+  const allBars = stockState.chartBars || [];
+  const bars = allBars.length > STOCK_CHART_MAX_BARS ? allBars.slice(-STOCK_CHART_MAX_BARS) : allBars;
   stockDrawKline({
-    svg: svg, tip: stockState.el.tip, wrap: stockState.el.chartWrap, bars: stockState.chartBars || [],
+    svg: svg, tip: stockState.el.tip, wrap: stockState.el.chartWrap, bars: bars,
     marks: stockVisibleMarks(), geom: STOCK_CHART_GEOM, emptyText: emptyText,
   });
   stockUpdateLegend();
@@ -1523,6 +1527,8 @@ function stockDrawKline(opt) {
     });
     t.textContent = opt.emptyText || '暂无行情';
     svg.appendChild(t);
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', opt.emptyText || '暂无行情');
     return { w: W, h: H, left: left, plotW: Math.max(1, plotW), step: 1 };
   }
   let lo = Infinity, hi = -Infinity;
@@ -1530,6 +1536,20 @@ function stockDrawKline(opt) {
     lo = Math.min(lo, Number(b.low));
     hi = Math.max(hi, Number(b.high));
   });
+  // UX-17：行情图提供文字摘要（读屏可读的区间 / 高低 / 最新收盘 / 成交标注）
+  try {
+    const firstB = bars[0] || {};
+    const lastB = bars[bars.length - 1] || {};
+    const mlist = (opt.marks || []).filter((m) => m && m.date >= firstB.date && m.date <= lastB.date);
+    const buys = mlist.filter((m) => m.side !== 'sell').length;
+    const sells = mlist.filter((m) => m.side === 'sell').length;
+    const txt = 'K 线图：' + bars.length + ' 根，' + (firstB.date || '—') + ' 至 ' + (lastB.date || '—')
+      + '，最高 ' + (Number.isFinite(hi) ? hi : '—') + '，最低 ' + (Number.isFinite(lo) ? lo : '—')
+      + '，最新收盘 ' + (lastB.close != null ? lastB.close : '—')
+      + (buys || sells ? '；标记成交 买入 ' + buys + ' 笔、卖出 ' + sells + ' 笔' : '');
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', txt);
+  } catch (e) { /* 摘要生成失败不影响绘图 */ }
   if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo) {
     lo = Number(bars[0].low) || 0;
     hi = lo + 1;
@@ -1846,7 +1866,7 @@ function stockBuildZoom() {
   z.onKey = (e) => {
     if (e.key === 'Escape' && z.open) { e.stopPropagation(); stockCloseZoom(); }
   };
-  z.onResize = () => { if (z.open) stockZoomDraw(); };
+  z.onResize = () => { if (z.open) stockZoomSchedule(); };   // UX-19：窗口缩放合并到下一帧，避免连续 resize 重复重建 SVG
   window.addEventListener('resize', z.onResize);
   return z;
 }

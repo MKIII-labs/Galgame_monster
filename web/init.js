@@ -10,7 +10,7 @@ function onLibReady(name) {
     const m = $('#usage-modal');
     if (isOpen(m)) {
       if (typeof usageRedrawCharts === 'function') usageRedrawCharts();
-      else openUsage('day7');
+      else if (typeof openUsage === 'function') openUsage('day7');
     }
     return;
   }
@@ -20,6 +20,40 @@ function onLibReady(name) {
   }
 }
 window.__onLibReady = onLibReady;
+/* 按需加载工具入口（UX-01）：知识库 / 笔记分组未加载时先拦截点击，拉取并完成绑定后再放行。 */
+function bindLazyTool(sel, group, label, hook, ready) {
+  const btn = document.querySelector(sel);
+  if (!btn) return;
+  const isReady = function () {
+    return (typeof ready === 'function' ? ready() : true) && typeof window[hook] === 'function';
+  };
+  if (isReady()) {
+    try { window[hook](); } catch (e) { /* 忽略 */ }
+    return;
+  }
+  btn.addEventListener('click', function (e) {
+    if (isReady()) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (btn.dataset.lazyLoading === '1') return;
+    btn.dataset.lazyLoading = '1';
+    if (typeof toast === 'function') toast('正在加载' + label + '…');
+    const load = (typeof window.gmLoadGroup === 'function') ? window.gmLoadGroup(group) : Promise.resolve();
+    load.then(function () {
+      delete btn.dataset.lazyLoading;
+      if (typeof window[hook] === 'function' && !isReady()) { try { window[hook](); } catch (err) { /* 忽略 */ } }
+      const again = document.querySelector(sel);
+      if (again) again.click();
+    }).catch(function (err) {
+      delete btn.dataset.lazyLoading;
+      if (typeof toast === 'function') {
+        toast(label + '加载失败：' + ((err && err.message) || err), 'error', {
+          action: { label: '重试', run: function () { btn.click(); } },
+        });
+      }
+    });
+  }, true);
+}
 /* 轨迹回放按需加载：保留 window.openTrajectory 入口，首次调用先拉 trajectory 组（css + js）再打开。
    trajectory.js 加载后会用自己的实现覆盖这个包装函数；此后调用直接走真实实现。 */
 if (typeof window.openTrajectory !== 'function') {
@@ -28,7 +62,13 @@ if (typeof window.openTrajectory !== 'function') {
       ? window.gmLoadGroup('trajectory')
       : Promise.resolve();
     return load.then(() => (typeof window.openTrajectory === 'function' ? window.openTrajectory(opts) : undefined
-    ));
+    )).catch((e) => {
+      if (typeof toast === 'function') {
+        toast('轨迹回放加载失败：' + ((e && e.message) || e), 'error', {
+          action: { label: '重试', run: () => { window.openTrajectory(opts); } },
+        });
+      }
+    });
   };
 }
 /* 分享面板按需加载：同样保留 window.openSharePanel 入口，首次点击再拉 share.js。 */
@@ -38,7 +78,13 @@ if (typeof window.openSharePanel !== 'function') {
       ? window.gmLoadGroup('share')
       : Promise.resolve();
     return load.then(() => (typeof window.openSharePanel === 'function' ? window.openSharePanel(index) : undefined
-    ));
+    )).catch((e) => {
+      if (typeof toast === 'function') {
+        toast('分享面板加载失败：' + ((e && e.message) || e), 'error', {
+          action: { label: '重试', run: () => { window.openSharePanel(index); } },
+        });
+      }
+    });
   };
 }
 /* 应用顶栏里的窗口控制（仅 Electron 壳）：按钮走 preload 暴露的 window.gmWin。
@@ -506,7 +552,8 @@ async function init() {
   state.pending = data.pending && typeof data.pending === 'object' ? data.pending : {};
   state.contextMenu = data.context_menu || {};
   state.relations = data.relations || [];
-  renderRelationHelp();
+  // 知识库脚本按需加载（UX-01）：加载完成后的 bindKbEvents 会补齐关系说明
+  if (typeof renderRelationHelp === 'function') renderRelationHelp();
   watchMathNodes();
   // 本地 KaTeX 正常会很快加载；8 秒后仍有待渲染公式，说明库没起来（文件缺失/被拦截）
   setTimeout(() => {
@@ -576,9 +623,14 @@ async function init() {
       if (ip) ip.classList.toggle('hidden', name !== 'input');
     };
   });
-  // 设置入口 / 快捷键由 settings.js 在 DOM 就绪后统一绑定，避免和启动顺序耦合
-  bindKbEvents();
-  bindNotesEvents();
+  // 知识库 / 笔记按需加载（UX-01）：首次点击再拉取分组，加载完成后由 feature-loader 钩子
+  // 调用 bindKbEvents / bindNotesEvents，再触发一次原按钮点击。
+  bindLazyTool('#btn-kb', 'knowledge', '知识库', 'bindKbEvents', function () {
+    return typeof openKbModal === 'function';
+  });
+  bindLazyTool('#btn-notes', 'notes', '笔记库', 'bindNotesEvents', function () {
+    return typeof openNotesModal === 'function';
+  });
   // 弹窗无障碍语义：7 个 .modal 共用，一处补齐
   // （原来都没有 role="dialog" / aria-modal，屏幕阅读器不知道这是对话框，也无法把焦点限制进来）
   $$('.modal').forEach((m) => {
@@ -694,12 +746,10 @@ async function init() {
       window.uiCap.flash(state.searchEnabled ? '已开启联网搜索' : '已关闭联网搜索');
     }
   };
-  // 用量统计
-  $('#btn-close-usage').onclick = closeUsage;
-  $$('#usage-modal .tab').forEach((t) => {
-    t.onclick = () => openUsage(t.dataset.usageRange);
-  });
+  // 用量统计（usage.js 随 settings 分组按需加载；关闭按钮与页签绑定在加载完成后由
+  // settings-boot 的 gmBindSettingsRuntime 补齐，这里不再直接引用未加载的函数）
   window.addEventListener('resize', () => {
+    if (typeof usageChart === 'undefined') return;
     [usageChart, usageBars, usageCompare, usageShare].forEach((c) => { try { if (c) c.resize(); } catch (e) { /* 忽略 */ } });
   });
   // 双击会话名可重命名
@@ -731,7 +781,22 @@ async function init() {
   });
   initComposer();                // 输入框增强（composer.js）：补全 / 指令 / 清空 / 快捷键 / AI 优化
   initHotkeys();                 // 快捷键：实时 HUD + 「?」清单（hotkeys.js）
-  initHall();                    // 功能大厅：卡片入口与返回（hall.js）
+  if (typeof initHall === 'function') initHall();   // 功能大厅（hall.js 已移入按需 hall 分组，加载完成钩子会补调）
+  // 大厅外壳已按需加载：首屏这里仍保留入口悬停 / 老用户空闲预取（不依赖 hall.js 已加载）
+  (function warmHallGroup() {
+    if (typeof window.gmLoadGroup !== 'function') return;
+    const warm = () => {
+      try { window.gmLoadGroup('hall').catch(() => { /* 预热失败可忽略：进入大厅时会重试并给出失败态 */ }); } catch (e) { /* 忽略 */ }
+    };
+    document.querySelectorAll('[data-mode="hall"]').forEach((b) => b.addEventListener('pointerenter', warm, { passive: true }));
+    let visited = false;
+    try { visited = localStorage.getItem('gm.hall.visited') === '1'; } catch (e) { /* 隐私模式 */ }
+    if (!visited) return;
+    const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 2500));
+    const kick = () => idle(() => warm(), { timeout: 4000 });
+    if (document.readyState === 'complete') kick();
+    else window.addEventListener('load', kick, { once: true });
+  })();
   // 语音输入（不传参数就是 Solo 主输入框）
   $('#btn-mic').onclick = () => toggleMic();
   $('#stt-revert').onclick = revertSttChip;
@@ -788,7 +853,7 @@ async function init() {
     if (e.key !== 'Escape') return;
     // 几个弹窗原先都不支持 Esc（只能点 ✕），这里一并接上，键盘用户不必再去够鼠标
     const um = $('#usage-modal');
-    if (um && !um.classList.contains('hidden')) { closeUsage(); return; }
+    if (um && !um.classList.contains('hidden')) { if (typeof closeUsage === 'function') closeUsage(); return; }
     const nm = $('#notes-modal');
     if (nm && !nm.classList.contains('hidden')) { closeNotesModal(); return; }
     const km = $('#kb-modal');
@@ -905,7 +970,20 @@ async function init() {
       try { hallOpenFeature(embedCfg.hall); } catch (e) { /* 模块 id 不存在就留在大厅首页 */ }
     };
     if (typeof window.gmLoadGroup === 'function') {
-      window.gmLoadGroup('hall').then(openEmbedHall).catch(() => { /* 加载失败时留在大厅首页 */ });
+      window.gmLoadGroup('hall').then(openEmbedHall).catch((e) => {
+        if (typeof toast === 'function') {
+          toast('大厅模块加载失败：' + ((e && e.message) || e), 'error', {
+            action: {
+              label: '重试',
+              run: () => {
+                window.gmLoadGroup('hall').then(openEmbedHall).catch((e2) => {
+                  if (typeof toast === 'function') toast('大厅模块仍加载失败：' + ((e2 && e2.message) || e2), 'error');
+                });
+              },
+            },
+          });
+        }
+      });
     } else {
       openEmbedHall();
     }
@@ -1312,3 +1390,12 @@ document.addEventListener('keydown', (e) => {
   e.preventDefault();
   setUiMode(mode);
 });
+/* UX-01：审阅中心（review 分组）在后台空闲时预取，Solo 里 AI 改文件的审阅 / 撤销无缝可用；
+   不阻塞首屏，也不影响首屏脚本预算。 */
+(function prefetchReviewGroup() {
+  const go = function () {
+    if (typeof ensureReviewGroup === 'function') ensureReviewGroup();
+  };
+  if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(go, { timeout: 2500 });
+  else setTimeout(go, 1500);
+})();

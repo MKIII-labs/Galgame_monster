@@ -56,6 +56,93 @@ function graphNodeColor(hex, th) {
 // vis-network 的语言表（知识库图谱 / 笔记图谱共用）。
 // 注意：locales 是「整体替换」内置表，且 vis 内部会回退读取 locales["en"]["close"]，
 // 所以 en 与 cn 都必须给全，否则初始化时抛 "Cannot read properties of undefined (reading 'close')"。
+/* ============================================================
+   UX-17 / UX-19 图谱可访问性与大图降级（知识库 / 笔记图谱共用）
+   - 文字摘要 + 数据表：画布内容对读屏 / 键盘用户有等价文本
+   - 降级：节点 / 关系超过上限时只绘制连接最多的子图，并关闭物理动画
+   ============================================================ */
+function gmGraphReduceMotion() {
+  try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; }
+}
+function gmGraphLowPower() {
+  const nav = typeof navigator !== 'undefined' ? navigator : {};
+  const mem = Number(nav.deviceMemory) || 0;
+  const cores = Number(nav.hardwareConcurrency) || 0;
+  return (mem > 0 && mem <= 2) || (cores > 0 && cores <= 2);
+}
+function gmGraphDegradeLimit(nodes, edges, opts) {
+  const list = Array.isArray(nodes) ? nodes : [];
+  const es = Array.isArray(edges) ? edges : [];
+  const o = opts || {};
+  const cap = Math.max(40, Number(o.maxNodes) || 240);
+  const maxEdges = cap * 3;
+  if (list.length <= cap && es.length <= maxEdges) {
+    return { nodes: list, edges: es, hiddenNodes: 0, hiddenEdges: 0, degraded: false, limit: cap };
+  }
+  const keepSet = new Set(Array.isArray(o.keep) ? o.keep : []);
+  const deg = new Map();
+  es.forEach((e) => { deg.set(e.from, (deg.get(e.from) || 0) + 1); deg.set(e.to, (deg.get(e.to) || 0) + 1); });
+  const sorted = list.slice().sort((a, b) => (deg.get(b.id) || 0) - (deg.get(a.id) || 0));
+  const keptKeep = sorted.filter((n) => keepSet.has(n.id));
+  const rest = sorted.filter((n) => !keepSet.has(n.id));
+  const kept = keptKeep.concat(rest.slice(0, Math.max(0, cap - keptKeep.length)));
+  const idSet = new Set(kept.map((n) => n.id));
+  let keptEdges = es.filter((e) => idSet.has(e.from) && idSet.has(e.to));
+  if (keptEdges.length > maxEdges) keptEdges = keptEdges.slice(0, maxEdges);
+  return {
+    nodes: kept, edges: keptEdges, hiddenNodes: list.length - kept.length,
+    hiddenEdges: es.length - keptEdges.length, degraded: true, limit: cap,
+  };
+}
+function gmGraphSummaryHtml(nodes, edges, opts) {
+  const o = opts || {};
+  const list = Array.isArray(nodes) ? nodes : [];
+  const es = Array.isArray(edges) ? edges : [];
+  const esc = (s) => (typeof escapeHtml === 'function' ? escapeHtml(String(s))
+    : String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
+  const labelOf = (n) => String((n && (n.label || n.title || n.id)) || '未命名');
+  const deg = new Map();
+  es.forEach((e) => { deg.set(e.from, (deg.get(e.from) || 0) + 1); deg.set(e.to, (deg.get(e.to) || 0) + 1); });
+  const ranked = list.slice().sort((a, b) => (deg.get(b.id) || 0) - (deg.get(a.id) || 0));
+  const topText = ranked.slice(0, 6).map((n) => labelOf(n) + '（' + (deg.get(n.id) || 0) + '）').join('、');
+  const nameById = new Map(list.map((n) => [n.id, labelOf(n)]));
+  const nodeRows = ranked.slice(0, 40).map((n) =>
+    '<tr><td>' + esc(labelOf(n)) + '</td><td>' + (deg.get(n.id) || 0) + '</td></tr>').join('');
+  const edgeRows = es.slice(0, 60).map((e) =>
+    '<tr><td>' + esc(nameById.get(e.from) || e.from) + '</td><td>'
+    + esc(e.label || e.relation || '关联') + '</td><td>' + esc(nameById.get(e.to) || e.to) + '</td></tr>').join('');
+  const title = o.title || '图谱';
+  const sr = title + '文字摘要：共 ' + list.length + ' 个节点、' + es.length + ' 条关系'
+    + (topText ? '；连接最多的是 ' + topText : '') + '。';
+  return '<p class="gm-graph-sum-sr">' + esc(sr) + '</p>'
+    + '<details class="gm-graph-details"><summary>' + esc(title + '数据表（' + list.length + ' 节点 / ' + es.length + ' 关系）') + '</summary>'
+    + (o.note ? '<p class="gm-graph-note">' + esc(o.note) + '</p>' : '')
+    + '<p class="gm-graph-note">连接最多的节点：' + esc(topText || '无') + '</p>'
+    + '<table class="gm-data-table"><caption>节点（按连接数排序，最多 40 条）</caption>'
+    + '<thead><tr><th>节点</th><th>连接数</th></tr></thead><tbody>'
+    + (nodeRows || '<tr><td>无</td><td>0</td></tr>') + '</tbody></table>'
+    + '<table class="gm-data-table"><caption>关系（最多 60 条）</caption>'
+    + '<thead><tr><th>起点</th><th>关系</th><th>终点</th></tr></thead><tbody>'
+    + (edgeRows || '<tr><td>—</td><td>无</td><td>—</td></tr>') + '</tbody></table></details>';
+}
+function gmGraphMountSummary(host, nodes, edges, opts) {
+  if (!host) return;
+  const o = opts || {};
+  let box = null;
+  for (const child of Array.from(host.children || [])) {
+    if (child && child.classList && child.classList.contains('gm-graph-a11y')) { box = child; break; }
+  }
+  if (!box) {
+    box = document.createElement('div');
+    box.className = 'gm-graph-a11y';
+    host.appendChild(box);
+  }
+  box.innerHTML = gmGraphSummaryHtml(nodes, edges, o);
+  try {
+    host.setAttribute('role', 'group');
+    host.setAttribute('aria-label', (o.title || '图谱') + '：' + ((nodes || []).length) + ' 个节点、' + ((edges || []).length) + ' 条关系（数据表见下方）');
+  } catch (e) { /* 忽略 */ }
+}
 const VIS_LOCALES = {
   en: {
     edit: 'Edit', del: 'Delete selected', back: 'Back',

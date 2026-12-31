@@ -148,7 +148,7 @@ async function workOpenMemory(query, includeMirror) {
         if (hits.length) {
           const names = hits.map((h) => '「' + (h.title || '') + '」('
             + (h.source_name || '') + ')').join('、');
-          if (!window.confirm('已有相似条目：' + names + '\n仍然添加？')) return;
+          if (!(await appConfirm('已有相似条目：' + names + '\n仍然添加？', { okText: '仍然添加' }))) return;
         }
         const rr = await api('/api/memory', Object.assign({ op: 'add' }, payload));
         if (!rr.ok) throw new Error(rr.error || '添加失败');

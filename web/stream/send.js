@@ -78,6 +78,8 @@ function focusComposer(input) {
 }
 async function sendMessage(payload) {
   // 约定：return false = 未受理（队列回放据此把消息放回队列），return true = 已受理/已排队
+  // 发送前预取审阅中心分组（UX-01）：模型回答期间加载完成，工具改文件后审阅 / 撤销可立即用
+  if (typeof ensureReviewGroup === 'function') { try { ensureReviewGroup(); } catch (e) { /* 忽略 */ } }
   if (mic.active || mic.busy) return false;   // 录音/识别/矫正未完成时不发送，避免两段文本并存
   const input = $('#input');
   // 「新对话」草案：第一次发送时才真正创建会话（点按钮不再等接口）

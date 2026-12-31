@@ -58,17 +58,86 @@ function toast(text, ms) {
   setTimeout(() => box.remove(), ms || 2400);
 }
 
+/* 移动端确认抽屉：底部弹出，危险操作默认聚焦取消；返回 Promise<boolean>。 */
+function mConfirm(message, opts) {
+  const o = opts || {};
+  return new Promise((resolve) => {
+    const mask = document.createElement('div');
+    mask.className = 'm-sheet-mask';
+    const sheet = document.createElement('div');
+    sheet.className = 'm-sheet';
+    sheet.setAttribute('role', 'dialog');
+    sheet.setAttribute('aria-modal', 'true');
+    sheet.setAttribute('aria-label', String(o.title || '确认'));
+    const text = document.createElement('p');
+    text.className = 'm-sheet-text';
+    text.textContent = String(message || '');
+    const acts = document.createElement('div');
+    acts.className = 'm-sheet-acts';
+    const no = document.createElement('button');
+    no.type = 'button';
+    no.className = 'btn';
+    no.textContent = String(o.cancelText || '取消');
+    const yes = document.createElement('button');
+    yes.type = 'button';
+    yes.className = 'btn ' + (o.danger ? 'danger' : 'primary');
+    yes.textContent = String(o.okText || '确定');
+    acts.appendChild(no);
+    acts.appendChild(yes);
+    sheet.appendChild(text);
+    sheet.appendChild(acts);
+    mask.appendChild(sheet);
+    document.body.appendChild(mask);
+    const prevFocus = document.activeElement;
+    let done = false;
+    const finish = (v) => {
+      if (done) return;
+      done = true;
+      document.removeEventListener('keydown', onKey, true);
+      mask.remove();
+      if (prevFocus && typeof prevFocus.focus === 'function') {
+        try { prevFocus.focus(); } catch (e) { /* 忽略 */ }
+      }
+      resolve(!!v);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
+      else if (e.key === 'Tab') {
+        e.preventDefault();
+        (document.activeElement === no ? yes : no).focus();
+      }
+    };
+    no.onclick = () => finish(false);
+    yes.onclick = () => finish(true);
+    mask.addEventListener('click', (e) => { if (e.target === mask) finish(false); });
+    document.addEventListener('keydown', onKey, true);
+    setTimeout(() => { try { (o.danger ? no : yes).focus(); } catch (e) { /* 忽略 */ } }, 20);
+  });
+}
+
 async function copyText(text, note) {
   const ok = (typeof window.copyText === 'function') ? await window.copyText(text) : false;
   toast(ok ? (note || '已复制') : '复制失败');
 }
 
+function showNetBanner(text) {
+  const bar = $('#net-banner');
+  if (!bar) return;
+  const t = $('#net-banner-text');
+  if (t && text) t.textContent = text;
+  bar.classList.remove('hidden');
+}
+function hideNetBanner() {
+  const bar = $('#net-banner');
+  if (bar) bar.classList.add('hidden');
+}
 function setConnected(on) {
   state.connected = !!on;
   const dot = $('#dot');
   if (dot) dot.className = 'dot ' + (on ? 'on' : 'off');
   const tip = $('#net-tip');
   if (tip) tip.textContent = on ? '已连接' : '未连接';
+  if (on) hideNetBanner();
 }
 
 function setNetTip(text) {
@@ -300,6 +369,7 @@ class Link {
     };
     ws.onclose = () => {
       setConnected(false);
+      showNetBanner('连接已断开，正在重连…（可点「立即重连」）');
       this.failAll(new Error('连接已断开'));
       appReconnect();
     };
@@ -510,16 +580,63 @@ async function appReconnect() {
   const wait = Math.min(2000 * Math.pow(2, Math.min(state.retry, 4)), 20000);
   state.retry += 1;
   setNetTip('重连中…');
+  showNetBanner('连接已断开，正在重连（第 ' + state.retry + ' 次，约 ' + Math.max(1, Math.round(wait / 1000)) + ' 秒后）…');
   state.reconnectTimer = setTimeout(async () => {
     state.reconnectTimer = 0;
     try {
       await connectOnce();
+      hideNetBanner();
       toast('已重新连接');
       await refreshSessions();
+      pushHandoff(true).catch(() => {});
     } catch (e) {
       appReconnect();
     }
   }, wait);
+}
+/* ---------------- UX-21 跨端交接：草稿本地保存 + 同步到桌面 ---------------- */
+let handoffTimer = 0;
+function draftKey(sid) { return 'gm.m.draft.' + sid; }
+function currentDraft() {
+  const inp = $('#input');
+  return inp ? String(inp.value || '') : '';
+}
+function saveDraftLocal(sid) {
+  if (!sid) return;
+  try {
+    const v = currentDraft();
+    if (v.trim()) localStorage.setItem(draftKey(sid), v);
+    else localStorage.removeItem(draftKey(sid));
+  } catch (e) { /* 隐私模式 / 配额满：不影响聊天 */ }
+}
+function loadDraftLocal(sid) {
+  try { return sid ? (localStorage.getItem(draftKey(sid)) || '') : ''; } catch (e) { return ''; }
+}
+function pushHandoff(force) {
+  if (!state.link || !state.current) return Promise.resolve(false);
+  const doSend = async () => {
+    handoffTimer = 0;
+    if (!state.link || !state.current) return false;
+    const s = state.sessions.find((x) => x.id === state.current);
+    const kind = (state.pending && state.pending[state.current]) || '';
+    const titleEl = $('#chat-title');
+    const payload = {
+      op: 'set', from: 'mobile', session_id: state.current,
+      session_title: (s && s.title) || (titleEl && titleEl.textContent) || '会话',
+      draft: currentDraft().slice(0, 20000),
+      pending_count: kind ? 1 : 0, pending_kind: kind,
+    };
+    try {
+      await state.link.request('POST', '/api/mobile/handoff', payload);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  };
+  if (handoffTimer) { clearTimeout(handoffTimer); handoffTimer = 0; }
+  if (force) return doSend();
+  handoffTimer = setTimeout(doSend, 800);
+  return Promise.resolve(true);
 }
 
 /* ---------------- 会话列表 ---------------- */
@@ -539,6 +656,7 @@ async function refreshSessions() {
     const s = state.sessions.find((x) => x.id === state.current);
     if (s) $('#chat-title').textContent = s.title || '会话';
   }
+  updatePendingTip();
 }
 
 function groupOf(ts) {
@@ -567,6 +685,42 @@ function pendingLabel(kind) {
   return '待处理';
 }
 
+/* UX-14：聊天页顶部的待处理提示条（审批 / 提问 / 计划提示） */
+function updatePendingTip() {
+  const tip = $('#chat-pending-tip');
+  if (!tip) return;
+  const sid = state.current;
+  const kind = sid && state.pending ? state.pending[sid] : '';
+  const show = !!kind && state.view === 'chat' && !!sid;
+  tip.classList.toggle('hidden', !show);
+  if (!show) return;
+  const txt = $('#chat-pending-text');
+  if (txt) {
+    txt.textContent = '这个会话有待处理：' + pendingLabel(kind)
+      + '。如果是刚产生的新卡片，点「刷新会话」重新读取最新消息。';
+  }
+}
+/* 深链：?s=<会话id>&focus=approval|ask（也支持写在 # 参数里）→ 打开对应会话并聚焦待处理提示 */
+async function gotoDeepLink(dl) {
+  if (!dl || !dl.sid) return false;
+  let sid = String(dl.sid);
+  if (!state.sessions.some((s) => s.id === sid)) {
+    await refreshSessions();
+  }
+  const found = state.sessions.some((s) => s.id === sid);
+  await openSession(sid);
+  const kind = state.pending ? state.pending[sid] : '';
+  if (dl.focus && (dl.focus === 'approval' || dl.focus === 'ask') && kind) {
+    setTimeout(() => {
+      const tip = $('#chat-pending-tip');
+      if (tip) tip.scrollIntoView({ block: 'nearest' });
+      toast('已定位到待处理会话：' + pendingLabel(kind));
+    }, 120);
+  } else if (found) {
+    setTimeout(() => scrollBottom(true), 60);
+  }
+  return found || !!sid;
+}
 function renderSessions() {
   const list = $('#session-list');
   if (!list) return;
@@ -730,6 +884,13 @@ async function openSession(id) {
   const s = state.sessions.find((x) => x.id === id);
   $('#chat-title').textContent = (s && s.title) || '会话';
   setSub((s && s.msg_total ? s.msg_total + ' 条消息' : '') + (state.streaming[id] ? ' · 生成中' : ''));
+  // 切到会话时恢复本机未发送草稿（手机本地保存，不跨设备覆盖）
+  const inp0 = $('#input');
+  if (inp0) {
+    inp0.value = loadDraftLocal(id);
+    inp0.style.height = 'auto';
+    inp0.style.height = Math.min(118, inp0.scrollHeight || 0) + 'px';
+  }
   $('#messages').textContent = '';
   $('#cards').textContent = '';
   $('#cards').classList.add('hidden');
@@ -743,6 +904,8 @@ async function openSession(id) {
     appendMsg('system', '读取消息失败：' + e.message);
   }
   scrollBottom(true);
+  updatePendingTip();
+  pushHandoff(true).catch(() => {});
 }
 
 function appendMessage(m) {
@@ -946,7 +1109,8 @@ function showApproval(ev) {
         return;
       }
       if (gate === 'none'
-          && !confirm('这是高风险操作（' + (ev.name || '') + '），当前环境不支持生物识别。确认允许？')) {
+          && !(await mConfirm('这是高风险操作（' + (ev.name || '') + '），当前环境不支持生物识别。确认允许？',
+            { title: '高风险操作', okText: '允许执行', danger: true }))) {
         return;
       }
     }
@@ -1061,6 +1225,8 @@ async function sendMessage() {
   if (!text || !state.current || !state.link) return;
   input.value = '';
   input.style.height = 'auto';
+  saveDraftLocal(state.current);
+  pushHandoff(true).catch(() => {});
   appendMsg('user', text);
   const turn = newTurn();
   state.streaming[state.current] = true;
@@ -1104,13 +1270,14 @@ function switchView(name) {
   $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.view === name));
   if (name === 'device') renderDevice();
   if (name === 'sessions') renderSessions();
+  if (typeof updatePendingTip === 'function') updatePendingTip();
 }
 
 function renderDevice() {
   const conn = $('#conn-info');
   conn.textContent = '';
   const rows = [
-    ['状态', state.connected ? '已连接（HTTPS + E2E）' : '未连接（会自动重试）'],
+    ['状态', state.connected ? '已连接（HTTPS 本地 CA + 端到端加密）' : '未连接（会自动重试）'],
     ['地址', location.host],
     ['设备名', state.deviceName || '手机'],
     ['设备 ID', state.deviceId || '（未配对）'],
@@ -1176,6 +1343,8 @@ async function transcribe(blob) {
     if (!data.ok) throw new Error(data.error || '识别失败');
     const input = $('#input');
     input.value = (input.value + ' ' + (data.text || '')).trim();
+    saveDraftLocal(state.current);
+    pushHandoff();
   } catch (e) {
     toast('语音识别失败：' + e.message);
   }
@@ -1202,6 +1371,7 @@ function toPcm16(audioBuffer, targetRate) {
 
 async function boot() {
   const params = new URLSearchParams((location.hash || '').replace(/^#/, ''));
+  const query = new URLSearchParams(location.search || '');
   if (params.get('t')) {
     const parts = String(params.get('t')).split('.');
     state.ticket = parts[0] || '';
@@ -1210,11 +1380,20 @@ async function boot() {
     state.pairName = params.get('n') || '';
     state.deviceId = '';
   }
+  // UX-14 深链：?s=<会话>&focus=approval|ask（或写在 # 参数里）
+  state.deepLink = {
+    sid: String(params.get('s') || query.get('s') || params.get('session') || query.get('session') || ''),
+    focus: String(params.get('focus') || query.get('focus') || '').toLowerCase(),
+  };
   state.deviceId = state.deviceId || (await kvGet('device_id')) || '';
   state.deviceName = (await kvGet('device_name')) || '';
   state.pinnedFp = (await kvGet('pinned_fp')) || '';
 
   $('#btn-refresh').addEventListener('click', () => refreshSessions().catch((e) => toast(e.message)));
+  const pendRefresh = $('#chat-pending-refresh');
+  if (pendRefresh) pendRefresh.addEventListener('click', () => {
+    if (state.current) openSession(state.current).catch((e) => toast(e.message));
+  });
   $('#btn-new').addEventListener('click', async () => {
     try {
       await state.link.request('POST', '/api/session/new', { title: '手机新建' });
@@ -1245,7 +1424,7 @@ async function boot() {
   });
 
   $('#btn-unpair').addEventListener('click', async () => {
-    if (!confirm('解除配对会删除本机密钥，需要重新扫码。继续？')) return;
+    if (!(await mConfirm('解除配对会删除本机密钥，需要重新扫码。继续？', { okText: '解除配对', danger: true }))) return;
     await store('kv', 'readwrite', (os) => {
       os.delete('device_id'); os.delete('pinned_fp'); os.delete('device_name');
     });
@@ -1276,6 +1455,26 @@ async function boot() {
   input.addEventListener('input', () => {
     input.style.height = 'auto';
     input.style.height = Math.min(118, input.scrollHeight) + 'px';
+    saveDraftLocal(state.current);
+    pushHandoff();
+  });
+  const handoffBtn = $('#btn-handoff');
+  if (handoffBtn) handoffBtn.addEventListener('click', async () => {
+    if (!state.link || !state.connected) { toast('尚未连接电脑，无法同步'); return; }
+    if (!state.current) { toast('请先打开一个会话'); return; }
+    saveDraftLocal(state.current);
+    handoffBtn.disabled = true;
+    const ok = await pushHandoff(true);
+    handoffBtn.disabled = false;
+    toast(ok ? '已同步到电脑：在桌面端点「在桌面继续」' : '同步失败，请检查连接后重试', 3200);
+  });
+  const netRetry = $('#net-banner-retry');
+  if (netRetry) netRetry.addEventListener('click', () => {
+    if (state.link) state.link.close();
+    if (state.reconnectTimer) { clearTimeout(state.reconnectTimer); state.reconnectTimer = 0; }
+    state.retry = 0;
+    hideNetBanner();
+    appReconnect();
   });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -1290,6 +1489,7 @@ async function boot() {
 
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && state.connected) refreshSessions().catch(() => {});
+    if (document.hidden) { saveDraftLocal(state.current); pushHandoff(true).catch(() => {}); }
   });
 
   if (!state.deviceId && !state.ticket) {
@@ -1305,7 +1505,13 @@ async function boot() {
   try {
     await connectOnce();
     await refreshSessions();
-    switchView('sessions');
+    if (state.deepLink && state.deepLink.sid) {
+      switchView('chat');
+      const ok = await gotoDeepLink(state.deepLink);
+      if (!ok) toast('未找到目标会话，可能已被删除');
+    } else {
+      switchView('sessions');
+    }
   } catch (e) {
     toast(e.message, 4000);
     switchView('device');

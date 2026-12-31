@@ -357,10 +357,22 @@ function workRenderAll(force) {
   if (typeof workAiRenderOverview === 'function') workAiRenderOverview();
   if (typeof workAiRenderFocus === 'function') workAiRenderFocus();
 }
-function workEmpty(title, sub) {
+/* 空状态统一模板（UX-12）：说明 + 下一步 CTA / 模板入口；actions: [{ label, run, primary }] */
+function workEmpty(title, sub, actions) {
   const box = workElNew('div', 'work-empty');
   box.appendChild(workElNew('div', 'work-empty-title', title));
   if (sub) box.appendChild(workElNew('div', 'work-empty-sub', sub));
+  if (Array.isArray(actions) && actions.length) {
+    const row = workElNew('div', 'work-empty-actions');
+    actions.forEach((a) => {
+      if (!a || !a.label) return;
+      const b = workElNew('button', 'work-btn small' + (a.primary ? ' primary' : ' ghost'), a.label);
+      b.type = 'button';
+      if (typeof a.run === 'function') b.onclick = a.run;
+      row.appendChild(b);
+    });
+    box.appendChild(row);
+  }
   return box;
 }
 /* ---------------- 弹窗 ---------------- */
@@ -385,12 +397,36 @@ function workOpenDialog(title, build, onOk, opts) {
   }
   workEl('work-modal').classList.remove('hidden');
   WORK.onOk = onOk;
+  // UX-11：带 draftKey 的表单弹窗自动写草稿，重新打开时询问是否恢复（带时间戳 + 摘要）
+  WORK.dialogDraft = null;
+  if (o.draftKey && window.gmDraftStore) {
+    WORK.dialogDraft = window.gmDraftStore.bind({
+      module: 'work', id: o.draftKey, root: body,
+      summary: o.draftSummary || null,
+    });
+    const handle = WORK.dialogDraft;
+    setTimeout(() => {
+      if (WORK.dialogDraft !== handle) return;
+      try { handle.checkRestore({ title: '恢复「' + title + '」的未保存草稿？' }); } catch (e) { /* 草稿恢复失败不影响填写 */ }
+    }, 30);
+  }
   const first = body.querySelector('input, textarea, select');
   if (first) setTimeout(() => first.focus(), 30);
+}
+function workDialogDraftClear() {
+  if (WORK.dialogDraft) {
+    const h = WORK.dialogDraft;
+    WORK.dialogDraft = null;
+    try { h.clear(); if (h._detach) h._detach(); } catch (e) { /* 忽略 */ }
+  }
 }
 function workCloseDialog() {
   const m = workEl('work-modal');
   if (m) m.classList.add('hidden');
+  if (WORK.dialogDraft) {
+    try { if (WORK.dialogDraft._detach) WORK.dialogDraft._detach(); } catch (e) { /* 忽略 */ }
+    WORK.dialogDraft = null;
+  }
   WORK.onOk = null;
   WORK.currentTask = null;
 }
@@ -513,7 +549,7 @@ function workBind() {
   bind('work-dialog-ok', async () => {
     if (!WORK.onOk) return;
     const ok = await WORK.onOk();
-    if (ok) workCloseDialog();
+    if (ok) { workDialogDraftClear(); workCloseDialog(); }
   });
   const modal = workEl('work-modal');
   if (modal) {

@@ -1,6 +1,9 @@
 /**
  * 手机访问管理接口。
  */
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { DATA_DIR } from "@gm/shared";
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import { loadConfig, saveConfig } from "../domain/config.ts";
@@ -9,7 +12,7 @@ import { loadSessions, slimSessions } from "../domain/sessions.ts";
 import { snapshot as sessionSnapshot } from "../domain/sessionStatus.ts";
 import { mainPort, serverToken } from "../domain/runtime.ts";
 import type { Dict } from "../domain/mobile/types.ts";
-import { DEFAULT_PORT } from "../domain/mobile/common.ts";
+import { DEFAULT_PORT, ensureDir } from "../domain/mobile/common.ts";
 import * as audit from "../domain/mobile/audit.ts";
 import * as ca from "../domain/mobile/ca.ts";
 import * as devices from "../domain/mobile/devices.ts";
@@ -165,4 +168,58 @@ route("/api/mobile/state")(async (h) => {
       fingerprint: identity.getIdentity().fingerprint, lan_ip: lan.lanIp(),
     },
   }, 200, h.req);
+});
+/* UX-21 跨端交接：手机端把「最近查看的会话 + 未发送草稿 + 待处理」同步到本机，
+   桌面端读同一份状态显示「在桌面继续」。只存交接所需的最小字段，7 天过期。 */
+const HANDOFF_FILE = join(DATA_DIR, "mobile", "handoff.json");
+const HANDOFF_TTL = 7 * 86400;
+function readHandoff(): Dict | null {
+  try {
+    if (!existsSync(HANDOFF_FILE)) return null;
+    const raw = JSON.parse(readFileSync(HANDOFF_FILE, "utf8")) as Dict;
+    if (!raw || typeof raw !== "object") return null;
+    const ts = Number(raw["updated_at"] ?? 0);
+    if (!Number.isFinite(ts) || !ts) return null;
+    if (Date.now() / 1000 - ts > HANDOFF_TTL) return null;
+    return raw;
+  } catch {
+    return null;
+  }
+}
+function writeHandoff(next: Dict | null): void {
+  try {
+    ensureDir();
+    writeFileSync(HANDOFF_FILE, JSON.stringify(next ?? {}), "utf8");
+  } catch { /* 交接写入失败不影响聊天 / 审批主流程 */ }
+}
+route("/api/mobile/handoff", ["GET", "POST"])(async (h) => {
+  let body: Dict = {};
+  try {
+    const parsed = await h.body();
+    if (parsed && typeof parsed === "object") body = parsed as Dict;
+  } catch {
+    body = {};
+  }
+  const op = String(body["op"] ?? (h.req.method === "GET" ? "get" : "set"));
+  if (op === "get") return jsonResponse({ ok: true, handoff: readHandoff() }, 200, h.req);
+  if (op === "clear") {
+    writeHandoff(null);
+    return jsonResponse({ ok: true, handoff: null }, 200, h.req);
+  }
+  const strOf = (v: unknown, max: number): string => String(v ?? "").slice(0, max);
+  const next: Dict = {
+    session_id: strOf(body["session_id"], 128).trim(),
+    session_title: strOf(body["session_title"], 200).trim() || "会话",
+    draft: strOf(body["draft"], 20000),
+    from: strOf(body["from"], 16) || "mobile",
+    pending_count: Math.max(0, Math.min(99, Math.trunc(Number(body["pending_count"] ?? 0)) || 0)),
+    pending_kind: strOf(body["pending_kind"], 32),
+    updated_at: Math.floor(Date.now() / 1000),
+  };
+  if (!next["session_id"] && !next["draft"]) {
+    const prev = readHandoff();
+    if (prev) return jsonResponse({ ok: true, handoff: prev }, 200, h.req);
+  }
+  writeHandoff(next);
+  return jsonResponse({ ok: true, handoff: next }, 200, h.req);
 });

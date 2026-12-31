@@ -219,8 +219,8 @@ async function workBackupPreflight(file) {
 async function workBackupRestore() {
   const file = WORK.backupFile;
   if (!file) { toast('请先选择并预检备份文件', 'error'); return; }
-  if (!window.confirm('恢复会用备份覆盖知识库、会话、笔记、附件、GAL 存档和任务/日程。\nknowledge / notes / uploads / saves 目录会被备份整体替换（备份里没有的文件会删除）。\n'
-    + '恢复前会自动生成一份安全备份。继续？')) return;
+  if (!(await appConfirm('恢复会用备份覆盖知识库、会话、笔记、附件、GAL 存档和任务/日程。\nknowledge / notes / uploads / saves 目录会被备份整体替换（备份里没有的文件会删除）。\n'
+    + '恢复前会自动生成一份安全备份。继续？', { okText: '恢复备份', danger: true }))) return;
   const info = workEl('backup-info');
   const restoreBtn = workEl('backup-restore');
   const setInfo = (t) => { if (info) info.textContent = t; };
@@ -357,7 +357,7 @@ async function workBackupRefreshList(box) {
     const restore = workElNew('button', 'work-btn small ghost', '恢复');
     restore.type = 'button';
     restore.onclick = async () => {
-      if (!window.confirm('用本地备份「' + it.name + '」恢复？\n会覆盖知识库、会话、笔记、附件、存档与数据库；恢复前会自动生成一份安全备份。继续？')) return;
+      if (!(await appConfirm('用本地备份「' + it.name + '」恢复？\n会覆盖知识库、会话、笔记、附件、存档与数据库；恢复前会自动生成一份安全备份。继续？', { okText: '用这份备份恢复', danger: true }))) return;
       restore.disabled = true;
       try {
         const res = await fetch('/api/backup/restore-local', {

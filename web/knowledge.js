@@ -78,10 +78,10 @@ function addSelectedToFamily() {
   scheduleKbSave();
   toast('已加入主题', 'success');
 }
-function deleteKbFamily() {
+async function deleteKbFamily() {
   const f = currentKbFamily();
   if (!f) { toast('当前没有选中主题', 'error'); return; }
-  if (!window.confirm('删除主题「' + (f.title || '') + '」？节点本身不会删除。')) return;
+  if (!(await appConfirm('删除主题「' + (f.title || '') + '」？节点本身不会删除。', { okText: '删除主题', danger: true }))) return;
   state.kbData.families = kbFamilies().filter((x) => x.id !== f.id);
   state.kbFamily = '';
   refreshKbFamilySelect();
@@ -400,7 +400,19 @@ function renderKbBindList() {
   box.innerHTML = warn + (list.length
     ? list.map((k) => '<label class="check-row"><input type="checkbox" data-kbid="' + k.id + '"' +
         (bound.includes(k.id) ? ' checked' : '') + '> ' + escapeHtml(k.name) + '</label>').join('')
-    : '<div class="hint">还没有通用知识库，点上方「新建」按钮创建一个。</div>');
+    : '<div class="hint kb-empty-hint">还没有通用知识库。 <button type="button" class="link-btn kb-empty-new">新建知识库</button>'
+      + ' <button type="button" class="link-btn kb-empty-help">使用帮助</button></div>');
+  const kbNewBtn = box.querySelector('.kb-empty-new');
+  if (kbNewBtn) kbNewBtn.onclick = () => {
+    const topNew = document.getElementById('kb-new');
+    if (topNew) topNew.click();
+    else toast('点上方「新建知识库」按钮创建第一个库');
+  };
+  const kbHelpBtn = box.querySelector('.kb-empty-help');
+  if (kbHelpBtn) kbHelpBtn.onclick = () => {
+    if (typeof window.gmOpenHelp === 'function') window.gmOpenHelp('知识库 图谱 记忆');
+    else toast('可在「设置 → 帮助」查看知识库说明');
+  };
   box.querySelectorAll('input[data-kbid]').forEach((cb) => {
     cb.onchange = async () => {
       const ids = Array.from(box.querySelectorAll('input[data-kbid]:checked')).map((x) => x.dataset.kbid);
@@ -1039,9 +1051,19 @@ function drawKbGraph() {
   const visibleNodes = memberSet ? nodesData.filter((n) => memberSet.has(n.id)) : nodesData;
   const visibleEdges = memberSet
     ? edgesData.filter((e) => memberSet.has(e.from) && memberSet.has(e.to)) : edgesData;
+  // UX-19 大图降级：超过上限只绘制连接最多的子图；减弱动效 / 低功耗设备减少物理迭代
+  const gLimit = typeof gmGraphDegradeLimit === 'function'
+    ? gmGraphDegradeLimit(visibleNodes, visibleEdges, { maxNodes: 240, keep: [state.kbSelNode].filter(Boolean) })
+    : { nodes: visibleNodes, edges: visibleEdges, hiddenNodes: 0, hiddenEdges: 0, degraded: false };
+  const drawNodes = gLimit.nodes;
+  const drawEdges = gLimit.edges;
+  const gReduce = (typeof gmGraphReduceMotion === 'function' && gmGraphReduceMotion())
+    || (typeof gmGraphLowPower === 'function' && gmGraphLowPower());
   // 已有坐标的节点足够多时，把缺坐标的节点补到邻居附近，然后整图静态渲染：
   // 不再跑物理稳定，打开更快、也不会出现「整张图先漂一下」。
-  const staticLayout = kbSeedMissingPositions(visibleNodes, visibleEdges, el.clientWidth, el.clientHeight);
+  const layoutable = kbSeedMissingPositions(drawNodes, drawEdges, el.clientWidth, el.clientHeight);
+  const allHaveXY = drawNodes.length > 0 && drawNodes.every((n) => n && typeof n.x === 'number' && typeof n.y === 'number' && isFinite(n.x) && isFinite(n.y));
+  const staticLayout = layoutable || ((gLimit.degraded || gReduce) && allHaveXY);
   // 兜底视图：图谱库缺失或渲染异常时，用列表把节点显示出来（仍可点选编辑），
   // 避免"数据写进去了但界面一片空白"。
   const fallback = (msg, isError) => {
@@ -1106,7 +1128,7 @@ function drawKbGraph() {
   const addEdges = new Set((ch && ch.edge_add) || []);
   renderKbChangeTip(addNodes, updNodes, addEdges, el);
   const th = graphTheme();
-  const nodes = visibleNodes.map((n) => {
+  const nodes = drawNodes.map((n) => {
     const baseSz = (typeof n.size === 'number' && n.size > 0) ? n.size : 16;
     const notes = Array.isArray(n.notes) ? n.notes : [];
     const noteGrow = notes.length ? Math.min(10, 10 * (1 - Math.exp(-notes.length / 8))) : 0;
@@ -1140,7 +1162,7 @@ function drawKbGraph() {
     if (px !== null && py !== null) { o.x = px; o.y = py; }
     return o;
   });
-  const edges = visibleEdges.map((e) => {
+  const edges = drawEdges.map((e) => {
     const rel = e.relation || 'related';
     const col = relationColor(rel, th);
     const dead = !!e.invalid_at;             // S2：被新结论替代的旧边，虚线 + 淡化
@@ -1162,7 +1184,7 @@ function drawKbGraph() {
   // 主题成员之间的“星座链”：只用于视觉，不写入 edges，避免污染语义关系
   const familyEdges = [];
   if (family && Array.isArray(family.members) && family.members.length > 1) {
-    const ids = family.members.filter((id) => visibleNodes.some((n) => n.id === id));
+    const ids = family.members.filter((id) => drawNodes.some((n) => n.id === id));
     for (let i = 1; i < ids.length; i++) {
       familyEdges.push({
         id: 'family_' + family.id + '_' + i, from: ids[i - 1], to: ids[i],
@@ -1176,7 +1198,13 @@ function drawKbGraph() {
     const ds = { nodes: new vis.DataSet(nodes), edges: new vis.DataSet(allEdges) };
     kbNetwork = new vis.Network(el, ds, {
     // 已有坐标的库直接静态渲染：省掉物理稳定，首帧即最终布局
-    physics: staticLayout ? { enabled: false } : kbPhysicsOptions(), interaction: { hover: true, multiselect: true },
+    physics: staticLayout ? { enabled: false } : (() => {
+      const ph = kbPhysicsOptions();
+      if (gLimit.degraded || gReduce) {
+        ph.stabilization = Object.assign({}, ph.stabilization, { iterations: 60, updateInterval: 25 });
+      }
+      return ph;
+    })(), interaction: { hover: true, multiselect: true },
     nodes: { borderWidthSelected: 4 },   // 选中的节点（含搜索命中）描边更粗
     locale: 'cn', locales: VIS_LOCALES, manipulation: {
       enabled: true, initiallyActive: false,
@@ -1188,10 +1216,10 @@ function drawKbGraph() {
         const toSel = $('#ke-to');
         if (toSel) toSel.value = data.to;
         toast('请补一句话说明这条关系的依据');
-      }, editEdge: (data, cb) => { cb(data); }, deleteEdge: (data, cb) => {
+      }, editEdge: (data, cb) => { cb(data); }, deleteEdge: async (data, cb) => {
         const ids = (data && data.edges) || [];
         if (!ids.length) { cb(null); return; }
-        if (!window.confirm('删除选中的 ' + ids.length + ' 条连线？')) { cb(null); return; }
+        if (!(await appConfirm('删除选中的 ' + ids.length + ' 条连线？', { okText: '删除 ' + ids.length + ' 条连线', danger: true }))) { cb(null); return; }
         ids.forEach((eid) => {
           state.kbData.edges = state.kbData.edges.filter((e) => e.id !== eid);
         });
@@ -1202,6 +1230,15 @@ function drawKbGraph() {
     },
   });
   kbNetwork._ds = ds;
+  if (typeof gmGraphMountSummary === 'function') {
+    gmGraphMountSummary(el, visibleNodes, visibleEdges, {
+      title: '知识图谱',
+      note: gLimit.degraded
+        ? ('节点 / 连线较多，已降级为只绘制连接最多的 ' + drawNodes.length + ' 个节点（原 ' + visibleNodes.length + ' 个）'
+          + (gReduce ? '，并减少物理迭代' : '') + '。')
+        : (gReduce ? '已按减弱动效 / 低功耗设备减少物理迭代。' : ''),
+    });
+  }
   kbNetwork.on('click', (p) => {
     const ids = (p.nodes || []).slice();
     if (ids.length > 1) {                 // 多选：进入批量模式，不显示单节点表单
@@ -1289,15 +1326,15 @@ function addKbNodeNote() {
   scheduleKbSave();
 }
 /* 有未应用的表单编辑时先确认；确认丢弃返回 true */
-function kbConfirmDiscard(msg) {
+async function kbConfirmDiscard(msg) {
   if (!kbFormDirty) return true;
-  if (!window.confirm(msg)) return false;
+  if (!(await appConfirm(msg, { okText: '丢弃修改', danger: true }))) return false;
   kbFormDirty = false;
   return true;
 }
-function showNodeForm(node) {
+async function showNodeForm(node) {
   if (node ? node.id !== state.kbSelNode : !!state.kbSelNode) {
-    if (!kbConfirmDiscard('当前节点有未应用的修改，切换后将丢失。继续？')) return;
+    if (!(await kbConfirmDiscard('当前节点有未应用的修改，切换后将丢失。继续？'))) return;
   }
   // 打开节点详情时自动收起「新增连线」面板
   kbEdgeFrom = null;
@@ -1420,8 +1457,8 @@ function renderKbLinks(node) {
     box.appendChild(b);
   });
 }
-function addKbNode(pos) {
-  if (!kbConfirmDiscard('当前节点有未应用的修改，新建节点后将丢失。继续？')) return;
+async function addKbNode(pos) {
+  if (!(await kbConfirmDiscard('当前节点有未应用的修改，新建节点后将丢失。继续？'))) return;
   const now = Date.now() / 1000;
   const n = {
     id: 'n_' + Math.random().toString(36).slice(2, 10),
@@ -1550,9 +1587,9 @@ function addKbEdge() {
   toast(replaced ? ('已替代旧陈述：' + label) : ('已添加连线：' + label + (directed ? '（单向）' : '（双向）')));
   hideEdgeForm();
 }
-function deleteKbNode() {
+async function deleteKbNode() {
   const id = state.kbSelNode;
-  if (!id || !confirm('删除这个节点？')) return;
+  if (!id || !(await appConfirm('删除这个节点？', { okText: '删除节点', danger: true }))) return;
   state.kbData.nodes = state.kbData.nodes.filter((n) => n.id !== id);
   const gone = state.kbData.edges.filter((e) => e.from === id || e.to === id).map((e) => e.id);
   state.kbData.edges = state.kbData.edges.filter((e) => e.from !== id && e.to !== id);
@@ -1574,15 +1611,13 @@ function kbClockText(ts) {
 function kbRenderSaveStatus() {
   const el = $('#kb-save-status');
   if (!el) return;
-  let text = '';
-  if (kbSaveState === 'dirty') text = '未保存';
-  else if (kbSaveState === 'saving') text = '保存中…';
-  else if (kbSaveState === 'saved') text = '已保存 ' + kbClockText(kbSavedAt);
-  else if (kbSaveState === 'error') text = '保存失败 · 重试';
-  el.textContent = text;
-  el.className = 'kb-save-status' + (kbSaveState === 'idle' ? ' hidden' : ' is-' + kbSaveState);
-  el.title = kbSaveState === 'error' ? '点击重试保存' : '';
-  el.onclick = kbSaveState === 'error' ? () => { saveKbGraph(); } : null;
+  el.className = 'kb-save-status';
+  if (kbSaveState === 'idle') { gmStatusSet(el, 'idle'); el.classList.add('hidden'); return; }
+  gmStatusSet(el, kbSaveState, {
+    at: kbSavedAt || Date.now(),
+    title: kbSaveState === 'error' ? '点击重试保存' : (kbSaveState === 'saved' ? '已保存到知识库文件' : ''),
+    retry: kbSaveState === 'error' ? () => { saveKbGraph(); } : undefined,
+  });
 }
 function kbMarkDirty() {
   kbEditGen += 1;
@@ -1654,13 +1689,13 @@ async function kbBulkTag() {
   scheduleKbSave();
   toast('已加标签');
 }
-function kbBulkMerge() {
+async function kbBulkMerge() {
   const nodes = kbBulkNodes();
   if (nodes.length < 2) { toast('至少选择两个节点', 'error'); return; }
   const target = nodes[0];
   const rest = nodes.slice(1);
-  if (!confirm('合并到「' + (target.title || '无标题') + '」？\n将并入：' + rest.map((n) => n.title || '无标题').join('、') +
-               '\n其余节点会删除，连线与备注会转到保留节点。')) return;
+  if (!(await appConfirm('合并到「' + (target.title || '无标题') + '」？\n将并入：' + rest.map((n) => n.title || '无标题').join('、') +
+               '\n其余节点会删除，连线与备注会转到保留节点。', { okText: '合并 ' + rest.length + ' 个节点', danger: true }))) return;
   const restIds = new Set(rest.map((n) => n.id));
   rest.forEach((src) => {
     (state.kbData.edges || []).forEach((e) => {
@@ -1701,10 +1736,10 @@ function kbBulkMerge() {
   showNodeForm(target);
   toast('已合并 ' + rest.length + ' 个节点');
 }
-function kbBulkDelete() {
+async function kbBulkDelete() {
   const nodes = kbBulkNodes();
   if (!nodes.length) return;
-  if (!confirm('删除选中的 ' + nodes.length + ' 个节点？相关连线也会删除。')) return;
+  if (!(await appConfirm('删除选中的 ' + nodes.length + ' 个节点？相关连线也会删除。', { okText: '删除 ' + nodes.length + ' 个节点', danger: true }))) return;
   const ids = new Set(nodes.map((n) => n.id));
   state.kbData.nodes = state.kbData.nodes.filter((n) => !ids.has(n.id));
   state.kbData.edges = (state.kbData.edges || []).filter((e) => !ids.has(e.from) && !ids.has(e.to));
@@ -2264,6 +2299,7 @@ function bindKbEvents() {
   bindKbMore();
   bindKbResizer();
   bindKbSectNav();
+  renderRelationHelp();   // init.js 首屏只调一次；脚本按需加载后在这里补齐关系说明
   bindKbDrawers();
   $('#kb-select').onchange = async (e) => {
     if (!(await flushKbSave())) {      // 先保存当前库，再切换，避免丢改动
@@ -2301,9 +2337,9 @@ function bindKbEvents() {
     el.addEventListener('change', () => { kbFormDirty = true; });
   });
   bindKbGraphSettings();
-  $('#profile-open-kb').onclick = () => {
+  $('#profile-open-kb').onclick = async () => {
     const pid = profileKbId();
-    if (closeModal() === false) return;
+    if (await closeModal() === false) return;
     openKbModal(pid || 'session');
   };
   $('#sess-ai-write').onchange = async () => {
@@ -2379,7 +2415,7 @@ function bindKbEvents() {
   $('#kb-del').onclick = async () => {
     if (state.kbCurrent === 'session') return;
     const meta = kbMeta(state.kbCurrent);
-    if (!confirm('删除知识库「' + (meta ? meta.name : '') + '」？不可恢复。')) return;
+    if (!(await appConfirm('删除知识库「' + (meta ? meta.name : '') + '」？不可恢复。', { okText: '删除知识库', danger: true }))) return;
     const r = await api('/api/kb/delete', { id: state.kbCurrent });
     if (!r.ok) { toast(r.error || '删除失败'); return; }
     state.kbs = r.kbs;

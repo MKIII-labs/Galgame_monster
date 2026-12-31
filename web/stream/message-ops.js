@@ -32,7 +32,10 @@ function rollbackConfirm(opts) {
   const o = opts || {};
   return new Promise((resolve) => {
     const modal = $('#rollback-modal');
-    if (!modal) { resolve(window.confirm(o.title || '确定回滚？')); return; }
+    if (!modal) {
+      appConfirm(o.title || '确定回滚？', { okText: '回滚', danger: true }).then((ok) => resolve(!!ok));
+      return;
+    }
     const lead = $('#rb-lead');
     const sub = $('#rb-sub');
     const list = $('#rb-files');
@@ -77,15 +80,18 @@ function rollbackConfirm(opts) {
       list.appendChild(li);
     });
     let done = false;
+    let ov = null;
     const finish = (val) => {
       if (done) return;
       done = true;
-      modal.classList.add('hidden');
       btnOk.onclick = null;
       btnCancel.onclick = null;
       btnClose.onclick = null;
       document.removeEventListener('keydown', onKey, true);
       modal.removeEventListener('click', onOverlay);
+      // UX-17：统一浮层管理器关闭（Tab 焦点陷阱 + 焦点归还触发元素 + 背景 inert）
+      if (ov && !ov.isClosed()) ov.close('api');
+      else modal.classList.add('hidden');
       resolve(val);
     };
     const onKey = (e) => {
@@ -99,6 +105,13 @@ function rollbackConfirm(opts) {
     document.addEventListener('keydown', onKey, true);
     modal.addEventListener('click', onOverlay);
     modal.classList.remove('hidden');
+    if (window.gmOverlay) {
+      ov = window.gmOverlay.open({
+        id: 'rollback-modal', root: modal, panel: modal.querySelector('.modal-card') || modal,
+        initial: btnOk, trap: true, inert: true, esc: false,
+        onClose: () => { modal.classList.add('hidden'); },
+      });
+    }
     btnOk.focus();
   });
 }

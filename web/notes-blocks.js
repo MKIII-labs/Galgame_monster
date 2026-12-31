@@ -991,14 +991,14 @@
     this.focusBlock(idx + (blocks.length - 1), true);
     this._emit();
   };
-  BlockEditor.prototype.applyInline = function (cmd) {
+  BlockEditor.prototype.applyInline = async function (cmd) {
     const body = document.activeElement && document.activeElement.closest
       ? document.activeElement.closest('.nb-body') : null;
     if (!body) return;
     const b = this._blockOf(body);
     if (b) this._snapshot(this.blocks.indexOf(b));
     if (cmd === 'wikilink') {
-      const name = (this.opts.askWikiLink ? this.opts.askWikiLink() : '') || '';
+      const name = (this.opts.askWikiLink ? await this.opts.askWikiLink() : '') || '';
       if (!name) return;
       document.execCommand('insertHTML', false,
         '<a class="wikilink" data-note="' + esc(name) + '" contenteditable="false">' + esc(name) + '</a>');
@@ -1014,7 +1014,7 @@
     this._sync(body);
     this._emit();
   };
-  BlockEditor.prototype.applyLink = function () {
+  BlockEditor.prototype.applyLink = async function () {
     const body = document.activeElement && document.activeElement.closest
       ? document.activeElement.closest('.nb-body') : null;
     if (!body) return;
@@ -1022,7 +1022,8 @@
     if (b) this._snapshot(this.blocks.indexOf(b));
     const sel = document.getSelection();
     const text = sel && sel.rangeCount ? sel.toString() : '';
-    const raw = (this.opts.askLink ? this.opts.askLink() : window.prompt('链接地址')) || '';
+    const raw = (this.opts.askLink ? await this.opts.askLink()
+      : (typeof appPrompt === 'function' ? await appPrompt('链接地址（https://…）', '') : '')) || '';
     if (!raw) return;
     let href = String(raw).trim();
     if (!/^(https?:|mailto:|#|\/|\.)/i.test(href)) href = 'https://' + href;

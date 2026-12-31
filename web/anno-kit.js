@@ -43,9 +43,9 @@
     confirmDelete(message) {
       const msg = message || '删除这条批注？';
       if (typeof global.appConfirm === 'function') {
-        return global.appConfirm(msg, { danger: true });
+        return global.appConfirm(msg, { danger: true, okText: '删除' });
       }
-      return Promise.resolve(global.confirm ? global.confirm(msg) : true);
+      return Promise.resolve(false);
     },
     copy(text, okMsg) {
       const t = String(text == null ? '' : text);

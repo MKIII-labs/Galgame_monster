@@ -170,7 +170,7 @@ function gitRenderSyncState() {
 async function gitSync(action) {
   if (!gitState.repo) return toast('当前沙箱不是 Git 仓库');
   if (!(gitState.remotes || []).length) return toast('仓库还没有配置远程：git remote add origin <url>');
-  if (action === 'pull' && !window.confirm('拉取并合并远端改动？有冲突时需要手动解决。')) return;
+  if (action === 'pull' && !(await appConfirm('拉取并合并远端改动？有冲突时需要手动解决。', { okText: '拉取并合并' }))) return;
   const ids = { fetch: 'ide-git-fetch', pull: 'ide-git-pull', push: 'ide-git-push' };
   const btn = gitEl(ids[action]);
   if (btn) btn.disabled = true;
@@ -257,7 +257,7 @@ function gitRenderHistory() {
 }
 async function gitRevert(hash) {
   if (!hash) return;
-  if (!window.confirm('撤回提交 ' + hash + '？会生成一个新的反向提交，不改写历史。')) return;
+  if (!(await appConfirm('撤回提交 ' + hash + '？会生成一个新的反向提交，不改写历史。', { okText: '撤回提交' }))) return;
   try {
     await api('/api/git/revert', { session_id: state.sessions.current, rev: hash });
   } catch (e) {
@@ -268,7 +268,7 @@ async function gitRevert(hash) {
 }
 async function gitResetTo(hash) {
   if (!hash) return;
-  if (!window.confirm('回退到 ' + hash + '？之后的提交会从当前分支移除，改动保留在工作区（soft）。')) return;
+  if (!(await appConfirm('回退到 ' + hash + '？之后的提交会从当前分支移除，改动保留在工作区（soft）。', { okText: '回退到此提交', danger: true }))) return;
   try {
     await api('/api/git/reset', {
       session_id: state.sessions.current, rev: hash, mode: 'soft',
@@ -356,7 +356,7 @@ async function gitBulk(action) {
 async function gitDiscard(paths, staged) {
   if (!paths || !paths.length) return;
   const what = staged ? '丢弃这些文件的暂存与工作区改动' : '丢弃这些文件的工作区改动';
-  if (!window.confirm(what + '（共 ' + paths.length + ' 个）？此操作不可恢复。')) return;
+  if (!(await appConfirm(what + '（共 ' + paths.length + ' 个）？此操作不可恢复。', { okText: '丢弃 ' + paths.length + ' 个文件的改动', danger: true }))) return;
   try {
     if (staged) {
       await api('/api/git/unstage', { session_id: state.sessions.current, paths: paths });
@@ -377,8 +377,8 @@ async function gitDelete(paths) {
     return row && !!row.querySelector('.st.u');
   });
   const tracked = paths.filter((p) => !untracked.includes(p));
-  if (!window.confirm('删除 ' + paths.length + ' 个文件？'
-    + '（未跟踪文件直接删除，已跟踪文件进入暂存区）')) return;
+  if (!(await appConfirm('删除 ' + paths.length + ' 个文件？'
+    + '（未跟踪文件直接删除，已跟踪文件进入暂存区）', { okText: '删除 ' + paths.length + ' 个文件', danger: true }))) return;
   try {
     if (untracked.length) {
       await api('/api/git/discard', {
@@ -395,7 +395,7 @@ async function gitDelete(paths) {
   await gitRefresh();
 }
 async function gitClean() {
-  if (!window.confirm('清理所有未跟踪文件 / 目录？此操作不可恢复。')) return;
+  if (!(await appConfirm('清理所有未跟踪文件 / 目录？此操作不可恢复。', { okText: '清理未跟踪文件', danger: true }))) return;
   try {
     const r = await api('/api/git/clean', {
       session_id: state.sessions.current, confirm: true,
@@ -467,11 +467,38 @@ async function gitGenMessage() {
     btn.textContent = label;
   }
 }
+/* UX-09：分支菜单接入统一浮层管理器（Esc 只关栈顶，关闭时同步注销句柄） */
+function gitBranchMenuShow(menu) {
+  if (!menu) return;
+  menu.classList.remove('hidden');
+  if (window.gmOverlay) {
+    if (gitBranchMenuShow._ov && !gitBranchMenuShow._ov.isClosed()) {
+      const old = gitBranchMenuShow._ov;
+      gitBranchMenuShow._ov = null;
+      old.onClose = null;
+      old.close('reopen');
+    }
+    gitBranchMenuShow._ov = window.gmOverlay.open({
+      id: 'git-branch-menu', root: menu, panel: menu, initial: 'none',
+      trap: false, inert: false, esc: true, restoreFocus: false,
+      onClose: () => { gitBranchMenuShow._ov = null; gitBranchMenuHide(menu); },
+    });
+  }
+}
+function gitBranchMenuHide(menu) {
+  if (gitBranchMenuShow._ov && !gitBranchMenuShow._ov.isClosed()) {
+    const h = gitBranchMenuShow._ov;
+    gitBranchMenuShow._ov = null;
+    h.onClose = null;
+    h.close('api');
+  }
+  if (menu) menu.classList.add('hidden');
+}
 async function gitToggleBranchMenu() {
   const menu = gitEl('ide-git-branch-menu');
   if (!menu) return;
   if (!menu.classList.contains('hidden')) {
-    menu.classList.add('hidden');
+    gitBranchMenuHide(menu);
     return;
   }
   let r;
@@ -499,7 +526,7 @@ async function gitToggleBranchMenu() {
       '<span class="n">' + escapeHtml(t.name) + '</span>' +
       '<span class="acts"><button data-bact="tag-delete" title="删除标签">删除</button></span>' + '</div>').join('') +
     '<div class="ide-git-branch-row new">' + '<button data-bact="tag-create">＋ 新建标签（当前 HEAD）</button></div>';
-  menu.classList.remove('hidden');
+  gitBranchMenuShow(menu);
   menu.querySelectorAll('[data-bact]').forEach((btn) => {
     btn.onclick = async (e) => {
       e.stopPropagation();
@@ -513,10 +540,10 @@ async function gitToggleBranchMenu() {
       } else if (act === 'switch') {
         await gitCheckout(name);
       } else if (act === 'review') {
-        menu.classList.add('hidden');
+        gitBranchMenuHide(menu);
         await gitReview({ mode: 'branch', base: name, head: 'HEAD' }, '当前分支 vs ' + name);
       } else if (act === 'delete') {
-        if (!window.confirm('删除分支 ' + name + '？')) return;
+        if (!(await appConfirm('删除分支 ' + name + '？', { okText: '删除分支', danger: true }))) return;
         await gitBranchAction('delete', { name: name });
       } else if (act === 'rename') {
         const n = await appPrompt('新的分支名', name);
@@ -528,7 +555,7 @@ async function gitToggleBranchMenu() {
         await gitTagAction('create', { name: n });
       } else if (act === 'tag-delete') {
         const t = row && row.dataset.tag;
-        if (!t || !window.confirm('删除标签 ' + t + '？')) return;
+        if (!t || !(await appConfirm('删除标签 ' + t + '？', { okText: '删除标签', danger: true }))) return;
         await gitTagAction('delete', { name: t });
       }
     };
@@ -543,7 +570,7 @@ async function gitTagAction(action, extra) {
   }
   toast(action === 'create' ? '已创建标签' : '已删除标签', 'success');
   const menu = gitEl('ide-git-branch-menu');
-  if (menu) menu.classList.add('hidden');
+  gitBranchMenuHide(menu);
   await gitToggleBranchMenu();      // 重新打开，刷新标签列表
   await gitLoadHistory();
 }
@@ -554,7 +581,7 @@ async function gitBranchAction(action, extra) {
   } catch (e) {
     // 未合并的分支：后端会拒绝；再问一次是否强制删除
     if (action === 'delete' && /没合并|not fully merged/i.test(e.message || '')) {
-      if (!window.confirm('分支还没合并，确定强制删除？')) return;
+      if (!(await appConfirm('分支还没合并，确定强制删除？', { okText: '强制删除分支', danger: true }))) return;
       try {
         await api('/api/git/branch', Object.assign({}, body, { force: true }));
       } catch (e2) {
@@ -565,7 +592,7 @@ async function gitBranchAction(action, extra) {
     }
   }
   const menu = gitEl('ide-git-branch-menu');
-  if (menu) menu.classList.add('hidden');
+  gitBranchMenuHide(menu);
   toast('已更新分支', 'success');
   await gitRefresh();
 }
@@ -577,7 +604,7 @@ async function gitCheckout(name) {
     return toast('切换分支失败：' + e.message);
   }
   const menu = gitEl('ide-git-branch-menu');
-  if (menu) menu.classList.add('hidden');
+  gitBranchMenuHide(menu);
   toast('已切换到 ' + name, 'success');
   await gitRefresh();
 }
@@ -612,7 +639,7 @@ async function gitCheckout(name) {
     const menu = gitEl('ide-git-branch-menu');
     if (!menu || menu.classList.contains('hidden')) return;
     if (e.target.closest('#ide-git-branch-menu') || e.target.closest('#ide-git-branch')) return;
-    menu.classList.add('hidden');
+    gitBranchMenuHide(menu);
   });
   const stageAll = gitEl('ide-git-stage-all');
   if (stageAll) stageAll.onclick = () => gitStageAll();

@@ -305,6 +305,17 @@ html.embed #btn-sidebar-top { display: none !important; }
 .palette-item .pi-key { margin-left: auto; flex: none; font-family: var(--mono); font-size: var(--fs-2xs); color: var(--text-dim); }
 .palette-empty { padding: 20px 12px; text-align: center; font-size: var(--fs-xs); color: var(--text-dim); }
 .palette-foot { flex: none; display: flex; gap: 14px; padding: 8px 14px; border-top: 1px solid var(--border); font-size: var(--fs-2xs); color: var(--text-dim); }
+/* 命令与搜索中心（UX-02）：范围页签 / 分组标题 / 说明条 / 关键词高亮 */
+.palette-scopes { flex: none; display: flex; gap: 2px; padding: 6px 10px 0; border-bottom: 1px solid var(--border); overflow-x: auto; }
+.palette-scope { padding: 6px 10px 7px; border: 0; border-bottom: 2px solid transparent; border-radius: var(--radius-sm) var(--radius-sm) 0 0; background: transparent; color: var(--text-dim); font: inherit; font-size: var(--fs-xs); cursor: pointer; white-space: nowrap; transition: color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease); }
+.palette-scope:hover { color: var(--text); }
+.palette-scope.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: var(--fw-bold); }
+.palette-scope:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.palette-group { padding: 10px 10px 4px; font-size: var(--fs-2xs); color: var(--text-dim); letter-spacing: .02em; }
+.palette-note { display: flex; align-items: center; gap: 6px; margin: 4px 6px 8px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--bg-hover); color: var(--text-dim); font-size: var(--fs-xs); line-height: var(--lh-snug); }
+.palette-link { border: 0; background: transparent; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; padding: 0; }
+.palette-list mark { padding: 0 1px; border-radius: var(--radius-xs); background: var(--accent-soft); color: var(--accent); }
+.palette-empty { white-space: normal; line-height: var(--lh-snug); }
 /* ---------------- 输入区「能力」浮层 ----------------
    视觉层级：核心「本轮能力」一张主卡（开启项主色图标 + 强调条 + 浅底），
    次要「执行策略」默认折叠只露摘要，辅助「输入优化」降为底部动作条；
@@ -938,6 +949,30 @@ html.electron #modal { top: 0; bottom: 0; height: auto; padding-top: var(--topba
   font-variant-numeric: tabular-nums; pointer-events: none;
 }
 .notify-badge.hidden { display: none; }
+/* 待处理入口：顶栏独立按钮 + 数量徽标（颜色区分于通知未读） */
+.pending-btn { position: relative; }
+.pending-btn .ic { width: 17px; height: 17px; }
+.pending-btn.has-pending { color: var(--accent); }
+.pending-badge { background: var(--danger); color: var(--on-danger); }
+.pending-badge.hidden { display: none; }
+/* 双区切换：待处理 / 通知 */
+.nc-zones { flex: none; display: flex; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--border-subtle); }
+.nc-zone { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 10px; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text-dim); font: inherit; font-size: var(--fs-xs); cursor: pointer; transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.nc-zone:hover { background: var(--bg-hover); color: var(--text); }
+.nc-zone.active { background: var(--bg-active); color: var(--text); font-weight: var(--fw-bold); }
+.nc-zone:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.nc-zone-count { min-width: 18px; padding: 0 5px; border-radius: var(--radius-pill); background: var(--accent); color: var(--on-accent); font-size: var(--fs-2xs); line-height: 1.5; text-align: center; font-variant-numeric: tabular-nums; }
+.nc-zone-count.zero { background: var(--bg-hover); color: var(--text-dim); }
+.nc-pending { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.nc-notify-zone { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.nc-pending.hidden, .nc-notify-zone.hidden { display: none; }
+.nc-pending-list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px; }
+.nc-pending-item { cursor: default; }
+.nc-pending-item.active { background: var(--accent-soft); }
+.nc-pending-item .nc-item-body { -webkit-line-clamp: 1; }
+.nc-go { flex: none; align-self: center; padding: 4px 10px; border: 1px solid var(--accent); border-radius: var(--radius-sm); background: var(--accent); color: var(--on-accent); font: inherit; font-size: var(--fs-2xs); cursor: pointer; }
+.nc-go:hover { filter: brightness(1.06); }
+.nc-go:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .notify-center {
   position: fixed; top: calc(var(--topbar-h) + 8px); right: 16px;
   width: min(380px, calc(100vw - 24px)); max-height: min(72vh, 560px);
@@ -1001,6 +1036,11 @@ html.electron #modal { top: 0; bottom: 0; height: auto; padding-top: var(--topba
 .nc-item:hover .nc-item-del, .nc-item:focus-within .nc-item-del { opacity: 1; }
 .nc-item-del:hover { background: var(--bg-hover); color: var(--danger); }
 .nc-item-del:focus-visible { opacity: 1; outline: 2px solid var(--accent); outline-offset: -2px; }
+/* 系统错误项的重试按钮：始终可见（错误提示不能被藏起来） */
+.nc-item-retry { flex: none; align-self: center; padding: 2px 8px; border: 1px solid var(--border); border-radius: var(--radius-xs); background: transparent; color: var(--text-dim); font: inherit; font-size: var(--fs-2xs); cursor: pointer; transition: border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.nc-item-retry:hover { border-color: var(--border-strong); color: var(--text); }
+.nc-item-retry:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.nc-item.is-system .nc-item-ic.error { color: var(--danger); }
 .nc-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 34px 16px; color: var(--text-dim); font-size: var(--fs-xs); text-align: center; }
 .nc-empty .ic { width: 22px; height: 22px; opacity: .55; }
 .nc-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 14px; background: var(--bg-side); border-top: 1px solid var(--border-subtle); }

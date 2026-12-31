@@ -178,6 +178,8 @@ function renderAttach() {
       if (im.url) {
         const thumb = document.createElement('img');
         thumb.className = 'attach-thumb';
+        thumb.loading = 'lazy';
+        thumb.decoding = 'async';
         thumb.src = im.url;
         thumb.alt = '待发送图片 ' + (i + 1);
         thumb.title = '点击查看大图';

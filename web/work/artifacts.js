@@ -15,7 +15,11 @@ function workRenderArtifacts() {
   const badge = workEl('work-artifact-count');
   if (badge) badge.textContent = String(WORK.artifacts.length);
   if (!WORK.artifacts.length) {
-    box.appendChild(workEmpty('还没有产物', WORK.showWorking ? '任务写出的文件会出现在这里' : '点「显示临时文件」可查看工作区临时文件'));
+    box.appendChild(workEmpty('还没有产物',
+      WORK.showWorking ? '任务写出的文件会出现在这里' : '点「显示临时文件」可查看工作区临时文件', [
+        { label: '新建任务', primary: true, run: () => { if (typeof workOpenTaskDialog === 'function') workOpenTaskDialog(); } },
+        { label: '刷新清单', run: () => { if (typeof workLoad === 'function') workLoad(true); } },
+      ]));
     return;
   }
   // 按任务分组：同一个任务产出的文件放在一起，先看交付物再看是谁做的
@@ -88,7 +92,7 @@ async function workRevealArtifact(id) {
   }
 }
 async function workDeleteArtifact(id, name) {
-  if (!window.confirm('从产物栏移除「' + name + '」？\n只会删掉记录，磁盘上的文件不会动。')) return;
+  if (!(await appConfirm('从产物栏移除「' + name + '」？\n只会删掉记录，磁盘上的文件不会动。', { okText: '移除产物记录', danger: true }))) return;
   try {
     const r = await api('/api/work/artifacts', { op: 'delete', id });
     if (!r.ok) throw new Error(r.error || '移除失败');
@@ -134,6 +138,8 @@ async function workPreviewArtifact(id) {
     if (p.kind === 'image') {
       const img = document.createElement('img');
       img.className = 'work-preview-img';
+      img.loading = 'lazy';
+      img.decoding = 'async';
       img.src = p.data_url;
       img.alt = (r.artifact && r.artifact.name) || '产物';
       body.appendChild(img);

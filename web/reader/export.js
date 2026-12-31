@@ -27,7 +27,7 @@
       const st = exportStat();
       if (mode !== 'md') {
         if (!st.done) { toast('还没有译文：先点「译全文」或「译本页」', 'error'); return; }
-        if (st.missing && !window.confirm('还有 ' + st.missing + ' 段没有译文，导出时会保留原文。继续导出？')) return;
+        if (st.missing && !(await appConfirm('还有 ' + st.missing + ' 段没有译文，导出时会保留原文。继续导出？', { okText: '继续导出' }))) return;
       }
       const root = rootEl();
       const btns = root ? Array.from(root.querySelectorAll('[data-exp]')) : [];

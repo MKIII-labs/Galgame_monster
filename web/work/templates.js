@@ -28,7 +28,7 @@ async function workOpenTemplatesDialog() {
       const del = workElNew('button', 'work-icon-btn', '✕');
       del.title = '删除模板';
       del.onclick = async () => {
-        if (!window.confirm('删除模板「' + tpl.name + '」？')) return;
+        if (!(await appConfirm('删除模板「' + tpl.name + '」？', { okText: '删除模板', danger: true }))) return;
         try {
           await api('/api/work/templates', { op: 'delete', id: tpl.id });
           workCloseDialog();

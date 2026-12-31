@@ -233,7 +233,13 @@ function ideTermToggle(force) {
       setTimeout(() => {
         if (ideTermState) { ideTermFit(ideTermState); ideTermState.term.focus(); }
       }, 40);
-    }).catch((e) => ideTermHint('xterm.js 加载失败：' + ((e && e.message) || e)));
+    }).catch((e) => {
+      const msg = 'xterm.js 加载失败：' + ((e && e.message) || e);
+      ideTermHint(msg);
+      if (typeof toast === 'function') {
+        toast(msg, 'error', { action: { label: '重试', run: () => { ideTermToggle(true); } } });
+      }
+    });
     return;
   }
   ideTermEnsure();
@@ -251,7 +257,13 @@ function ideTermNew() {
     ideTermStartInst(st, false);
   };
   if (typeof window.Terminal !== 'function' && typeof window.gmLoadGroup === 'function') {
-    window.gmLoadGroup('xterm').then(doNew).catch((e) => ideTermHint('xterm.js 加载失败：' + ((e && e.message) || e)));
+    window.gmLoadGroup('xterm').then(doNew).catch((e) => {
+      const msg = 'xterm.js 加载失败：' + ((e && e.message) || e);
+      ideTermHint(msg);
+      if (typeof toast === 'function') {
+        toast(msg, 'error', { action: { label: '重试', run: () => { ideTermNew(); } } });
+      }
+    });
     return;
   }
   doNew();

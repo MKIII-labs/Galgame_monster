@@ -167,6 +167,44 @@
     syncFromText();
     msg(isNew ? '新建：保存后不能与其他代理重名' : '');
     render();
+    AG.draftBase = { id: el('agents-id').value, text: el('agents-text').value };
+    setTimeout(() => { agtDraftCheck().catch(() => {}); }, 30);
+  }
+  /* ---------- 草稿（UX-11）：按代理 id 保存文本，重开编辑器时询问恢复 ---------- */
+  function agtDraftKey() { return 'agent:' + (AG.cur || 'new'); }
+  function agtDraftDirty() {
+    if (!AG.draftBase) return false;
+    const idEl = el('agents-id');
+    const ta = el('agents-text');
+    if (!idEl || !ta) return false;
+    return idEl.value !== AG.draftBase.id || ta.value !== AG.draftBase.text;
+  }
+  function agtDraftSchedule() {
+    if (!window.gmDraftStore) return;
+    clearTimeout(AG.draftTimer);
+    AG.draftTimer = setTimeout(() => {
+      if (!AG.draftDirty()) { window.gmDraftStore.remove('agent', agtDraftKey()); return; }
+      window.gmDraftStore.save('agent', agtDraftKey(), {
+        id: el('agents-id').value, text: el('agents-text').value,
+      });
+    }, 500);
+  }
+  async function agtDraftCheck() {
+    if (!window.gmDraftStore) return;
+    const key = agtDraftKey();
+    if (!window.gmDraftStore.load('agent', key)) return;
+    const data = await window.gmDraftStore.askRestore('agent', key, {
+      title: '恢复未保存的子代理草稿？',
+      summary: (d) => 'id：' + (d.id || '（空）') + ' ｜ 内容 ' + String(d.text || '').length + ' 字',
+    });
+    if (!data) return;
+    if (data.id != null) el('agents-id').value = data.id;
+    if (data.text != null) el('agents-text').value = data.text;
+    buildTools(toolList(el('agents-text').value));
+    buildModels();
+    syncFromText();
+    window.gmDraftStore.save('agent', key, data);
+    toast('已恢复子代理草稿；确认无误后点保存');
   }
   async function load(keep) {
     try {
@@ -206,9 +244,15 @@
         op: 'save', id, text, create: AG.isNew, old_id: AG.oldId,
       });
       if (!r.ok) throw new Error(r.error || '保存失败');
+      if (window.gmDraftStore) {
+        window.gmDraftStore.remove('agent', 'agent:' + (AG.cur || 'new'));
+        window.gmDraftStore.remove('agent', 'agent:' + id);
+      }
+      clearTimeout(AG.draftTimer);
       AG.cur = id;
       AG.oldId = id;
       AG.isNew = false;
+      AG.draftBase = { id: el('agents-id').value, text: el('agents-text').value };
       el('agents-id').readOnly = false;
       el('agents-reset').classList.remove('hidden');
       toast('子代理已保存', 'success');
@@ -222,10 +266,12 @@
   async function remove() {
     const id = (el('agents-id').value || '').trim();
     if (!id) return;
-    if (!window.confirm('删除「' + id + '」的自定义文件？内置代理会恢复默认定义。')) return;
+    if (!(await appConfirm('删除「' + id + '」的自定义文件？内置代理会恢复默认定义。', { okText: '删除自定义文件', danger: true }))) return;
     try {
       const r = await api('/api/agents', { op: 'delete', id });
       if (!r.ok) throw new Error(r.error || '删除失败');
+      if (window.gmDraftStore) window.gmDraftStore.remove('agent', 'agent:' + id);
+      AG.draftBase = null;
       el('agents-editor').classList.add('hidden');
       AG.cur = '';
       AG.oldId = '';
@@ -278,7 +324,14 @@
       };
     }
     const ta = el('agents-text');
-    if (ta) ta.oninput = syncFromText;
+    if (ta) ta.oninput = () => { syncFromText(); agtDraftSchedule(); };
+    const idInp = el('agents-id');
+    if (idInp) idInp.addEventListener('input', agtDraftSchedule);
+    window.addEventListener('beforeunload', (e) => {
+      if (!agtDraftDirty()) return;
+      e.preventDefault();
+      e.returnValue = '';
+    });
     const model = el('agents-model');
     if (model) model.onchange = () => {
       if (ta) ta.value = setField(ta.value, 'model', model.value.trim());

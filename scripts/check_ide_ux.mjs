@@ -273,13 +273,14 @@ check('审阅快捷键接入 HK_DEFS / 快捷键说明 / 命令面板',
 const previewJs = read('web/ide-preview.js');
 const paletteJs = read('web/ide-palette.js');
 const hotkeysJs = read('web/hotkeys.js');
+const modeShellJs = read('web/mode-shell.js');
 check('统一预览宿主脚本已接入（首屏或 ide 组按需加载，进入 IDE 前完成）',
   (/ide-preview\.js/.test(html)
     && html.indexOf('/static/ide-preview.js') > 0
     && html.indexOf('/static/ide-preview.js') < html.indexOf('/static/ide-core.js'))
   || (/static\/ide-preview\.js/.test(loader)
-    && /function ensureIdeGroup/.test(read('web/ide-core.js'))
-    && /gmLoadGroup\('ide'\)/.test(read('web/ide-core.js'))));
+    && /function ensureIdeGroup/.test(modeShellJs)
+    && /gmLoadGroup\('ide'\)/.test(modeShellJs)));
 check('预览状态卡 / 未保存标记 / 导出任务条节点齐全',
   /id="ide-preview-state"/.test(html) && /id="ide-md-state"/.test(html)
   && /id="ide-md-dirty"/.test(html) && /id="ide-pv-task"/.test(html));
@@ -312,8 +313,8 @@ check('P3 新模块已接入（首屏或 ide 组按需加载，进入 IDE 前完
     && html.indexOf('/static/ide-tree.js') > html.indexOf('/static/ide-core.js'))
   || (/static\/ide-workspace\.js/.test(loader) && /static\/ide-tree\.js/.test(loader)
     && /static\/ide-search\.js/.test(loader) && /static\/ide-tabs\.js/.test(loader)
-    && /function ensureIdeGroup/.test(read('web/ide-core.js'))
-    && /gmLoadGroup\('ide'\)/.test(read('web/ide-core.js'))))
+    && /function ensureIdeGroup/.test(modeShellJs)
+    && /gmLoadGroup\('ide'\)/.test(modeShellJs)))
   && /GMIDE\.tree =/.test(treeJs) && /GMIDE\.search =/.test(searchJs) && /GMIDE\.tabs =/.test(tabsJs)
   && /K\.workspace =/.test(workspaceJs));
 check('TreeView：键盘菜单键 / 失败重试 / 空态新建 / ARIA treeitem 与旧实现已从 core 删除',
@@ -361,8 +362,9 @@ const tasksJs = read('web/ide-tasks.js');
 const readerJs = read('web/reader.js');
 const coreJsP4 = read('web/ide-core.js');
 check('统一后台任务模块已接入并在 core 之前加载；状态栏任务条节点与样式齐全',
-  /ide-tasks\.js/.test(html)
-  && html.indexOf('/static/ide-tasks.js') < html.indexOf('/static/ide-core.js')
+  ((/ide-tasks\.js/.test(html) && html.indexOf('/static/ide-tasks.js') < html.indexOf('/static/ide-core.js'))
+    || (/static\/ide-tasks\.js/.test(loader) && loader.indexOf('/static/ide-tasks.js') > 0
+      && loader.indexOf('/static/ide-tasks.js') < loader.indexOf('/static/ide-core.js')))
   && /id="ide-status-tasks"/.test(html)
   && /GMIDE\.tasks =|K\.tasks =/.test(tasksJs)
   && /function start\(|function finish\(|function run\(/.test(tasksJs)
@@ -433,7 +435,9 @@ const taskMetricsJs = read('scripts/ide_task_metrics.mjs');
 const metricsJs = read('scripts/ide_metrics.mjs');
 const parityJs = read('scripts/ide_parity.mjs');
 check('P6 T1：页面本地任务事件探针上线（无网络上报）并接入核心/命令/搜索/终端/审阅/调色板',
-  /ide-probe\.js/.test(html) && html.indexOf('/static/ide-probe.js') < html.indexOf('/static/ide-core.js')
+  ((/ide-probe\.js/.test(html) && html.indexOf('/static/ide-probe.js') < html.indexOf('/static/ide-core.js'))
+    || (/static\/ide-probe\.js/.test(loader) && loader.indexOf('/static/ide-probe.js') > 0
+      && loader.indexOf('/static/ide-probe.js') < loader.indexOf('/static/ide-core.js')))
   && /window\.__ideTaskMetrics\s*=\s*K\.probe/.test(probeJs)
   && /startTask|endTask/.test(probeJs) && /function summary\(/.test(probeJs)
   && !/fetch\s*\(/.test(probeJs) && !/XMLHttpRequest/.test(probeJs)
@@ -514,7 +518,8 @@ check('Phase 2 审阅：Monaco DiffEditor / ReviewStore v2 / 服务端 hunk 持�
   && /gm\.ide\.review\.v2/.test(uxReviewStore) && /subscribe:/.test(uxReviewStore) && /migrateV1/.test(uxReviewStore)
   && /\/api\/changes\/settle/.test(uxReviewStore) && /\/api\/changes\/hunks/.test(uxReviewStore)
   && /\/api\/changes\/ack-expired/.test(uxReviewStore) && /settleBatch/.test(uxReviewStore)
-  && /ide-review-store\.js[\s\S]*ide-diff-viewer\.js[\s\S]*ide-review\.js/.test(uxIndexHtml)
+  && (/ide-review-store\.js[\s\S]*ide-diff-viewer\.js[\s\S]*ide-review\.js/.test(uxIndexHtml)
+    || /ide-review-store\.js[\s\S]*ide-diff-viewer\.js[\s\S]*ide-review\.js/.test(loader))
   && /id="ide-diff-tools"/.test(uxIndexHtml) && /\.diff-tools\b/.test(uxCss)
   && /rcShowDiffDocument/.test(uxReviewJs) && /rcRenderDiffTools/.test(uxReviewJs) && /subscribeReviewStoreRefresh/.test(uxReviewJs)
   && /reviewFlags\(\)/.test(uxChangesApiTs) && /GM_DIFF_VIEWER_V2/.test(uxReviewServiceTs) && /GM_REVIEW_STORE_V2/.test(uxReviewServiceTs)

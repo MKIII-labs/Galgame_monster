@@ -162,7 +162,7 @@ async function mobileConfirm(pairId, ok) {
   }
 }
 async function mobileRevoke(deviceId) {
-  if (!confirm('吊销后这台手机需要重新配对，继续？')) return;
+  if (!(await appConfirm('吊销后这台手机需要重新配对，继续？', { okText: '吊销设备', danger: true }))) return;
   try {
     const r = await api('/api/mobile/revoke', { device_id: deviceId });
     mobileRenderDevices(r.devices || []);
@@ -171,7 +171,7 @@ async function mobileRevoke(deviceId) {
   }
 }
 async function mobileRevokeAll() {
-  if (!confirm('吊销全部手机设备？已连接的手机将立即断开。')) return;
+  if (!(await appConfirm('吊销全部手机设备？已连接的手机将立即断开。', { okText: '吊销全部设备', danger: true }))) return;
   try {
     const r = await api('/api/mobile/revoke-all', {});
     mobileRenderDevices(r.devices || []);
@@ -180,7 +180,7 @@ async function mobileRevokeAll() {
   }
 }
 async function mobileResetIdentity() {
-  if (!confirm('重置桌面身份会同时吊销全部设备，并关闭手机访问。继续？')) return;
+  if (!(await appConfirm('重置桌面身份会同时吊销全部设备，并关闭手机访问。继续？', { okText: '重置桌面身份', danger: true }))) return;
   try {
     const st = await api('/api/mobile/reset', {});
     mobileRenderStatus(st);
@@ -214,13 +214,20 @@ async function mobileFirewall() {
 /* 由 auto.js 的常驻事件通道调用：手机上发起配对时，桌面直接弹确认。 */
 function showMobilePairPrompt(obj) {
   if (!obj || !obj.pair_id) return;
-  const ok = confirm('手机「' + (obj.name || '手机') + '」请求配对\n\n'
-    + '校验码：' + (obj.sas || '------') + '\n\n与手机屏幕上显示的一致就点「确定」允许；否则点「取消」。');
-  api('/api/mobile/pair/confirm', { pair_id: obj.pair_id, ok: !!ok })
-    .then(() => loadMobileStatus())
+  appConfirm('手机「' + (obj.name || '手机') + '」请求配对\n\n'
+    + '校验码：' + (obj.sas || '------') + '\n\n与手机屏幕上显示的一致就点「允许配对」；否则点「取消」。',
+    { title: '手机配对请求', okText: '允许配对', cancelText: '拒绝' })
+    .then((ok) => api('/api/mobile/pair/confirm', { pair_id: obj.pair_id, ok: !!ok })
+      .then(() => loadMobileStatus()))
     .catch((e) => toast(e.message));
 }
+let mobilePaneInited = false;
 function initMobilePane() {
+  // 设置面板按需挂载：手机面板在 detached 存储里时先不绑定，等挂回 DOM 再初始化
+  const pane = document.querySelector('#modal .pane[data-pane="mobile"]');
+  if (!pane) return;
+  if (mobilePaneInited) { loadMobileStatus(); return; }
+  mobilePaneInited = true;
   const on = (id, fn) => {
     const el = document.getElementById(id);
     if (el) el.addEventListener('click', fn);

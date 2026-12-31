@@ -761,6 +761,17 @@ function ssClose() {
   const bind = () => {
     const btn = document.getElementById('session-search-btn');
     if (btn) btn.addEventListener('click', () => ssOpen());
+    // 局部会话搜索底部提供「在全局搜索中继续」：带着当前关键词切到命令中心（UX-02）
+    const toGlobal = document.getElementById('ss-to-global');
+    if (toGlobal) toGlobal.addEventListener('click', () => {
+      const q = (document.getElementById('ss-input') || {}).value || '';
+      ssClose();
+      if (window.gmCommands && typeof window.gmCommands.open === 'function') {
+        window.gmCommands.open({ scope: 'session', query: q });
+      } else if (window.uiPalette) {
+        window.uiPalette.open();
+      }
+    });
   };
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', bind, { once: true });
@@ -6284,7 +6295,7 @@ function buildAskGroup(qs, qid, meta) {
       chip.className = 'ask-att' + (a.kind === 'image' ? ' ask-att-img' : '');
       chip.title = a.name;
       chip.innerHTML = (a.kind === 'image' && a.url
-        ? '<img class="ask-att-thumb" alt="" src="' + a.url + '">'
+        ? '<img class="ask-att-thumb" alt="" loading="lazy" decoding="async" src="' + a.url + '">'
         : icon('attach')) + '<span class="ask-att-name">' + escapeHtml(a.name) + '</span>';
       const x = document.createElement('button');
       x.type = 'button';

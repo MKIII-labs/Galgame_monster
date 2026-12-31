@@ -257,6 +257,15 @@ function friendlyHttpError(msg, res) {
     + (detail ? '：' + detail : '')
     + (wait ? '；' + wait : '；可稍后重试，或到「设置 → 模型接入」检查额度 / 密钥');
 }
+/* fetch 层失败判定（UX-08）：网络断开 / 服务未启动 / 连接被拒。
+   主动取消与超时不在这里算（它们是调用方行为 / 单接口慢，不代表服务离线）。 */
+function _gmIsNetError(e) {
+  if (!e) return false;
+  if (e.name === 'AbortError') return false;
+  if (e instanceof TypeError) return true;
+  return /failed to fetch|load failed|networkerror|network request failed|fetch failed|err_connection|econnrefused/i
+    .test(String(e.message || ''));
+}
 /* 把 HTTP 失败翻译成「能看懂 + 知道去哪儿检查」的文案。
    全站的失败提示都从 api() 出去，所以引导性文案在这里统一加，而不是让每个调用点各自拼。 */
 async function api(path, body, opts) {
@@ -292,6 +301,10 @@ async function api(path, body, opts) {
       method, headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: method === 'GET' ? undefined : JSON.stringify(body || {}), signal: signal,
     });
+    // 只要拿到 HTTP 响应（哪怕是 4xx / 5xx）就说明本机服务可达，离线横幅自动收起
+    if (window.gmNetStatus && typeof window.gmNetStatus.reportSuccess === 'function') {
+      try { window.gmNetStatus.reportSuccess(); } catch (e2) { /* 状态提示失败不影响请求 */ }
+    }
     if (res.ok) {
       const data = await res.json();
       if (devLog) devLog(path, method, res.status, devNow() - devT0);
@@ -334,19 +347,27 @@ async function api(path, body, opts) {
       if (caller && caller.aborted) throw e;          // 调用方主动取消
       throw new Error('请求超时：服务端 ' + Math.round(timeout / 1000) + ' 秒内没有响应');
     }
+    // fetch 层失败（网络中断 / 本机服务未启动 / 连接被拒）：交给离线横幅并自动重连
+    if (_gmIsNetError(e) && window.gmNetStatus && typeof window.gmNetStatus.reportFailure === 'function') {
+      try { window.gmNetStatus.reportFailure(e); } catch (e2) { /* 状态提示失败不影响报错 */ }
+    }
     throw e;
   } finally {
     if (timer) clearTimeout(timer);
   }
 }
 /* ---------------- Toast：底部堆叠 ----------------
-   以前是单例 div：第二条提示直接把第一条顶掉，连点「复制」也只闪一下。
-   现在最多同时 3 条；同一句 2.6s 内只累加计数（×2 / ×3），点一下即可关掉。 */
+   最多同时 3 条；同一句短时间内只累加计数（×2 / ×3），点一下即可关掉。
+   UX-05：悬停 / 键盘聚焦 / 页面不可见时暂停倒计时；恢复后按剩余时间继续；
+   底部有剩余时间进度条；带「撤销」语义的操作至少停留 9 秒且聚焦不消失；
+   错误同时记入通知中心的「系统」筛选，避免 8 秒后无处回看。 */
 const TOAST_MAX = 3;
 // 应用内轻提示停留时长：1.8 秒读不完一句长文案，放到 5 秒（点击可提前关闭）
 const TOAST_MS = 5000;
 const TOAST_MS_OK = 2400;      // 成功提示（已复制等）扫一眼就够，别长时间挡住视线
-const _toastRecs = new Map();          // key -> { el, n, timer, key }
+const TOAST_MS_ACTION = 8000;  // 带操作按钮（重试 / 撤销等）给足阅读与点击时间
+const TOAST_MS_UNDO = 9000;    // 可撤销提示：留出反悔窗口
+const _toastRecs = new Map();          // key -> { el, n, timer, key, ... }
 function _toastStack() {
   let s = $('#toast-stack');
   if (!s) {
@@ -359,9 +380,53 @@ function _toastStack() {
   }
   return s;
 }
-function _dismissToast(rec) {
-  if (!rec || !rec.el) return;
+function _toastUserPaused(rec) {
+  return !!(rec && (rec.hover || rec.focus));
+}
+function _toastPause(rec) {
+  if (!rec || rec.timer === 0) return;
   clearTimeout(rec.timer);
+  rec.timer = 0;
+  rec.remain = Math.max(0, (rec.due || Date.now()) - Date.now());
+  if (rec.el) rec.el.classList.add('paused');
+}
+function _toastResume(rec) {
+  if (!rec || rec.closed || rec.timer !== 0) return;
+  if (rec.remain <= 0) { _dismissToast(rec); return; }
+  rec.due = Date.now() + rec.remain;
+  rec.timer = setTimeout(() => _dismissToast(rec), rec.remain);
+  if (rec.el) rec.el.classList.remove('paused');
+}
+/* 按「悬停 / 聚焦 / 页面可见性」统一决定该暂停还是继续 */
+function _toastSyncPause(rec) {
+  if (!rec || rec.closed) return;
+  const hidden = typeof document !== 'undefined' && document.hidden;
+  if (_toastUserPaused(rec) || hidden) _toastPause(rec);
+  else _toastResume(rec);
+}
+function _toastRestart(rec, ms) {
+  if (!rec) return;
+  if (rec.timer) clearTimeout(rec.timer);
+  rec.timer = 0;
+  rec.remain = ms;
+  const bar = rec.el && rec.el.querySelector('.toast-progress i');
+  if (bar) {
+    bar.style.animation = 'none';
+    void bar.offsetWidth;
+    bar.style.animation = '';
+    bar.style.animationDuration = ms + 'ms';
+  }
+  if (_toastUserPaused(rec) || (typeof document !== 'undefined' && document.hidden)) {
+    if (rec.el) rec.el.classList.add('paused');
+    return;
+  }
+  _toastResume(rec);
+}
+function _dismissToast(rec) {
+  if (!rec || !rec.el || rec.closed) return;
+  rec.closed = true;
+  clearTimeout(rec.timer);
+  rec.timer = 0;
   if (_toastRecs.get(rec.key) === rec) _toastRecs.delete(rec.key);
   const el = rec.el;
   if (el.classList.contains('leaving')) return;
@@ -369,14 +434,23 @@ function _dismissToast(rec) {
   el.classList.add('leaving');
   setTimeout(() => el.remove(), 220);
 }
+if (typeof document !== 'undefined') {
+  // 页面隐藏（切到别的应用 / 最小化）时暂停全部 Toast，回来再按剩余时间继续
+  document.addEventListener('visibilitychange', () => {
+    _toastRecs.forEach((rec) => _toastSyncPause(rec));
+  });
+}
 function toast(msg, type, opts) {
   const text = String(msg == null ? '' : msg);
   if (!text) return;
   const o = (opts && typeof opts === 'object') ? opts : {};
-  const act = (o.action && o.action.label && typeof o.action.run === 'function') ? o.action : null;
+  let act = (o.action && o.action.label && typeof o.action.run === 'function') ? o.action : null;
+  if (!act && typeof o.onUndo === 'function') act = { label: String(o.undoLabel || '撤销'), run: o.onUndo };
+  const undo = !!o.undo || !!o.onUndo;
   const kind = (type === 'success' || type === 'ok') ? 'ok'
              : ((type === 'error' || type === 'err') ? 'err' : '');
-  const duration = Number(o.duration) || (act ? 8000 : (kind === 'ok' ? TOAST_MS_OK : TOAST_MS));
+  const duration = Number(o.duration) || (act ? (undo ? TOAST_MS_UNDO : TOAST_MS_ACTION)
+    : (kind === 'ok' ? TOAST_MS_OK : TOAST_MS));
   const key = kind + '|' + (act ? String(act.label) : '') + '|' + text;
   const stack = _toastStack();
   const prev = _toastRecs.get(key);
@@ -384,8 +458,7 @@ function toast(msg, type, opts) {
     prev.n += 1;                       // 去重：同一句只累加次数，不再刷屏
     const c = prev.el.querySelector('.toast-count');
     if (c) { c.textContent = '×' + prev.n; c.hidden = false; }
-    clearTimeout(prev.timer);
-    prev.timer = setTimeout(() => _dismissToast(prev), duration);
+    _toastRestart(prev, duration);
     return;
   }
   // 超出上限：先送走最旧的一条（正在退场的不计入）
@@ -396,7 +469,7 @@ function toast(msg, type, opts) {
     else break;
   }
   const el = document.createElement('div');
-  el.className = 'toast-item' + (kind ? ' ' + kind : '');
+  el.className = 'toast-item' + (kind ? ' ' + kind : '') + (undo ? ' is-undo' : '');
   const msgEl = document.createElement('span');
   msgEl.className = 'toast-msg';
   msgEl.textContent = text;
@@ -406,13 +479,13 @@ function toast(msg, type, opts) {
   cnt.hidden = true;
   el.appendChild(msgEl);
   el.appendChild(cnt);
-  const rec = { el, n: 1, timer: 0, key };
+  const rec = { el, n: 1, timer: 0, key, remain: duration, due: 0, hover: false, focus: false, closed: false };
   el._rec = rec;
   if (act) {
     // 错误 / 提示的「下一步」动作（如重试）：独立按钮可点击、可 Tab 聚焦
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'toast-act';
+    btn.className = 'toast-act' + (undo ? ' is-undo' : '');
     btn.textContent = String(act.label);
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -422,6 +495,14 @@ function toast(msg, type, opts) {
     });
     el.appendChild(btn);
   }
+  // 剩余时间视觉提示：底部细进度条，暂停时同步停住
+  const prog = document.createElement('span');
+  prog.className = 'toast-progress';
+  prog.setAttribute('aria-hidden', 'true');
+  const bar = document.createElement('i');
+  bar.style.animationDuration = duration + 'ms';
+  prog.appendChild(bar);
+  el.appendChild(prog);
   if (kind === 'err') {
     // 错误不能只靠 polite 队列：读屏应当立刻打断；同时给键盘用户一个关闭点
     el.setAttribute('role', 'alert');
@@ -429,6 +510,15 @@ function toast(msg, type, opts) {
     el.tabIndex = 0;
     el.title = '按 Enter 或 Esc 关闭';
   }
+  // 悬停 / 聚焦暂停倒计时；带操作按钮的 Toast 在聚焦期间不会消失
+  el.addEventListener('mouseenter', () => { rec.hover = true; _toastSyncPause(rec); });
+  el.addEventListener('mouseleave', () => { rec.hover = false; _toastSyncPause(rec); });
+  el.addEventListener('focusin', () => { rec.focus = true; _toastSyncPause(rec); });
+  el.addEventListener('focusout', (e) => {
+    if (e.relatedTarget && el.contains(e.relatedTarget)) return;
+    rec.focus = false;
+    _toastSyncPause(rec);
+  });
   el.addEventListener('click', () => _dismissToast(rec));
   el.addEventListener('keydown', (e) => {
     if (kind !== 'err') return;
@@ -443,8 +533,61 @@ function toast(msg, type, opts) {
   _toastRecs.set(key, rec);
   void el.offsetWidth;                 // 强制重排，保证从隐藏态开始播入场过渡
   el.classList.add('show');
-  rec.timer = setTimeout(() => _dismissToast(rec), duration);
+  _toastResume(rec);
+  // 错误持久化：同一句会由通知中心自行合并；重试动作可在通知中心再次触发
+  if (kind === 'err' && typeof window.gmRecordSystemError === 'function') {
+    try { window.gmRecordSystemError(text, act ? { label: act.label, run: act.run } : null); } catch (e) { /* 忽略 */ }
+  }
 }
+/* ============================================================
+   gm-status：统一保存状态（保存中… / 已保存 HH:MM / 未保存 / 保存失败·点击重试）
+   ------------------------------------------------------------
+   各模块的保存状态位统一调用，样式走 .gm-status 与 .is-* 修饰类。
+   state：idle | saving | saved | dirty | error | offline | conflict
+   opts：{ text, at, title, retry }（retry 仅在 error/offline 时挂点击与键盘重试）
+   ============================================================ */
+const GM_STATUS_TEXT = {
+  idle: '', saving: '保存中…', saved: '已保存', dirty: '未保存',
+  error: '保存失败 · 点击重试', offline: '保存失败 · 点击重试', conflict: '有冲突',
+};
+function gmStatusSet(el, state, opts) {
+  if (!el) return;
+  const o = opts || {};
+  const st = state || 'idle';
+  const mapped = (st === 'offline') ? 'error' : st;
+  el.classList.add('gm-status');
+  ['idle', 'saving', 'saved', 'dirty', 'error', 'conflict', 'is-retry'].forEach((k) => {
+    el.classList.remove('is-' + k);
+  });
+  el.classList.add('is-' + mapped);
+  let text = o.text != null ? String(o.text) : (GM_STATUS_TEXT[st] || '');
+  if (st === 'saved' && o.text == null) {
+    const d = (o.at instanceof Date) ? o.at : new Date(Number.isFinite(o.at) ? o.at : Date.now());
+    const p = (n) => String(n).padStart(2, '0');
+    text = '已保存 ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  el.textContent = text;
+  if (o.title != null) el.title = String(o.title);
+  const retryable = (st === 'error' || st === 'offline' || st === 'conflict') && typeof o.retry === 'function';
+  if (retryable) {
+    el.classList.add('is-retry');
+    el.setAttribute('role', 'button');
+    el.setAttribute('tabindex', '0');
+    el.onclick = () => o.retry();
+    el.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); o.retry(); }
+    };
+  } else if (el.classList.contains('is-retry') || el.classList.contains('gm-status')) {
+    el.classList.remove('is-retry');
+    if (el.getAttribute('role') === 'button') el.removeAttribute('role');
+    if (el.getAttribute('tabindex') === '0') el.removeAttribute('tabindex');
+    el.onclick = null;
+    el.onkeydown = null;
+  }
+  if (!text) el.classList.add('hidden');
+  else el.classList.remove('hidden');
+}
+window.gmStatusSet = gmStatusSet;
 /* 一次性入场动画：先摘类、强制重排、再加回。
    同一目标连续切换两次时，不加这一步第二次不会有动画。 */
 function replayEnter(el, cls) {
@@ -642,116 +785,278 @@ function icon(name, cls) {
   return '<svg class="ic' + (cls ? ' ' + cls : '') + '"><use href="#i-' + name + '"/></svg>';
 }
 /* ============================================================
-   应用内输入框
-   Electron 不支持 window.prompt()（调用会直接抛错），所有需要
-   用户输入文本的地方统一走这里。返回 Promise<string|null>：
-   点「确定」得到原始输入，取消 / 关闭 / Esc / 点遮罩得到 null。
+   统一弹窗平台 gmDialog（UX-04）
+   ------------------------------------------------------------
+   全站确认 / 输入 / 危险操作统一走这里：
+   - 站内外观（cf-mask / cf-card）+ role=dialog / aria-modal / 标题与描述关联；
+   - 焦点陷阱：Tab 只在当前弹窗内循环；背景元素 inert，键盘 / 读屏都到不了背后；
+   - 栈式管理：Esc 只关闭最顶层；关闭后焦点归还触发元素（或新栈顶）；
+   - 危险操作默认聚焦「取消」，确认按钮由调用方给明确动词（如「删除 3 个文件」）；
+   - 窄屏自动退化为底部抽屉（.gm-dialog-mask 在媒体查询里贴底）。
+   API：
+     gmDialog.confirm(message | opts)          → Promise<boolean>
+     gmDialog.prompt(message, def, opts)       → Promise<string|null>
+     gmDialog.sheet(opts)                      → Promise<boolean>（强制底部抽屉样式）
+   opts：{ title, message/body, detail, okText, cancelText, danger, tone,
+           label, sheet, requireInput, placeholder, validate }
+   appConfirm / appPrompt 保留为兼容包装。
    ============================================================ */
-let __promptResolve = null;
-let __confirmEl = null;
-let __confirmClose = null;
-/* 站内确认框：替代原生 confirm —— 和全站弹窗同一套外观，Enter 确定 / Esc 取消。
+const gmDialog = (function () {
+  const stack = [];
+  let inerted = [];
+  let seq = 0;
+  const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),'
+    + 'select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+  function focusables(root) {
+    return Array.from(root.querySelectorAll(FOCUSABLE)).filter((el) => el.getClientRects().length);
+  }
+  function top() { return stack.length ? stack[stack.length - 1] : null; }
+  /* 背景 inert：只保留栈顶弹窗可达；关掉后恢复原样（只清我们自己加过的）。 */
+  function syncBackground() {
+    inerted.forEach((el) => { try { el.removeAttribute('inert'); } catch (e) { /* 忽略 */ } });
+    inerted = [];
+    const cur = top();
+    if (!cur) return;
+    Array.from(document.body.children).forEach((el) => {
+      if (el === cur.mask) return;
+      if (!el.hasAttribute('inert')) {
+        el.setAttribute('inert', '');
+        inerted.push(el);
+      }
+    });
+  }
+  function focusInitial(item) {
+    try {
+      if (item.initial === 'input' && item.input) item.input.focus();
+      else if (item.initial === 'cancel') item.no.focus();
+      else item.yes.focus();
+    } catch (e) { /* 忽略 */ }
+  }
+  function normalize(a, extra) {
+    const o = (a && typeof a === 'object') ? Object.assign({}, a) : Object.assign({}, extra || {});
+    if (typeof a === 'string' || a == null) o.message = String(a == null ? '' : a);
+    if (o.body != null && o.message == null) o.message = String(o.body);
+    if (o.message == null) o.message = '';
+    return o;
+  }
+  function openDialog(o, mode) {
+    return new Promise((resolve) => {
+      const idBase = 'gm-dlg-' + (++seq);
+      const danger = !!o.danger || o.tone === 'danger';
+      const mask = document.createElement('div');
+      mask.className = 'cf-mask gm-dialog-mask' + (o.sheet ? ' is-sheet' : '');
+      mask.setAttribute('data-gm-dialog', String(seq));
+      const card = document.createElement('div');
+      card.className = 'cf-card gm-dialog' + (danger ? ' is-danger' : '') + (mode === 'prompt' ? ' is-prompt' : '');
+      card.setAttribute('role', 'dialog');
+      card.setAttribute('aria-modal', 'true');
+      if (o.title) {
+        const h = document.createElement('h3');
+        h.className = 'gm-dialog-title';
+        h.id = idBase + '-title';
+        h.textContent = String(o.title);
+        card.appendChild(h);
+        card.setAttribute('aria-labelledby', h.id);
+      } else {
+        card.setAttribute('aria-label', String(o.label || (danger ? '危险操作确认' : (mode === 'prompt' ? '输入' : '确认'))));
+      }
+      const text = document.createElement('div');
+      text.className = 'cf-text gm-dialog-text';
+      text.id = idBase + '-body';
+      text.textContent = String(o.message || '');
+      card.appendChild(text);
+      card.setAttribute('aria-describedby', text.id);
+      if (o.detail) {
+        const d = document.createElement('div');
+        d.className = 'gm-dialog-detail';
+        d.textContent = String(o.detail);
+        card.appendChild(d);
+      }
+      let input = null;
+      if (mode === 'prompt' || o.requireInput) {
+        input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'field-input gm-dialog-input';
+        input.autocomplete = 'off';
+        input.spellcheck = false;
+        input.setAttribute('aria-label', mode === 'prompt' ? String(o.message || '输入') : String(o.requireInputLabel || ('输入「' + o.requireInput + '」确认')));
+        if (mode === 'prompt') input.value = String(o.defaultValue == null ? '' : o.defaultValue);
+        if (o.placeholder) input.placeholder = String(o.placeholder);
+        card.appendChild(input);
+      }
+      const acts = document.createElement('div');
+      acts.className = 'cf-actions gm-dialog-actions';
+      const no = document.createElement('button');
+      no.type = 'button';
+      no.className = 'cf-no gm-dialog-cancel';
+      no.textContent = String(o.cancelText || '取消');
+      const yes = document.createElement('button');
+      yes.type = 'button';
+      yes.className = 'cf-yes gm-dialog-ok' + (danger ? ' danger' : '');
+      yes.textContent = String(o.okText || '确定');
+      acts.appendChild(no);
+      acts.appendChild(yes);
+      card.appendChild(acts);
+      mask.appendChild(card);
+      document.body.appendChild(mask);
+
+      let close;
+      const item = {
+        mask, card, input, no, yes, mode,
+        initial: (mode === 'prompt' || o.requireInput) ? 'input' : (danger ? 'cancel' : 'ok'),
+        prevFocus: document.activeElement,
+        closed: false,
+        close: (v, c) => close(v, c),
+      };
+      function syncOk() {
+        if (!o.requireInput || !input) return;
+        const need = String(o.requireInput);
+        yes.disabled = input.value.trim() !== need;
+      }
+      close = function (value, cancelled) {
+        if (item.closed) return;
+        item.closed = true;
+        const i = stack.indexOf(item);
+        if (i >= 0) stack.splice(i, 1);
+        item.mask.remove();
+        syncBackground();
+        // 弹窗关掉后若还有下层浮层打开，交给浮层管理器重新同步背景 inert（UX-09）
+        if (!top() && window.gmOverlay && typeof window.gmOverlay.sync === 'function') {
+          try { window.gmOverlay.sync(); } catch (e2) { /* 同步失败不影响关闭 */ }
+        }
+        const nxt = top();
+        if (nxt) {
+          setTimeout(() => focusInitial(nxt), 0);
+        } else if (item.prevFocus && document.contains(item.prevFocus) && typeof item.prevFocus.focus === 'function') {
+          try { item.prevFocus.focus(); } catch (e) { /* 元素可能已经不在文档里 */ }
+        }
+        if (mode === 'prompt') resolve(cancelled ? null : String(input ? input.value : ''));
+        else resolve(cancelled ? false : !!value);
+      };
+      // 连续弹同类确认时，旧的那个按「取消」收尾，避免 Promise 一直悬着
+      const prev = top();
+      if (prev && o.exclusive !== false && prev.close) prev.close(null, true);
+      stack.push(item);
+      syncBackground();
+      no.onclick = () => close(null, true);
+      yes.onclick = () => {
+        if (yes.disabled) return;
+        if (typeof o.validate === 'function') {
+          const err = o.validate(mode === 'prompt' ? String(input ? input.value : '') : true);
+          if (err) {
+            const errEl = card.querySelector('.gm-dialog-err') || document.createElement('div');
+            errEl.className = 'gm-dialog-err';
+            errEl.setAttribute('role', 'alert');
+            errEl.textContent = String(err);
+            if (!errEl.parentNode) card.insertBefore(errEl, acts);
+            if (input) input.focus();
+            return;
+          }
+        }
+        close(true, false);
+      };
+      mask.addEventListener('mousedown', (e) => { if (e.target === mask) close(null, true); });
+      if (input) {
+        input.addEventListener('input', syncOk);
+        input.addEventListener('keydown', (e) => {
+          if (isImeComposing(e)) return;
+          if (e.key === 'Enter') { e.preventDefault(); if (!yes.disabled) yes.click(); }
+        });
+        syncOk();
+      }
+      setTimeout(() => focusInitial(item), 20);
+    });
+  }
+  /* 全局键盘：Esc 只关最上层；Tab 困在当前弹窗内。注册早于业务模块，
+     用 stopImmediatePropagation 阻止下层（设置弹窗等）的 Esc 处理抢先关闭。 */
+  document.addEventListener('keydown', (e) => {
+    const cur = top();
+    if (!cur) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      cur.close(null, true);
+      return;
+    }
+    if (e.key === 'Tab') {
+      const f = focusables(cur.card);
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      if (!f.length) { e.preventDefault(); return; }
+      const first = f[0];
+      const last = f[f.length - 1];
+      const active = document.activeElement;
+      if (!cur.card.contains(active)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+      else if (e.shiftKey && active === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); }
+    }
+  }, true);
+  return {
+    confirm(a, b) { return openDialog(normalize(a, b), 'confirm'); },
+    sheet(a, b) { const o = normalize(a, b); o.sheet = true; return openDialog(o, 'confirm'); },
+    prompt(a, defaultValue, b) {
+      let o;
+      if (a && typeof a === 'object') o = normalize(a);
+      else o = normalize(a, b);
+      if (a && typeof a === 'object') { if (o.defaultValue == null && o.value != null) o.defaultValue = o.value; }
+      else if (defaultValue != null) o.defaultValue = defaultValue;
+      return openDialog(o, 'prompt');
+    },
+    isOpen() { return stack.length > 0; },
+    closeTop() { const t = top(); if (t) t.close(null, true); },
+  };
+})();
+window.gmDialog = gmDialog;
+/* 站内确认框：替代原生 confirm —— 兼容包装，统一委托给 gmDialog。
    返回 Promise<boolean>；连续调用时上一个按「取消」收尾，避免 Promise 悬着。 */
 function appConfirm(message, opts) {
-  const o = opts || {};
-  return new Promise((resolve) => {
-    if (__confirmEl && __confirmClose) { const prevClose = __confirmClose; prevClose(false); }
-    const mask = document.createElement('div');
-    mask.className = 'cf-mask';
-    const card = document.createElement('div');
-    card.className = 'cf-card';
-    card.setAttribute('role', 'dialog');
-    card.setAttribute('aria-modal', 'true');
-    const text = document.createElement('div');
-    text.className = 'cf-text';
-    text.textContent = String(message == null ? '' : message);
-    const acts = document.createElement('div');
-    acts.className = 'cf-actions';
-    const no = document.createElement('button');
-    no.type = 'button';
-    no.className = 'cf-no';
-    no.textContent = o.cancelText || '取消';
-    const yes = document.createElement('button');
-    yes.type = 'button';
-    yes.className = 'cf-yes' + (o.danger ? ' danger' : '');
-    yes.textContent = o.okText || '确定';
-    acts.appendChild(no);
-    acts.appendChild(yes);
-    card.appendChild(text);
-    card.appendChild(acts);
-    mask.appendChild(card);
-    document.body.appendChild(mask);
-    __confirmEl = mask;
-    const prevFocus = document.activeElement;
-    const done = (v) => {
-      if (__confirmEl === mask) { __confirmEl = null; __confirmClose = null; }
-      document.removeEventListener('keydown', onKey, true);
-      mask.remove();
-      if (prevFocus && prevFocus.focus) {
-        try { prevFocus.focus(); } catch (e) { /* 元素可能已经不在文档里 */ }
-      }
-      resolve(!!v);
-    };
-    __confirmClose = done;
-    const onKey = (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); }
-      else if (e.key === 'Tab') {
-        // 确认框是独立浮层（不在设置弹窗的焦点栈里）：Tab 只在本框两个按钮间循环
-        const active = document.activeElement;
-        if (!card.contains(active)) { e.preventDefault(); yes.focus(); }
-        else if (e.shiftKey && active === no) { e.preventDefault(); yes.focus(); }
-        else if (!e.shiftKey && active === yes) { e.preventDefault(); no.focus(); }
-      } else if (e.key === 'Enter' && !isImeComposing(e)) {
-        if (e.target === no) return;          // 焦点在「取消」上：交给原生 click
-        e.preventDefault();
-        done(true);
-      }
-    };
-    no.onclick = () => done(false);
-    yes.onclick = () => done(true);
-    mask.addEventListener('mousedown', (e) => { if (e.target === mask) done(false); });
-    document.addEventListener('keydown', onKey, true);
-    // 危险操作默认把焦点放在「取消」上，避免顺手按 Enter 直接删除
-    setTimeout(() => { try { (o.danger ? no : yes).focus(); } catch (e) { /* 忽略 */ } }, 20);
-  });
+  return gmDialog.confirm(message, opts);
 }
-function appPrompt(message, defaultValue) {
-  const modal = $('#input-modal');
-  const input = $('#input-dialog');
-  const label = $('#input-label');
-  if (!modal || !input) {              // 界面元素缺失时退回原生 prompt（普通浏览器可用）
-    try { return Promise.resolve(window.prompt(message, defaultValue || '')); }
-    catch (e) { return Promise.resolve(null); }
+/* 站内输入框：Electron 不支持 window.prompt()，统一委托给 gmDialog.prompt。
+   返回 Promise<string|null>：点「确定」得到原始输入，取消 / 关闭 / Esc / 点遮罩得到 null。 */
+function appPrompt(message, defaultValue, opts) {
+  return gmDialog.prompt(message, defaultValue, opts);
+}
+/* UX-17 流式输出节流朗读：独立 polite 区域，约每 2.5 秒播报最近一段正文，
+   不跟着每个 delta / 每一帧刷屏；后台标签页不播报。 */
+(function () {
+  let lastAt = 0;
+  let timer = 0;
+  let pending = '';
+  function region() {
+    if (typeof document === 'undefined') return null;
+    let el = document.getElementById('sr-stream');
+    if (!el) {
+      el = document.createElement('span');
+      el.id = 'sr-stream';
+      el.className = 'gm-sr-only';
+      el.setAttribute('role', 'status');
+      el.setAttribute('aria-live', 'polite');
+      el.setAttribute('aria-atomic', 'true');
+      document.body.appendChild(el);
+    }
+    return el;
   }
-  const show = (typeof showWithAnim === 'function')
-    ? showWithAnim : (el) => el.classList.remove('hidden');
-  const hide = (typeof hideWithAnim === 'function')
-    ? hideWithAnim : (el) => el.classList.add('hidden');
-  // 同时只保留一个输入框：上一次没关就按取消处理
-  if (__promptResolve) { const prev = __promptResolve; __promptResolve = null; prev(null); }
-  if (label) label.textContent = message || '请输入';
-  input.value = defaultValue || '';
-  return new Promise((resolve) => {
-    __promptResolve = (val) => {
-      __promptResolve = null;
-      resolve(val);
-      hide(modal);
-    };
-    const ok = () => { if (__promptResolve) __promptResolve(input.value); };
-    const cancel = () => { if (__promptResolve) __promptResolve(null); };
-    const okBtn = $('#input-ok');
-    const cancelBtn = $('#input-cancel');
-    const closeBtn = $('#input-cancel-x');
-    if (okBtn) okBtn.onclick = ok;
-    if (cancelBtn) cancelBtn.onclick = cancel;
-    if (closeBtn) closeBtn.onclick = cancel;
-    input.onkeydown = (e) => {
-      if (isImeComposing(e)) return;
-      if (e.key === 'Enter') { e.preventDefault(); ok(); }
-      else if (e.key === 'Escape') { e.preventDefault(); cancel(); }
-    };
-    modal.onclick = (e) => { if (e.target === modal) cancel(); };
-    show(modal);
-    setTimeout(() => { try { input.focus(); input.select(); } catch (e) { /* 忽略 */ } }, 30);
-  });
-}
+  function flush() {
+    timer = 0;
+    if (typeof document !== 'undefined' && document.hidden) { pending = ''; return; }
+    const el = region();
+    const text = pending;
+    pending = '';
+    if (!el || !text) return;
+    lastAt = Date.now();
+    el.textContent = '';
+    el.textContent = text;
+  }
+  window.gmAnnounceStream = function (text) {
+    const s = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!s) return;
+    const snip = s.length > 80 ? s.slice(s.length - 80) : s;
+    pending = 'AI 正在输出：' + snip;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (timer) return;
+    const wait = Math.max(400, 2500 - (Date.now() - lastAt));
+    timer = setTimeout(flush, wait);
+  };
+})();

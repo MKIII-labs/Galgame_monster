@@ -147,15 +147,58 @@ function skillSetDirty(on) {
   SKILL_STATE.dirty = !!on;
   const st = $('#skill-ed-state');
   if (st) {
-    st.textContent = SKILL_STATE.dirty ? '未保存' : '已保存';
-    st.classList.toggle('dirty', SKILL_STATE.dirty);
+    if (typeof gmStatusSet === 'function') {
+      if (SKILL_STATE.dirty) gmStatusSet(st, 'dirty');
+      else gmStatusSet(st, 'saved', { text: '已保存' });
+    } else {
+      st.textContent = SKILL_STATE.dirty ? '未保存' : '已保存';
+      st.classList.toggle('dirty', SKILL_STATE.dirty);
+    }
   }
-  if (on) skillLintNow();
+  if (on) { skillLintNow(); skillDraftSchedule(); }
+}
+/* ---------- 草稿（UX-11）：按 Skill id 保存，重开时询问恢复 ---------- */
+let _skillDraftTimer = 0;
+function skillDraftKey() { return 'skill:' + (SKILL_STATE.current || 'new'); }
+function skillDraftData() {
+  return {
+    name: $('#skill-name') ? $('#skill-name').value : '',
+    desc: $('#skill-desc') ? $('#skill-desc').value : '',
+    keys: $('#skill-keys') ? $('#skill-keys').value : '',
+    whenNot: ($('#skill-when-not') || {}).value || '',
+    body: $('#skill-body') ? $('#skill-body').value : '',
+  };
+}
+function skillDraftSchedule() {
+  if (!window.gmDraftStore) return;
+  clearTimeout(_skillDraftTimer);
+  _skillDraftTimer = setTimeout(() => {
+    if (!SKILL_STATE.dirty) return;
+    window.gmDraftStore.save('skill', skillDraftKey(), skillDraftData());
+  }, 500);
+}
+function skillDraftDrop(key) {
+  clearTimeout(_skillDraftTimer);
+  if (window.gmDraftStore) window.gmDraftStore.remove('skill', key || skillDraftKey());
+}
+async function skillDraftCheckRestore() {
+  if (!window.gmDraftStore) return;
+  const key = skillDraftKey();
+  if (!window.gmDraftStore.load('skill', key)) return;
+  const data = await window.gmDraftStore.askRestore('skill', key, {
+    title: '恢复未保存的 Skill 草稿？',
+    summary: (d) => '名称：' + (d.name || '（空）'),
+  });
+  if (!data) return;
+  skillFillEditor(data.name, data.desc, data.keys, data.whenNot, data.body, SKILL_STATE.extra);
+  skillSetDirty(true);
+  window.gmDraftStore.save('skill', key, skillDraftData());
+  toast('已恢复 Skill 草稿；记得点保存');
 }
 /* 有未保存改动时，切走 / 新建 / 删除前问一句 */
-function skillLeaveGuard(what) {
+async function skillLeaveGuard(what) {
   if (!SKILL_STATE.dirty) return true;
-  return confirm('当前 Skill 有未保存的改动，放弃并' + (what || '继续') + '？');
+  return appConfirm('当前 Skill 有未保存的改动，放弃并' + (what || '继续') + '？', { okText: '放弃改动', danger: true });
 }
 /* ---------- 校验：规则在服务端（和提示词同一份实现），这里只负责展示 ---------- */
 function skillLintNow() {
@@ -241,12 +284,12 @@ function skillRefSet(name, text) {
   if (b) b.value = text || '';
   skillRefRender();
 }
-function skillRefGuard() {
+async function skillRefGuard() {
   if (!SKILL_STATE.refDirty) return true;
-  return confirm('参考文件有未保存的改动，放弃并继续？');
+  return appConfirm('参考文件有未保存的改动，放弃并继续？', { okText: '放弃改动', danger: true });
 }
 async function skillRefOpen(name) {
-  if (!SKILL_STATE.current || !skillRefGuard()) return;
+  if (!SKILL_STATE.current || !(await skillRefGuard())) return;
   try {
     const r = await api('/api/skills', {
       op: 'read_file', id: SKILL_STATE.current, file: name,
@@ -256,9 +299,9 @@ async function skillRefOpen(name) {
     toast(e.message, 'err');
   }
 }
-function skillRefNew() {
+async function skillRefNew() {
   if (!SKILL_STATE.current) { toast('先保存 Skill，再添加参考文件', 'err'); return; }
-  if (!skillRefGuard()) return;
+  if (!(await skillRefGuard())) return;
   skillRefSet('notes.md', '');
   $('#skill-ref-name').focus();
   $('#skill-ref-name').select();
@@ -288,7 +331,7 @@ async function skillRefDel() {
   const id = SKILL_STATE.current;
   const name = ($('#skill-ref-name').value || '').trim() || SKILL_STATE.refCur;
   if (!id || !name) return;
-  if (!confirm('删除参考文件「' + name + '」？')) return;
+  if (!(await appConfirm('删除参考文件「' + name + '」？', { okText: '删除参考文件', danger: true }))) return;
   try {
     const r = await api('/api/skills', { op: 'delete_file', id: id, file: name });
     SKILL_STATE.refs = r.files || [];
@@ -329,9 +372,7 @@ async function skillImportFile(file) {
   await skillImportSend({ op: 'import', filename: file.name, data: btoa(bin) });
 }
 async function skillImportDir() {
-  const path = (typeof appPrompt === 'function')
-    ? await appPrompt('输入 Skill 文件夹的完整路径（文件夹里要有 SKILL.md）', '')
-    : window.prompt('输入 Skill 文件夹的完整路径（文件夹里要有 SKILL.md）', '');
+  const path = await appPrompt('输入 Skill 文件夹的完整路径（文件夹里要有 SKILL.md）', '');
   if (!path) return;
   await skillImportSend({ op: 'import_path', path: path });
 }
@@ -346,12 +387,13 @@ async function skillImportSend(body) {
     toast(e.message, 'err');
   }
 }
-function skillSelect(id) {
+async function skillSelect(id) {
   const it = skillById(id);
   if (!it) return;
   if (id === SKILL_STATE.current) return;      // 已选中：不要用磁盘内容冲掉未保存的编辑
-  if (!skillLeaveGuard('切换')) return;
-  if (!skillRefGuard()) return;
+  if (!(await skillLeaveGuard('切换'))) return;
+  if (!(await skillRefGuard())) return;
+  if (SKILL_STATE.dirty) skillDraftDrop();
   const parsed = skillParse(it.text);
   SKILL_STATE.current = id;
   SKILL_STATE.refs = it.files || [];
@@ -361,14 +403,16 @@ function skillSelect(id) {
   skillFillEditor(parsed.name, parsed.description, parsed.keywords, parsed.when_not, parsed.body, parsed.extra);
   skillRefSet('', '');
   skillSetDirty(false);
+  setTimeout(() => { skillDraftCheckRestore().catch(() => {}); }, 30);
 }
 function skillClearSearch() {
   SKILL_STATE.q = '';
   const se = $('#skill-search');
   if (se) se.value = '';
 }
-function skillNew() {
-  if (!skillLeaveGuard('新建') || !skillRefGuard()) return;
+async function skillNew() {
+  if (!(await skillLeaveGuard('新建')) || !(await skillRefGuard())) return;
+  if (SKILL_STATE.dirty) skillDraftDrop();
   skillClearSearch();
   SKILL_STATE.current = '';
   SKILL_STATE.refs = [];
@@ -383,6 +427,7 @@ function skillNew() {
   skillRenderLint(null);          // 新建时先不摆一堆「缺 description」
   $('#skill-name').focus();
   $('#skill-name').select();
+  setTimeout(() => { skillDraftCheckRestore().catch(() => {}); }, 30);
 }
 async function loadSkills() {
   const box = $('#skill-list');
@@ -416,10 +461,13 @@ async function skillSave() {
   });
   const creating = !SKILL_STATE.current;
   const id = creating ? skillSlug(name) : SKILL_STATE.current;
+  const draftKeyOld = skillDraftKey();
   try {
     const r = await api('/api/skills', { op: 'save', id: id, text: text, unique: creating });
     SKILL_STATE.items = r.items || [];
     SKILL_STATE.current = r.id || id;
+    skillDraftDrop(draftKeyOld);
+    if (creating) skillDraftDrop('skill:' + SKILL_STATE.current);
     skillClearSearch();          // 过滤条件可能把刚保存的条目藏起来
     skillRender();
     const saved = skillById(SKILL_STATE.current);
@@ -442,9 +490,10 @@ async function skillSave() {
 async function skillDelete() {
   const id = SKILL_STATE.current;
   if (!id) { toast('这是还没保存的新 Skill，直接改或者离开即可', 'err'); return; }
-  if (!confirm('删除 Skill「' + id + '」？目录会整个删掉，不可恢复。')) return;
+  if (!(await appConfirm('删除 Skill「' + id + '」？目录会整个删掉，不可恢复。', { okText: '删除 Skill', danger: true }))) return;
   try {
     const r = await api('/api/skills', { op: 'delete', id: id });
+    skillDraftDrop('skill:' + id);
     SKILL_STATE.items = r.items || [];
     SKILL_STATE.current = '';
     SKILL_STATE.refs = [];
@@ -540,6 +589,12 @@ function skillBind() {
       if (e.key === 'Enter') { e.preventDefault(); skillTriggerRun(); }
     });
   }
+  // 刷新 / 关窗保护：有未保存的 Skill 或参考文件时提醒（草稿已自动存，仍提示避免误关）
+  window.addEventListener('beforeunload', (e) => {
+    if (!SKILL_STATE.dirty && !SKILL_STATE.refDirty) return;
+    e.preventDefault();
+    e.returnValue = '';
+  });
   const on = (sel, fn) => {
     const el = $(sel);
     if (el) el.addEventListener('click', fn);

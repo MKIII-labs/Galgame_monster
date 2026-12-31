@@ -30,57 +30,217 @@ function addRangeCompanions() {
     };
   });
 }
-/* 数值输入就地校验：超出 min/max 时在字段下方给出提示，不再等保存时静默钳掉 */
+/* 字段级校验（UX-10）：数值范围 / URL 格式 / 模型必填联动，就地给出原因与修正建议；
+   保存前汇总全部错误并可点击定位，不再只弹一句 Toast 或静默钳值。 */
 const _fieldHints = new WeakMap();
+const SETTINGS_URL_IDS = {
+  'chat-url': '接口地址', 'vision-url': '接口地址', 'light-url': '轻量接口地址',
+  'chat-balance-url': '余额查询地址', 'vision-balance-url': '余额查询地址',
+  'search-url': '搜索接口地址', 'search-balance-url': '余额查询地址',
+};
+/* 取控件对应的标签文案：aria-label → label[for] → .set-row / 前一个 label */
+function settingsFieldLabel(input) {
+  if (!input) return '';
+  const al = input.getAttribute && input.getAttribute('aria-label');
+  if (al) return String(al).trim();
+  const scope = (input.closest && input.closest('.pane')) || document;
+  if (input.id) {
+    const l = scope.querySelector('label[for="' + input.id + '"]');
+    if (l) return String(l.textContent || '').trim();
+  }
+  const row = input.closest ? input.closest('.set-row') : null;
+  if (row) {
+    const lab = row.querySelector('.field-label');
+    if (lab) return String(lab.textContent || '').trim();
+  }
+  let p = input.previousElementSibling;
+  for (let i = 0; i < 4 && p; i += 1) {
+    if (p.matches && p.matches('label.field-label, label.check-row')) return String(p.textContent || '').trim();
+    if (p.tagName === 'LABEL') return String(p.textContent || '').trim();
+    p = p.previousElementSibling;
+  }
+  const ph = input.getAttribute && input.getAttribute('placeholder');
+  return ph ? String(ph).trim() : '';
+}
 function settingsFieldHint(input) {
   let hint = _fieldHints.get(input);
-  if (hint && hint.isConnected) return hint;
-  hint = document.createElement('span');
-  hint.className = 'field-err';
-  hint.hidden = true;
-  const host = input.closest('.range-row') || input.parentElement || input;
-  host.insertAdjacentElement('afterend', hint);
-  _fieldHints.set(input, hint);
+  if (!hint) {
+    hint = document.createElement('span');
+    hint.className = 'field-err';
+    hint.hidden = true;
+    hint.setAttribute('role', 'alert');
+    if (input.id) hint.id = 'gm-field-err-' + input.id;
+    _fieldHints.set(input, hint);
+  }
+  // 设置页会重排 / 重新包 .set-row、pane 也会 detach/attach：
+  // 每次都把提示重新挂到控件当前所在位置，避免旧位置失效（detached 时也不能新建空提示）。
+  const rangeRow = input.closest ? input.closest('.range-row') : null;
+  if (rangeRow && rangeRow.parentNode) {
+    if (hint.parentNode !== rangeRow.parentNode || hint.previousElementSibling !== rangeRow) {
+      rangeRow.insertAdjacentElement('afterend', hint);
+    }
+  } else if (input.parentNode) {
+    if (hint.parentNode !== input.parentNode || hint.previousElementSibling !== input) {
+      input.parentNode.insertBefore(hint, input.nextSibling);
+    }
+  }
   return hint;
+}
+function settingsFieldError(input, msg) {
+  const hint = settingsFieldHint(input);
+  hint.textContent = msg || '';
+  hint.hidden = !msg;
+  if (msg) {
+    input.setAttribute('aria-invalid', 'true');
+    input.classList.add('is-invalid');
+    if (hint.id) input.setAttribute('aria-describedby', hint.id);
+  } else {
+    input.removeAttribute('aria-invalid');
+    input.classList.remove('is-invalid');
+  }
+  return !msg;
+}
+function settingsUrlOk(raw) {
+  if (!raw) return true;
+  if (!/^https?:\/\/[^\s]+$/i.test(raw)) return false;
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch (e) { return false; }
 }
 function validateSettingsNumber(input) {
   if (!input || !input.matches
       || !input.matches('input[type="number"], input[type="range"]')) return true;
   const min = input.hasAttribute('min') ? Number(input.min) : null;
   const max = input.hasAttribute('max') ? Number(input.max) : null;
-  if (min === null && max === null) return true;
+  if (min === null && max === null) return settingsFieldError(input, '');
   const raw = String(input.value == null ? '' : input.value).trim();
   let msg = '';
   if (raw !== '') {                       // 留空交给默认值，不算非法输入
     const n = Number(raw);
-    if (!Number.isFinite(n)) msg = '请输入数字';
-    else if (min !== null && n < min) msg = '不能小于 ' + input.min;
-    else if (max !== null && n > max) msg = '不能大于 ' + input.max;
+    const range = (min !== null && max !== null) ? ('（范围 ' + min + '–' + max + '）') : '';
+    if (!Number.isFinite(n)) msg = '请输入数字' + range;
+    else if (min !== null && n < min) msg = '不能小于 ' + min + range;
+    else if (max !== null && n > max) msg = '不能大于 ' + max + range;
   }
-  const hint = settingsFieldHint(input);
-  hint.textContent = msg;
-  hint.hidden = !msg;
-  if (msg) input.setAttribute('aria-invalid', 'true');
-  else input.removeAttribute('aria-invalid');
-  return !msg;
+  return settingsFieldError(input, msg);
 }
-/* 保存前统一检查：有非法值就切到对应页并聚焦，不再静默纠正 */
-function validateSettingsInputs(focus) {
-  const bad = [];
+function settingsIsUrlOrModel(el) {
+  if (!el || !el.id) return false;
+  return Object.prototype.hasOwnProperty.call(SETTINGS_URL_IDS, el.id)
+    || el.id === 'chat-model' || el.id === 'vision-model';
+}
+function validateSettingsField(input) {
+  if (!input || !input.id) return true;
+  if (input.matches && input.matches('input[type="number"], input[type="range"]')) return validateSettingsNumber(input);
+  if (Object.prototype.hasOwnProperty.call(SETTINGS_URL_IDS, input.id)) {
+    const raw = String(input.value || '').trim();
+    if (!settingsUrlOk(raw)) {
+      return settingsFieldError(input, '需填写以 http:// 或 https:// 开头的有效地址（例如 https://api.openai.com/v1）');
+    }
+    return settingsFieldError(input, '');
+  }
+  if (input.id === 'chat-model' || input.id === 'vision-model') {
+    const provider = input.id.slice(0, -6);
+    const urlEl = settingsQuery('#' + provider + '-url');
+    const rawUrl = urlEl ? String(urlEl.value || '').trim() : '';
+    if (rawUrl && !String(input.value || '').trim()) {
+      return settingsFieldError(input, '已填接口地址时，模型名不能为空（例如 deepseek-chat / gpt-4o）');
+    }
+    return settingsFieldError(input, '');
+  }
+  return true;
+}
+function settingsValidatableFields() {
+  const out = [];
   allSettingsPanes().forEach((pane) => {
-    pane.querySelectorAll('input[type="number"], input[type="range"]').forEach((el) => {
-      if (!validateSettingsNumber(el)) bad.push(el);
+    pane.querySelectorAll('input[type="number"], input[type="range"], input[type="text"]').forEach((el) => {
+      if (!el.id) return;
+      if (el.type === 'number' || el.type === 'range' || settingsIsUrlOrModel(el)) out.push(el);
     });
   });
+  return out;
+}
+function settingsErrorSummaryEl() {
+  let box = document.getElementById('settings-error-summary');
+  if (box && box.isConnected) return box;
+  const content = document.querySelector('#modal .settings-content');
+  if (!content) return null;
+  box = document.createElement('div');
+  box.id = 'settings-error-summary';
+  box.className = 'settings-errors hidden';
+  box.setAttribute('role', 'alert');
+  content.insertBefore(box, content.firstChild);
+  return box;
+}
+function renderSettingsErrorSummary(bad) {
+  const box = settingsErrorSummaryEl();
+  if (!box) return;
+  const list = Array.isArray(bad) ? bad : [];
+  if (!list.length) {
+    box.classList.add('hidden');
+    box.innerHTML = '';
+    return;
+  }
+  box.classList.remove('hidden');
+  box.innerHTML = '<div class="settings-errors-head"><b>还有 ' + list.length + ' 项设置需要修正</b>'
+    + '<button type="button" class="gm-btn gm-ghost gm-sm" data-err-close>收起</button></div>'
+    + '<ul class="settings-errors-list">' + list.map((it, i) =>
+      '<li><button type="button" class="settings-error-jump" data-i="' + i + '">'
+      + escapeHtml(it.label || it.id || '设置项') + '：' + escapeHtml(it.msg || '填写有误')
+      + '</button></li>').join('') + '</ul>';
+  box.querySelectorAll('.settings-error-jump').forEach((b) => {
+    b.onclick = () => {
+      const it = list[Number(b.dataset.i)];
+      if (!it) return;
+      const pane = it.el && it.el.closest ? it.el.closest('.pane') : null;
+      const paneName = pane ? pane.dataset.pane : '';
+      if (paneName && typeof settingsPageOfPane === 'function' && typeof setSettingsTab === 'function') {
+        setSettingsTab(settingsPageOfPane(paneName));
+      }
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        let target = null;
+        try { target = (typeof settingsQuery === 'function') ? settingsQuery('#' + it.id) : null; } catch (e) { target = null; }
+        if (!target) target = document.getElementById(it.id);
+        if (!target) return;
+        const card = target.closest ? target.closest('.set-card') : null;
+        if (card && typeof setCardCollapsed === 'function') setCardCollapsed(card, false, true);
+        const det = target.closest ? target.closest('details') : null;
+        if (det) det.open = true;
+        try { target.scrollIntoView({ block: 'center' }); target.focus(); } catch (e) { /* 忽略 */ }
+        if (typeof flashSettingsTarget === 'function') flashSettingsTarget(target);
+      }));
+    };
+  });
+  const closeBtn = box.querySelector('[data-err-close]');
+  if (closeBtn) closeBtn.onclick = () => { box.classList.add('hidden'); };
+}
+/* 保存前统一检查：全部字段校验 → 汇总错误列表 → 切到第一处并聚焦 */
+function validateSettingsInputs(focus) {
+  const bad = [];
+  settingsValidatableFields().forEach((el) => {
+    if (!validateSettingsField(el)) {
+      const hint = settingsFieldHint(el);
+      bad.push({ el: el, id: el.id, label: settingsFieldLabel(el), msg: hint.textContent || '填写有误' });
+    }
+  });
+  validateSettingsInputs.lastBad = bad;
+  renderSettingsErrorSummary(bad);
   if (!bad.length) return true;
   if (focus) {
     const first = bad[0];
-    const pane = first.closest('.pane');
+    const pane = first.el.closest ? first.el.closest('.pane') : null;
     if (pane && typeof setSettingsTab === 'function') {
       setSettingsTab(settingsPageOfPane(pane.dataset.pane));
     }
     requestAnimationFrame(() => {
-      try { first.focus(); first.scrollIntoView({ block: 'center' }); } catch (e) { /* 忽略 */ }
+      requestAnimationFrame(() => {
+        let target = null;
+        try { target = (typeof settingsQuery === 'function') ? settingsQuery('#' + first.id) : null; } catch (e) { target = null; }
+        if (!target) target = document.getElementById(first.id) || first.el;
+        try { target.scrollIntoView({ block: 'center' }); target.focus(); } catch (e) { /* 忽略 */ }
+        if (typeof flashSettingsTarget === 'function') flashSettingsTarget(target);
+      });
     });
   }
   return false;
@@ -90,9 +250,12 @@ function validateSettingsInputs(focus) {
   if (!modal) return;
   const check = (e) => {
     const t = e.target;
-    if (t && t.matches && t.matches('input[type="number"], input[type="range"]')) {
-      validateSettingsNumber(t);
-    }
+    if (!t || !t.id || !t.matches) return;
+    if (!t.matches('input[type="number"], input[type="range"], input[type="text"]')) return;
+    if (t.type !== 'number' && t.type !== 'range' && !settingsIsUrlOrModel(t)) return;
+    validateSettingsField(t);
+    const box = document.getElementById('settings-error-summary');
+    if (box && !box.classList.contains('hidden')) validateSettingsInputs(false);
   };
   modal.addEventListener('input', check);
   modal.addEventListener('change', check);
@@ -146,7 +309,7 @@ function updateSettingsPageHead(name) {
   if (name === 'observe' && typeof loadObservePanel === 'function') loadObservePanel();
   if (name === 'mobile' && typeof loadMobileStatus === 'function') loadMobileStatus();
 }
-function openModal(opts) {
+function openModalReal(opts) {
   opts = opts || {};
   const modal = $('#modal');
   if (isOpen(modal)) { if (opts.tab) setSettingsTab(opts.tab); return; }
@@ -154,16 +317,24 @@ function openModal(opts) {
   // 首次打开先拉组再继续；加载中重复点击共用同一 promise，失败时仍走原有报错路径。
   if ((typeof buildApiPane !== 'function' || typeof buildAgentPane !== 'function')
       && typeof window.gmLoadGroup === 'function') {
-    if (!openModal._groupTried) {
-      openModal._groupTried = true;
-      openModal._groupPromise = window.gmLoadGroup('settings-panes')
-        .catch(() => { /* 忽略：加载失败仍继续打开 */ });
+    if (!openModalReal._groupTried) {
+      openModalReal._groupTried = true;
+      openModalReal._groupPromise = window.gmLoadGroup('settings-panes')
+        .catch((e) => {
+          // 加载失败不阻塞打开静态面板，但必须告知原因并允许重试（UX-08）
+          openModalReal._groupTried = false;
+          if (typeof toast === 'function') {
+            toast('设置面板加载失败：' + ((e && e.message) || e), 'error', {
+              action: { label: '重试', run: () => { try { openModalReal(opts); } catch (err) { /* 重试入口自身失败不递归 */ } } },
+            });
+          }
+        });
     }
-    if (openModal._groupPromise) {
-      const wait = openModal._groupPromise;
+    if (openModalReal._groupPromise) {
+      const wait = openModalReal._groupPromise;
       wait.then(() => {
-        if (openModal._groupPromise === wait) openModal._groupPromise = null;
-        openModal(opts);
+        if (openModalReal._groupPromise === wait) openModalReal._groupPromise = null;
+        openModalReal(opts);
       });
       return;
     }
@@ -245,8 +416,33 @@ function setSettingsTab(name) {
   });
   const show = settingsVisiblePanes(name, paneHint);
   show.forEach(attachPane);                 // 目标页的面板可能还在 detached 存储里
+  // UX-18 / UX-21：按需挂载的 pane 首次回到 DOM 后补做初始化（快捷键完整说明 / 手机访问绑定）
+  if (show.indexOf('keys') >= 0 && typeof hkRenderDoc === 'function') {
+    const docBox = document.getElementById('set-hk-doc');
+    if (docBox && !docBox.querySelector('.hk-doc-sec')) {
+      try { hkRenderDoc('#set-hk-doc'); } catch (e) { /* 忽略 */ }
+    }
+    if (!document.querySelector('#set-hk-groups .hk-tools')) {
+      try { hkRenderPanel('#set-hk-groups', '#set-hk-search'); } catch (e) { /* 忽略 */ }
+    }
+  }
+  if (show.indexOf('mobile') >= 0 && typeof initMobilePane === 'function') {
+    try { initMobilePane(); } catch (e) { /* 忽略 */ }
+  }
   // 隐藏开发者页：首次进入时才创建面板，并在每次显示时刷新数据
-  if (show.indexOf('dev') >= 0 && typeof window.gmDevOnPageShow === 'function') window.gmDevOnPageShow();
+  if (show.indexOf('dev') >= 0) {
+    if (typeof window.gmDevOnPageShow === 'function') window.gmDevOnPageShow();
+    else if (typeof window.gmLoadDev === 'function') {
+      window.gmLoadDev().then(() => {
+        if (typeof window.gmDevOnPageShow === 'function') window.gmDevOnPageShow();
+      }).catch(() => { /* 开发者页按需加载失败不影响设置其它页 */ });
+    }
+  }
+  // 系统维护页：提前按需加载开发者模块（连点版本号 7 次的入口在这一页）
+  if (show.indexOf('data') >= 0 && typeof window.gmLoadDev === 'function'
+      && typeof window.gmDevOnPageShow !== 'function') {
+    window.gmLoadDev().catch(() => { /* 忽略：仅影响隐藏开发者页 */ });
+  }
   // 子代理面板要先挂回 DOM 再加载；否则 loadAgents 找不到 #agents-list 会空列表
   if (show.indexOf('agents') >= 0 && typeof loadAgents === 'function') loadAgents();
   $$('#modal .pane').forEach((pn) => pn.classList.toggle('hidden', show.indexOf(pn.dataset.pane) < 0));
@@ -318,6 +514,10 @@ function filterSettingsNav(paneSet) {
   });
 }
 function markSearchText(text, kws) {
+  // 与命令中心共用同一套关键词高亮实现（UX-02）
+  if (window.gmSearch && typeof window.gmSearch.markKeywords === 'function') {
+    return window.gmSearch.markKeywords(text || '', kws);
+  }
   let html = escapeHtml(text || '');
   kws.forEach((k) => {
     if (!k) return;
@@ -326,17 +526,80 @@ function markSearchText(text, kws) {
   });
   return html;
 }
+/* UX-17：给设置表单控件补可访问名称（优先可见标签 → placeholder → 分组标题 → id 兜底）。
+   只在控件完全没有 aria-label / aria-labelledby / 关联 label / title 时补，不覆盖已有语义。 */
+function labelSettingsControls() {
+  allSettingsPanes().forEach((pane) => {
+    pane.querySelectorAll('input, select, textarea').forEach((ctl) => {
+      if (ctl.type === 'hidden' || ctl.getAttribute('aria-hidden') === 'true') return;
+      const has = ctl.getAttribute('aria-label') || ctl.getAttribute('aria-labelledby')
+        || (ctl.labels && ctl.labels.length) || ctl.getAttribute('title');
+      if (has) return;
+      let lab = '';
+      const wrapLabel = ctl.closest ? ctl.closest('label') : null;
+      if (wrapLabel) lab = String(wrapLabel.textContent || '').trim();
+      if (!lab) lab = settingsFieldLabel(ctl);
+      if (!lab && ctl.tagName === 'SELECT') {
+        const card = ctl.closest ? ctl.closest('.set-card, .preset-row, .range-row, .set-row') : null;
+        const head = card && card.querySelector ? card.querySelector('.set-card-head, .set-group, .field-label, h3, h4') : null;
+        if (head && head !== ctl && !head.contains(ctl)) lab = String(head.textContent || '').trim().slice(0, 40);
+      }
+      if (!lab) lab = String(ctl.getAttribute('placeholder') || '').trim();
+      if (!lab && ctl.id) lab = ctl.id.replace(/-/g, ' ');
+      if (!lab) {
+        const row = ctl.closest ? ctl.closest('label, .set-row, .range-row, .preset-row') : null;
+        if (row) lab = String(row.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+      }
+      if (lab) ctl.setAttribute('aria-label', lab.slice(0, 80));
+    });
+  });
+}
 function buildSettingsSearchIndex() {
+  labelSettingsControls();
   settingsSearchIndex = [];
   $$('#modal .settings-nav .snav-btn').forEach((b) => {
     settingsSearchIndex.push({ pane: b.dataset.tab, el: b, text: b.textContent.trim(), search: b.dataset.search || '' });
   });
   allSettingsPanes().forEach((pane) => {
-    pane.querySelectorAll('[data-search]').forEach((el) => {
+    const paneName = pane.dataset.pane || '';
+    const seen = new Set();
+    const push = (el, text, search) => {
+      if (!el || seen.has(el)) return;
+      seen.add(el);
       settingsSearchIndex.push({
-        pane: pane.dataset.pane || '', el: el,
-        text: el.textContent.trim().slice(0, 40), search: el.dataset.search || '',
+        pane: paneName, el: el,
+        text: String(text || '').trim().slice(0, 60), search: String(search || ''),
       });
+    };
+    // 1) 显式标注的同义词（原有行为：精度最高的手工索引）
+    pane.querySelectorAll('[data-search]').forEach((el) => {
+      push(el, el.textContent.trim().slice(0, 40), el.dataset.search || '');
+    });
+    // 2) 自动从字段元数据生成（UX-10）：标签 / 分组 / 复选框 + 关联控件的 id / name / placeholder / aria-label
+    pane.querySelectorAll('label.field-label, label.check-row, h4.set-group').forEach((el) => {
+      if (seen.has(el)) return;
+      const ctl = el.querySelector ? el.querySelector('input, select, textarea') : null;
+      const meta = [];
+      if (ctl) {
+        if (ctl.id) meta.push(ctl.id.replace(/-/g, ' '));
+        if (ctl.name) meta.push(ctl.name);
+        if (ctl.placeholder) meta.push(ctl.placeholder);
+        const al = ctl.getAttribute('aria-label');
+        if (al) meta.push(al);
+        if (ctl.dataset && ctl.dataset.search) meta.push(ctl.dataset.search);
+      }
+      push(el, el.textContent.trim().slice(0, 60), meta.join(' '));
+    });
+    // 3) 未被上面覆盖的独立控件：用标签 / aria-label / placeholder / id 兜底一条
+    pane.querySelectorAll('input[id], select[id], textarea[id]').forEach((ctl) => {
+      if (seen.has(ctl)) return;
+      const lab = settingsFieldLabel(ctl);
+      const ph = ctl.placeholder || '';
+      const al = ctl.getAttribute('aria-label') || '';
+      if (!lab && !ph && !al) return;
+      const text = lab || al || ph || ctl.id;
+      const search = [ctl.id.replace(/-/g, ' '), ctl.name || '', ph, al].join(' ');
+      push(ctl, text, search);
     });
   });
 }
@@ -530,7 +793,11 @@ function setupSettingsSearch() {
       window.gmLoadGroup('work').then(() => {
         if (typeof workOpenBackupDialog === 'function') workOpenBackupDialog();
         else toast('备份与恢复在工作台里');
-      }).catch(() => toast('备份与恢复在工作台里'));
+      }).catch((e) => {
+        toast('备份与恢复加载失败：' + ((e && e.message) || e), 'error', {
+          action: { label: '重试', run: () => { if (backup) backup.click(); } },
+        });
+      });
       return;
     }
     toast('备份与恢复在工作台里');
@@ -551,9 +818,10 @@ function setupSettingsSearch() {
         toast('会话存储已经很干净');
         return;
       }
-      const ok = window.confirm(
+      const ok = await appConfirm(
         '可压缩 ' + stats.messages + ' 条消息：' + mb(dry.before)
-        + ' → ' + mb(dry.after) + '。\n\n只会移除附件正文的重复副本 / 二进制乱码，不删消息；写回前会自动备份会话缓存目录。确定继续？');
+        + ' → ' + mb(dry.after) + '。\n\n只会移除附件正文的重复副本 / 二进制乱码，不删消息；写回前会自动备份会话缓存目录。确定继续？',
+        { okText: '压缩并写回' });
       if (!ok) { setStatus('已取消。'); return; }
       setStatus('正在压缩并写回…');
       const r = await api('/api/storage/compact', { apply: true });
@@ -630,7 +898,8 @@ function setupSettingsSearch() {
   };
   if (pruneApply) pruneApply.onclick = async () => {
     if (!pruneReady) return;
-    const ok = window.confirm('会先备份到 data/event_prune_backup/，再重写事件日志并移走孤儿目录。\n确定继续？');
+    const ok = await appConfirm('会先备份到 data/event_prune_backup/，再重写事件日志并移走孤儿目录。\n确定继续？',
+      { okText: '备份并清理', danger: true });
     if (!ok) return;
     pruneApply.disabled = true;
     setPrune('正在备份并清理…（体积大时可能要十几秒）');
@@ -711,3 +980,6 @@ function setupSettingsSearch() {
     };
   }
 }
+/* 分组加载完成后把全局 openModal 换成真实实现（settings-boot.js 的包装直接转发） */
+window.openModalReal = openModalReal;
+window.openModal = openModalReal;

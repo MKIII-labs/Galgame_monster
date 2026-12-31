@@ -591,8 +591,8 @@ function ivRenderResume(panel) {
   panel.querySelector('#iv-import-profile').onclick = ivImportProfile;
   panel.querySelector('#iv-polish').onclick = ivPolishResume;
   panel.querySelector('#iv-jd-match').onclick = ivMatchJd;
-  panel.querySelector('#iv-clear').onclick = () => {
-    if (!confirm('清空当前简历，以及分析、润色和 JD 匹配结果？（本机保存的这份内容会一并删除）')) return;
+  panel.querySelector('#iv-clear').onclick = async () => {
+    if (!(await appConfirm('清空当前简历，以及分析、润色和 JD 匹配结果？（本机保存的这份内容会一并删除）', { okText: '清空简历与结果', danger: true }))) return;
     iv.store.resume = ivDefaultStore().resume;
     iv.analysis = null;
     iv.polish = null;
@@ -663,7 +663,7 @@ async function ivImportProfile() {
   ivSaveResumeFields();
   const text = iv.store.resume.text.trim();
   if (text.length < 50) { toast('先粘贴或上传一份简历（至少 50 字）', 'error'); return; }
-  if (!confirm('把简历原文按栏目整理出来？会用整理结果填充六个栏目，原文里没有的栏目保持原样。')) return;
+  if (!(await appConfirm('把简历原文按栏目整理出来？会用整理结果填充六个栏目，原文里没有的栏目保持原样。', { okText: '按栏目整理' }))) return;
   await ivRunAction(btn, '整理中…', async () => {
     const r = await api('/api/hall/interview/resume/import', { text: text });
     const p = (r && r.profile) || {};
@@ -889,10 +889,10 @@ function ivBindReport(panel) {
   }
   const useAll = box.querySelector('#iv-use-polished');
   if (useAll) {
-    useAll.onclick = () => {
+    useAll.onclick = async () => {
       const md = ivPolishedMarkdown();
       if (!md) return;
-      if (!confirm('用改写后的全文替换当前简历？')) return;
+      if (!(await appConfirm('用改写后的全文替换当前简历？', { okText: '替换简历', danger: true }))) return;
       iv.store.resume.text = md;
       ivSaveStore();
       ivRenderPanel();
@@ -1066,8 +1066,8 @@ function ivSaveBuilderState() {
 async function ivBuilderReset() {
   const b = iv.builder;
   if (!b || !iv.overlay || iv.busy || b.guide.loading) return;
-  if (!confirm('清空本次访谈的问答和已填栏目，重新开始？'
-    + '（不影响简历正文、分析结果和面试记录）')) return;
+  if (!(await appConfirm('清空本次访谈的问答和已填栏目，重新开始？'
+    + '（不影响简历正文、分析结果和面试记录）', { okText: '清空并重新开始', danger: true }))) return;
   // 先收麦，等转写落进输入框再清，避免转写结果在重置后才写回来
   if (typeof micStopIf === 'function') {
     const stopping = micStopIf('iv-ai-answer');
@@ -1094,12 +1094,12 @@ async function ivBuilderReset() {
   if (b.mode === 'ai') ivAiGuideNext(false);
 }
 /* 撤回某条回答：和 Solo 的消息撤回一致——连同它后面的问答一起撤掉，回到这一题重答 */
-function ivWithdrawAnswer(idx) {
+async function ivWithdrawAnswer(idx) {
   const b = iv.builder;
   if (!b || !iv.overlay || b.busy || b.guide.loading) return;
   const item = b.qa[idx];
   if (!item) return;
-  if (!confirm('撤回这条回答，以及它后面的问答？\n撤回后回到这一题重新回答。')) return;
+  if (!(await appConfirm('撤回这条回答，以及它后面的问答？\n撤回后回到这一题重新回答。', { okText: '撤回回答', danger: true }))) return;
   if (typeof micStopIf === 'function') micStopIf('iv-ai-answer');
   const q = item.q || '';
   b.qa = b.qa.slice(0, idx);                       // 这条及之后都撤掉，跟 Solo 撤回一致
@@ -1882,7 +1882,7 @@ async function ivFinishInterview(manual) {
     toast('这一场没有有效作答，没有生成复盘', 'error');
     return;
   }
-  if (manual && !confirm('结束面试并生成复盘报告？已答 ' + answered.length + ' 题。')) return;
+  if (manual && !(await appConfirm('结束面试并生成复盘报告？已答 ' + answered.length + ' 题。', { okText: '结束并生成复盘' }))) return;
   ivMicStop(true);
   ivStopSpeak();
   iv.finishing = true;
@@ -2391,10 +2391,10 @@ async function ivCareerGenerate(selectedName) {
     toast('生成失败：' + (e.message || e), 'error');
   }
 }
-function ivCareerReset() {
+async function ivCareerReset() {
   const c = iv.career;
   if (!c) return;
-  if (!confirm('清空本轮盘点和规划，重新开始？')) return;
+  if (!(await appConfirm('清空本轮盘点和规划，重新开始？', { okText: '清空并重新开始', danger: true }))) return;
   c.qa = [];
   c.step = 0;
   c.current = '';
@@ -2797,8 +2797,8 @@ function ivRenderHistory(panel) {
   panel.querySelector('#iv-history-export').onclick = () => {
     ivDownload('面试记录-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(list, null, 2));
   };
-  panel.querySelector('#iv-history-clear').onclick = () => {
-    if (!confirm('清空全部复盘记录？此操作不可撤销。')) return;
+  panel.querySelector('#iv-history-clear').onclick = async () => {
+    if (!(await appConfirm('清空全部复盘记录？此操作不可撤销。', { okText: '清空复盘记录', danger: true }))) return;
     iv.store.history = [];
     ivSaveStore();
     ivRenderPanel();
@@ -2820,9 +2820,9 @@ function ivRenderHistory(panel) {
     };
   });
   panel.querySelectorAll('[data-del]').forEach((b) => {
-    b.onclick = () => {
+    b.onclick = async () => {
       const i = Number(b.dataset.del);
-      if (!confirm('删除这条记录？')) return;
+      if (!(await appConfirm('删除这条记录？', { okText: '删除记录', danger: true }))) return;
       iv.store.history.splice(i, 1);
       ivSaveStore();
       ivRenderPanel();
@@ -2899,8 +2899,8 @@ function ivOpenSettings() {
   ov.body.querySelector('#iv-set-export').onclick = () => {
     ivDownload('模拟面试数据-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(iv.store, null, 2));
   };
-  ov.body.querySelector('#iv-set-clear').onclick = () => {
-    if (!confirm('清空简历、引导问答、面试记录与设置？此操作不可撤销。')) return;
+  ov.body.querySelector('#iv-set-clear').onclick = async () => {
+    if (!(await appConfirm('清空简历、引导问答、面试记录与设置？此操作不可撤销。', { okText: '清空全部数据', danger: true }))) return;
     iv.store = ivDefaultStore();
     ivResetRuntime();
     ivSaveStore();

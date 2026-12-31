@@ -173,9 +173,9 @@ async function toggleContextMenu() {
     if (btn) btn.disabled = false;
   }
 }
-function closeModal(force) {
+async function closeModal(force) {
   if (!force && settingsChangedNow()) {
-    if (!window.confirm('有未保存的改动，关闭后将丢弃。确定关闭？')) return false;
+    if (!(await appConfirm('有未保存的改动，关闭后将丢弃。确定关闭？', { okText: '丢弃并关闭', danger: true }))) return false;
     // 主题卡是即时预览：取消关闭时回到已保存的主题，避免「取消了但界面已经变了」
     const saved = normalizeTheme((state.config && state.config.theme) || 'light');
     applyTheme(saved);
@@ -189,9 +189,10 @@ function closeModal(force) {
 }
 async function saveModal() {
   if (!settingsChangedNow()) { toast('没有需要保存的改动'); return; }
-  // 非法数值先就地标出并聚焦，不静默钳成边界值
+  // 字段级校验：非法数值 / URL 会就地标出并汇总，自动定位到第一处，不静默钳成边界值
   if (typeof validateSettingsInputs === 'function' && !validateSettingsInputs(true)) {
-    toast('有设置项超出允许范围，已在对应位置标出', 'error');
+    const n = (validateSettingsInputs.lastBad || []).length;
+    toast(n ? ('有 ' + n + ' 项设置需要修正，已定位到第一项') : '有设置项需要修正，已定位到第一项', 'error');
     return;
   }
   settingsDirty = true;
@@ -200,6 +201,8 @@ async function saveModal() {
   const saveTxt = saveBtn ? saveBtn.textContent : '';
   const restoreSaveBtn = () => { if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = saveTxt; } };
   if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = '保存中…'; }
+  const dirtyTip = $('#settings-dirty');
+  if (dirtyTip && typeof gmStatusSet === 'function') gmStatusSet(dirtyTip, 'saving');
   const collected = collectSettings();
   const cfg = collected.config;
   const profile = collected.profile;
@@ -208,6 +211,9 @@ async function saveModal() {
     await api('/api/settings', { op: 'save_all', config: cfg, profile: profile });
   } catch (e) {
     restoreSaveBtn();
+    if (dirtyTip && typeof gmStatusSet === 'function') {
+      gmStatusSet(dirtyTip, 'error', { text: '保存失败 · 点击重试', retry: () => { saveModal(); } });
+    }
     toastErr('保存', e);
     return;
   }
@@ -218,7 +224,9 @@ async function saveModal() {
   if (typeof window.gmAvatarMotionSync === 'function') window.gmAvatarMotionSync();
   draftCfg = deepCopy(cfg);
   draftProfile = deepCopy(profile);
+  settingsLastSavedAt = Date.now();
   settingsSnapshot = JSON.stringify(collectSettings());
+  if (typeof renderSettingsErrorSummary === 'function') renderSettingsErrorSummary([]);
   if (typeof clearSettingsDraft === 'function') clearSettingsDraft();
   if (typeof settingsClearPreview === 'function') settingsClearPreview();
   // 密钥被清空时，顺带关掉「联网搜索」开关
@@ -234,7 +242,7 @@ async function saveModal() {
   applyTheme(cfg.theme);
   applyVisualPrefs(cfg);
   if (typeof avaMotionSync === 'function') avaMotionSync();
-  ideApplyWhitespace();
+  if (typeof ideApplyWhitespace === 'function') ideApplyWhitespace();
   updateStatusLine();
   if (typeof syncNotifyCenterChrome === 'function') syncNotifyCenterChrome();
   updateSettingsDirty();

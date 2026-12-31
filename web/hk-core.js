@@ -39,6 +39,7 @@ function hkLabel(spec) {
   const seq = String(spec || '').trim().split(/\s+/).filter(Boolean);
   if (seq.length > 1) return seq.map(hkLabel).join(' ');
   return String(spec || '').split('+').map((p) => {
+    if (p === 'Meta') return '⌘';
     if (HK_KEY_LABEL[p]) return HK_KEY_LABEL[p];
     if (/^Key[A-Z]$/.test(p)) return p.slice(3);
     if (/^Digit\d$/.test(p)) return p.slice(5);

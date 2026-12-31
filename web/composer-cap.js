@@ -68,6 +68,7 @@
     setPressed('#btn-think', !!st.thinkEnabled);
     setPressed('#btn-search', !!st.searchEnabled && (typeof hasSearchKey === 'function' ? hasSearchKey() : true));
     setPressed('#btn-agent', capAgent().on);
+    if (window.gmComposerUx && typeof window.gmComposerUx.sync === 'function') window.gmComposerUx.sync();
   }
   function setHint(text) {
     const el = currentView === 'agent' ? detailHint : hint;
@@ -114,6 +115,15 @@
       setTimeout(() => { try { agentMore.focus(); } catch (e) { /* 忽略 */ } }, 0);
     }
   }
+  let ov = null;   // UX-09：统一浮层句柄（Esc 栈顶 / 焦点归还）
+  function hideTray() {
+    tray.classList.add('hidden');
+    btn.classList.remove('is-open');
+    btn.setAttribute('aria-expanded', 'false');
+    setView('main', { silent: true });
+    setHint('');
+    if (tray.contains(document.activeElement)) btn.focus();
+  }
   function setOpen(open) {
     if (open) {
       const wasClosed = tray.classList.contains('hidden');
@@ -130,13 +140,20 @@
         summary.classList.remove('is-feedback', 'is-error');
         sync();
       }
+      if (window.gmOverlay && !ov) {
+        ov = window.gmOverlay.open({
+          id: 'cap-tray', root: tray, panel: tray,
+          initial: () => (currentView === 'agent' ? viewAgent : viewMain),
+          trap: true, inert: false, esc: true,
+          // 详情页按 Esc 先返回主视图，主视图再关闭
+          onEsc: () => { if (currentView === 'agent') { setView('main'); return true; } return false; },
+          onClose: () => { ov = null; hideTray(); },
+        });
+      }
     } else {
-      tray.classList.add('hidden');
-      btn.classList.remove('is-open');
-      btn.setAttribute('aria-expanded', 'false');
-      setView('main', { silent: true });
-      setHint('');
-      if (tray.contains(document.activeElement)) btn.focus();
+      if (ov && !ov.isClosed()) { ov.close('api'); return; }
+      ov = null;
+      hideTray();
     }
   }
   function openSearchConfig() {

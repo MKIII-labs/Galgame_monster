@@ -428,14 +428,26 @@ function hallEnterMode() {
       ? window.gmLoadGroup('hall')
       : Promise.resolve();
     ready.then(() => {
+      if (typeof window.gmAsyncClearError === 'function') window.gmAsyncClearError('hall');
       if (!HALL_FEATURES.length) hallRenderHome();
       else hallRefreshCards();
     }).catch((e) => {
-      if (body) body.innerHTML = '';
-      const err = document.createElement('div');
-      err.className = 'hall-empty';
-      err.textContent = '功能加载失败：' + ((e && e.message) || e);
-      if (body) body.appendChild(err);
+      if (body && typeof window.gmErrorPanel === 'function') {
+        window.gmErrorPanel(body, {
+          label: '功能大厅', key: 'hall', error: e,
+          onRetry: () => {
+            if (typeof window.gmAsyncClearError === 'function') window.gmAsyncClearError('hall');
+            hallInited = false;
+            hallEnterMode();
+          },
+        });
+      } else if (body) {
+        body.innerHTML = '';
+        const err = document.createElement('div');
+        err.className = 'hall-empty';
+        err.textContent = '功能加载失败：' + ((e && e.message) || e);
+        body.appendChild(err);
+      }
     });
     return;
   }
@@ -458,7 +470,11 @@ function initHall() {
   // 预取：鼠标移到「大厅」入口就开下载；老用户（来过大厅的）在空闲时提前加载，
   // 这样点进去时卡片已经在手上，不再出现「先白一下再出卡片」。
   const warm = () => {
-    try { if (typeof window.gmLoadGroup === 'function') window.gmLoadGroup('hall'); } catch (e) { /* 忽略 */ }
+    try {
+      if (typeof window.gmLoadGroup === 'function') {
+        window.gmLoadGroup('hall').catch(() => { /* 预热失败可忽略：进入大厅时会重试并给出失败态 */ });
+      }
+    } catch (e) { /* 预热失败可忽略：进入大厅时会重试并给出失败态 */ }
   };
   document.querySelectorAll('[data-mode="hall"]').forEach((b) => {
     b.addEventListener('pointerenter', warm, { passive: true });

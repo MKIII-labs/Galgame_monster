@@ -87,14 +87,28 @@ export function refresh(sid: unknown, kind: string | null = null): void {
 }
 /** 当前所有待处理会话：{sid: kind}（顺便淘汰陈旧记录）。 */
 export function snapshot(): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const it of details()) out[it.sid] = it.kind;
+  return out;
+}
+export interface PendingDetail {
+  sid: string;
+  kind: string;
+  count: number;
+  at: number;
+  text: string;
+}
+/** 待处理明细（含摘要与登记时间，按最近活跃排序）；供「待处理」行动中心聚合。 */
+export function details(): PendingDetail[] {
   const now = Date.now() / 1000;
   for (const [sid, it] of [...PENDING.entries()]) {
     if (now - it.at > TTL) PENDING.delete(sid);
   }
-  const out: Record<string, string> = {};
+  const out: PendingDetail[] = [];
   for (const [sid, it] of PENDING) {
-    if (it.n) out[sid] = it.kind;
+    if (it.n) out.push({ sid, kind: it.kind, count: it.n, at: it.at, text: it.text });
   }
+  out.sort((a, b) => b.at - a.at);
   return out;
 }
 export function reset(): void {

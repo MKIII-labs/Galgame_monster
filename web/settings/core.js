@@ -16,6 +16,7 @@ let draftCfg = null;
 let draftProfile = null;
 let settingsSnapshot = '';
 let settingsDirty = false;
+let settingsLastSavedAt = 0;   // 最近一次保存成功的时间戳（用于 gm-status 显示「已保存 HH:MM」）
 let settingsDefaults = null;
 let settingsCurrentTab = '';
 let _dirtyTimer = null;

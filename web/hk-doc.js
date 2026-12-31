@@ -19,7 +19,8 @@
    - search  额外的搜索关键词，可选
    ============================================================ */
 const HK_DOC_GROUPS = [{
-    id: 'global', title: '全局与模式', search: '全局 模式切换 会话排序 关闭 浮层 esc 查找 渲染 源码 快捷键清单', rows: [{ def: 'global.help',
+    id: 'global', title: '全局与模式', search: '全局 模式切换 会话排序 关闭 浮层 esc 查找 渲染 源码 快捷键清单 命令中心 搜索', rows: [{ def: 'global.palette',
+        cond: '任意界面（输入框内除外）', note: '打开统一命令与搜索中心（Ctrl / ⌘ K）。' }, { def: 'global.help',
         cond: '焦点不在编辑器时（编辑器里 Ctrl+/ 归 Monaco 的行注释）', note: '输入框内只认 Ctrl / ⌘ 组合，正常打「?」不会误触。' }, { def: 'global.find',
         cond: 'Solo / IDE 模式；设置弹窗未打开；编辑器聚焦时让给编辑器内的查找' }, { def: 'global.inspector',
         cond: 'Solo / IDE 模式（大厅 / 工作台 / 插件里不显示检查器）' }, { def: 'global.render',

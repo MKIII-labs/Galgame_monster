@@ -489,8 +489,17 @@
   async function settleChanges(action) {
     const items = inspChangeItems();
     if (!items.length) return;
+    let loadErr = null;
+    if (typeof ideReviewSettleAll !== 'function' && typeof window.gmLoadGroup === 'function') {
+      try { await window.gmLoadGroup('review'); } catch (e) { loadErr = e; }
+    }
     if (typeof ideReviewSettleAll !== 'function') {
-      toastSafe('变更审阅还没加载，请刷新页面');
+      const msg = loadErr ? ('变更审阅加载失败：' + ((loadErr && loadErr.message) || loadErr)) : '变更审阅还没加载';
+      if (typeof toast === 'function') {
+        toast(msg, 'error', { action: { label: '重试', run: () => { settleChanges(action); } } });
+      } else {
+        toastSafe(msg);
+      }
       return;
     }
     await ideReviewSettleAll(action, items);
@@ -719,7 +728,22 @@
   const ctxMore = $('#insp-ctx-more');
   if (ctxMore) ctxMore.onclick = () => { if (typeof openCtxDetail === 'function') openCtxDetail(); };
   const usageMore = $('#insp-usage-more');
-  if (usageMore) usageMore.onclick = () => { if (typeof openUsage === 'function') openUsage('day7'); };
+  if (usageMore) usageMore.onclick = () => {
+    if (typeof openUsage === 'function') { openUsage('day7'); return; }
+    // 用量面板随 settings 分组按需加载（UX-01）：首次点击先拉取再打开
+    if (typeof window.gmLoadGroup === 'function') {
+      window.gmLoadGroup('settings').then(() => {
+        if (typeof window.gmBindSettingsRuntime === 'function') window.gmBindSettingsRuntime();
+        if (typeof openUsage === 'function') openUsage('day7');
+      }).catch((e) => {
+        if (typeof toast === 'function') {
+          toast('用量模块加载失败：' + ((e && e.message) || e), 'error', {
+            action: { label: '重试', run: () => { if (usageMore) usageMore.click(); } },
+          });
+        }
+      });
+    }
+  };
   const trajMore = $('#insp-traj-more');
   if (trajMore) {
     trajMore.onclick = () => {
@@ -801,7 +825,7 @@
   });
   /* ---------------- 无障碍：对话框语义 / 图标按钮名称 / 焦点陷阱 ---------------- */
   const DIALOGS = [['#modal', '设置'], ['#review-modal', '变更审阅'], ['#usage-modal', '用量统计'], ['#ctx-modal', '上下文与压缩'],
-    ['#kb-modal', '知识库'], ['#notes-modal', '笔记'], ['#input-modal', '输入'], ['#rollback-modal', '回滚确认'], ['#hk-panel', '快捷键'],
+    ['#kb-modal', '知识库'], ['#notes-modal', '笔记'], ['#rollback-modal', '回滚确认'], ['#hk-panel', '快捷键'],
     ['#work-modal', '工作台弹窗'], ['#trajectory-modal', '轨迹'], ['#session-search-modal', '搜索会话'], ['#palette', '命令面板'], ];
   DIALOGS.forEach(([sel, label]) => {
     const el = $(sel);

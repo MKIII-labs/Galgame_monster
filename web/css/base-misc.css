@@ -140,6 +140,13 @@
 .hk-chip:hover { color: var(--text); border-color: var(--border-strong); }
 .hk-chip.active { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
 .hk-only { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-xs); color: var(--text-dim); white-space: nowrap; }
+.hk-preset { height: 26px; padding: 0 6px; font: inherit; font-size: var(--fs-xs); color: var(--text); background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; }
+.hk-conflict-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 6px 10px; border: 1px solid var(--warn-line); border-radius: var(--radius-sm); background: var(--warn-soft); color: var(--warn); font-size: var(--fs-xs); line-height: var(--lh-snug); }
+.hk-quick { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-hover); }
+.hk-quick-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.hk-quick-hint { font-size: var(--fs-2xs); color: var(--text-dim); }
+.hk-quick-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 3px 0; font-size: var(--fs-sm); color: var(--text); }
+.hk-quick-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hk-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 4px; }
 .hk-sec-title { font-size: var(--fs-xs); font-weight: var(--fw-bold); color: var(--text-dim); }
 .hk-sec-reset { padding: 1px 8px; font-size: var(--fs-xs); }
@@ -293,3 +300,12 @@ summary:focus-visible,
 .share-result-path { font-size: var(--fs-2xs); color: var(--text-dim); word-break: break-all; }
 @media (max-width: 900px) { .share-body { grid-template-columns: 1fr; } .share-right { min-height: 320px; } }
 .share-head-left { display: flex; align-items: center; gap: 10px; }
+/* ---------------- 统一保存状态（gm-status） ----------------
+   保存中… / 已保存 HH:MM / 未保存 / 保存失败·点击重试，全站同一套视觉与文案 */
+.gm-status { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-xs); color: var(--text-mute); white-space: nowrap; }
+.gm-status::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .8; }
+.gm-status.is-saving { color: var(--text-dim); }
+.gm-status.is-dirty { color: var(--warn); }
+.gm-status.is-saved { color: var(--text-mute); }
+.gm-status.is-error, .gm-status.is-conflict { color: var(--danger); }
+.gm-status.is-retry { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }

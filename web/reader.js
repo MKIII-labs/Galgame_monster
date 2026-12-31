@@ -2175,10 +2175,17 @@
         fail.className = 'rd-open-fail';
         fail.innerHTML = '<div class="rd-open-fail-title">打开失败</div>'
           + '<div class="rd-open-fail-sub">' + escapeHtml(String(e.message || e)) + '</div>'
-          + '<button type="button" class="rd-btn primary rd-open-retry">重试</button>';
+          + '<div class="rd-open-fail-acts">'
+          + '<button type="button" class="rd-btn primary rd-open-retry">重试</button>'
+          + '<button type="button" class="rd-btn rd-open-help">查看相关帮助</button></div>';
         body.appendChild(fail);
         var retry = fail.querySelector('.rd-open-retry');
         if (retry) retry.onclick = function () { open(rel, opts); };
+        var helpBtn = fail.querySelector('.rd-open-help');
+        if (helpBtn) helpBtn.onclick = function () {
+          if (typeof window.gmOpenHelp === 'function') window.gmOpenHelp('阅读 PDF Word PPT 翻译');
+          else toast('可在「设置 → 帮助」查看阅读器说明');
+        };
       }
       toast('打开失败：' + (e.message || e), 'error');
     }

@@ -41,6 +41,8 @@ const webSyntax = runNode('scripts/check_web_syntax.mjs');
 add('static.web_syntax', webSyntax.status === 0, (webSyntax.stdout || webSyntax.stderr || '').trim().split('\n').pop());
 const tokens = runNode('scripts/check_ui_tokens.mjs');
 add('static.ui_tokens', tokens.status === 0, (tokens.stdout || tokens.stderr || '').trim().split('\n').pop());
+const uxGates = runNode('scripts/check_ux_gates.mjs');
+add('static.ux_gates', uxGates.status === 0, (uxGates.stdout || uxGates.stderr || '').trim().split('\n').pop());
 const hotkeys = runNode('scripts/hotkeys_test.js');
 add('static.hotkeys', hotkeys.status === 0, (hotkeys.stdout || hotkeys.stderr || '').trim().split('\n').pop());
 const taskSelf = runNode('scripts/ide_task_metrics.mjs', ['--self-test']);

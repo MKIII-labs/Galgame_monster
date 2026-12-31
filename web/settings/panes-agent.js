@@ -557,7 +557,7 @@ function buildAgentPane() {
   root.querySelectorAll('.agent-preset').forEach((b) => {
     b.onclick = async () => {
       const preset = b.dataset.preset;
-      if (preset === 'clear' && !confirm('清空全局权限规则？旧文件会先备份。')) return;
+      if (preset === 'clear' && !(await appConfirm('清空全局权限规则？旧文件会先备份。', { okText: '清空全局规则', danger: true }))) return;
       try {
         const r = await api('/api/agent/rules/preset', { preset });
         if (!r || !r.ok) {

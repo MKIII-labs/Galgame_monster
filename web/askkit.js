@@ -658,9 +658,7 @@
   async function renameThread(tid) {
     var t = S.threads.find(function (x) { return x.id === tid; });
     if (!t) return;
-    var name = (typeof appPrompt === 'function')
-      ? await appPrompt('问答名称（留空保留原名）', t.title || '')
-      : (function () { try { return window.prompt('问答名称（留空保留原名）', t.title || ''); } catch (e) { return null; } })();
+    var name = await appPrompt('问答名称（留空保留原名）', t.title || '');
     if (name == null) return;
     threadsOp({ op: 'rename', scope: S.scope, thread_id: tid, title: name }).then(function (j) {
       if (!j || !j.thread) return toast('改名失败', 'error');
@@ -891,11 +889,31 @@
       applyThread(t);
       place();
     });
+    // UX-09：接入统一浮层管理器（Esc 栈顶 / 焦点归还；停靠陪读栏不锁焦点）
+    if (window.gmOverlay) {
+      if (S.ov && !S.ov.isClosed()) { S.ov.onClose = null; S.ov.close('reopen'); }
+      S.ov = window.gmOverlay.open({
+        id: 'askkit', root: panel, panel: panel, initial: 'none',
+        trap: !S.docked, inert: false, esc: true,
+        onEsc: function () {
+          var hadPop = hideFsPop();
+          if (hideMorePop()) hadPop = true;
+          return !!hadPop;
+        },
+        onClose: function () { closeUi(); },
+      });
+    }
     return {
       close: close, runExtra: runExtra, focus: function () { if (input) input.focus(); },
     };
   }
   function close() {
+    if (S.ov && !S.ov.isClosed()) { S.ov.close('api'); return; }
+    S.ov = null;
+    closeUi();
+  }
+  function closeUi() {
+    S.ov = null;
     var prev = S.opts;
     var wasOpen = !!(S.panel && !S.panel.classList.contains('hidden'));
     stop();

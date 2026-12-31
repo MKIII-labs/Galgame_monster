@@ -79,8 +79,8 @@ function mathWrongCard(w) {
   del.className = 'math-note-del';
   del.textContent = '删除';
   del.title = '从错题本删除这道题';
-  del.onclick = () => {
-    if (!confirm('从错题本删除这道题？')) return;
+  del.onclick = async () => {
+    if (!(await appConfirm('从错题本删除这道题？', { okText: '删除这道题', danger: true }))) return;
     math.store.wrong = math.store.wrong.filter((x) => x !== w);
     mathSaveStore();
     mathRenderTop();
@@ -236,8 +236,8 @@ function mathOpenWrongBook() {
   clear.textContent = '清空错题本';
   clear.disabled = !list.length || math.mode === 'review';
   if (clear.disabled) clear.title = math.mode === 'review' ? '复习进行中，结束后再清空' : '没有可清空的错题';
-  clear.onclick = () => {
-    if (!confirm('清空全部错题？这个操作不可恢复。')) return;
+  clear.onclick = async () => {
+    if (!(await appConfirm('清空全部错题？这个操作不可恢复。', { okText: '清空错题本', danger: true }))) return;
     math.store.wrong = [];
     mathSaveStore();
     mathRenderTop();
@@ -446,8 +446,8 @@ function mathOpenHistory() {
   clear.className = 'math-clear';
   clear.textContent = '清空对局记录';
   clear.disabled = !list.length;
-  clear.onclick = () => {
-    if (!confirm('清空全部对局记录？')) return;
+  clear.onclick = async () => {
+    if (!(await appConfirm('清空全部对局记录？', { okText: '清空对局记录', danger: true }))) return;
     math.store.history = [];
     mathSaveStore();
     mathRenderTop();

@@ -17,8 +17,10 @@ const AUTO = {
   askNotifyAt: {},           // sid -> 最近一次「等你回答」通知时间：流 / 待办 / 快照三路共用
   centerItems: null,         // 通知中心历史（懒加载自 localStorage）
   centerOpen: false,
-  centerFilter: 'all',       // all / unread
+  centerZone: 'notify',      // notify | pending（通知中心双区）
+  centerFilter: 'all',       // all / unread / system
   centerBound: false,
+  pendingFocusBound: false,  // 窗口聚焦时对账待处理的监听只绑一次
 };
 /** Electron 壳是否可用（主进程通知点击可靠，且能还原最小化窗口） */
 function nativeNotify() {
@@ -314,9 +316,16 @@ async function notifyJump(target) {
   AUTO.jumping = true;
   try {
     if (target.taskId) {
-      // 工作台脚本按需加载：先确保 workOpenTask 已定义，再切模式
+      // 工作台脚本按需加载：先确保 workOpenTask 已定义，再切模式；失败时给可重试的明确提示
       if (typeof workOpenTask !== 'function' && typeof window.gmLoadGroup === 'function') {
-        try { await window.gmLoadGroup('work'); } catch (e) { /* 加载失败就走后面的兜底 */ }
+        try { await window.gmLoadGroup('work'); } catch (e) {
+          if (typeof toast === 'function') {
+            toast('工作台模块加载失败：' + ((e && e.message) || e), 'error', {
+              action: { label: '重试', run: () => { notifyJump(target); } },
+            });
+          }
+          return;
+        }
       }
       if (typeof setUiMode === 'function') await setUiMode('work');
       if (typeof workOpenTask === 'function') await workOpenTask(target.taskId);
@@ -399,6 +408,8 @@ bindNativeNotifyClicks();
    - 点击条目回到对应会话 / 任务，未读与历史持久化到 localStorage。 */
 const NOTIFY_CENTER_KEY = 'gm.notifCenter.v1';
 const NOTIFY_CENTER_MAX = 100;
+const NOTIFY_CENTER_PAGE = 30;        // UX-19：通知中心分页渲染（每次最多建 30 行 DOM）
+let NOTIFY_CENTER_LIMIT = NOTIFY_CENTER_PAGE;
 const NOTIFY_CENTER_GROUP_MS = 60000;
 const NOTIFY_KIND_ICON = {
   done: ['#i-check', 'done'], ask: ['#i-chat', 'ask'], warn: ['#i-alert', 'warn'],
@@ -455,6 +466,39 @@ function notifyCenterAdd(title, body, kind, target) {
   syncNotifyCenterChrome();
   if (AUTO.centerOpen) renderNotifyCenter();
 }
+/* UX-05：失败提示（错误 Toast）的持久落点。
+   与普通通知共用通知中心「系统」筛选；带重试动作的在本次会话内可再次触发。 */
+function notifyCenterAddSystem(text, act) {
+  const body = String(text || '').slice(0, 240);
+  if (!body) return;
+  const items = notifyCenterItems();
+  const now = Date.now();
+  const top = items[0];
+  let targetItem = null;
+  if (top && top.kind === 'error' && top.body === body && now - (Number(top.at) || 0) < NOTIFY_CENTER_GROUP_MS) {
+    top.at = now;
+    top.read = false;
+    top.count = Math.max(1, Number(top.count) || 1) + 1;
+    targetItem = top;
+  } else {
+    targetItem = {
+      id: 'n' + now.toString(36) + Math.random().toString(36).slice(2, 6),
+      at: now, kind: 'error', title: '操作失败', body, target: null, read: false, count: 1,
+    };
+    items.unshift(targetItem);
+  }
+  if (act && typeof act.run === 'function') {
+    AUTO.retryFns = AUTO.retryFns || {};
+    AUTO.retryFns[targetItem.id] = act;
+    const keys = Object.keys(AUTO.retryFns);
+    if (keys.length > 30) delete AUTO.retryFns[keys[0]];
+  }
+  if (items.length > NOTIFY_CENTER_MAX) items.length = NOTIFY_CENTER_MAX;
+  notifyCenterSave();
+  syncNotifyCenterChrome();
+  if (AUTO.centerOpen) renderNotifyCenter();
+}
+window.gmRecordSystemError = notifyCenterAddSystem;
 function notifyCenterUnread() {
   return notifyCenterItems().reduce((n, x) => n + (x.read ? 0 : 1), 0);
 }
@@ -488,7 +532,7 @@ function notifyCenterNode(tag, cls, text) {
   return el;
 }
 function notifyCenterRow(item) {
-  const row = notifyCenterNode('div', 'nc-item' + (item.read ? '' : ' unread'));
+  const row = notifyCenterNode('div', 'nc-item' + (item.read ? '' : ' unread') + (item.kind === 'error' ? ' is-system' : ''));
   row.setAttribute('role', 'listitem');
   row.tabIndex = 0;
   row.dataset.id = String(item.id || '');
@@ -510,7 +554,13 @@ function notifyCenterRow(item) {
   del.innerHTML = '<svg class="ic"><use href="#i-cross"/></svg>';
   del.addEventListener('click', (e) => {
     e.stopPropagation();
-    notifyCenterRemove(item.id);
+    // UX-16：删除走统一退场过渡，动画完再重排列表
+    if (typeof window.gmAnimOut === 'function') {
+      del.disabled = true;
+      window.gmAnimOut(row, () => notifyCenterRemove(item.id));
+    } else {
+      notifyCenterRemove(item.id);
+    }
   });
   const open = () => notifyCenterOpenItem(item.id);
   row.addEventListener('click', open);
@@ -519,6 +569,23 @@ function notifyCenterRow(item) {
   });
   row.appendChild(ic);
   row.appendChild(main);
+  const retryAct = item.kind === 'error' && AUTO.retryFns ? AUTO.retryFns[item.id] : null;
+  if (retryAct && typeof retryAct.run === 'function') {
+    const rbtn = notifyCenterNode('button', 'nc-item-retry', String(retryAct.label || '重试'));
+    rbtn.type = 'button';
+    rbtn.title = '重新执行这一步';
+    rbtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      item.read = true;
+      notifyCenterSave();
+      syncNotifyCenterChrome();
+      renderNotifyCenter();
+      notifyCenterClose();
+      try { retryAct.run(); }
+      catch (err) { toast('重试失败：' + (err && err.message ? err.message : err), 'error'); }
+    });
+    row.appendChild(rbtn);
+  }
   row.appendChild(del);
   return row;
 }
@@ -527,11 +594,11 @@ function renderNotifyCenter() {
   const list = document.getElementById('notify-center-list');
   if (!list) return;
   const items = notifyCenterItems();
-  const filter = AUTO.centerFilter === 'unread' ? 'unread' : 'all';
-  const shown = filter === 'unread' ? items.filter((x) => !x.read) : items.slice();
+  const filter = (AUTO.centerFilter === 'unread' || AUTO.centerFilter === 'system') ? AUTO.centerFilter : 'all';
+  const shown = filter === 'unread' ? items.filter((x) => !x.read)
+    : (filter === 'system' ? items.filter((x) => x.kind === 'error' || x.kind === 'warn') : items.slice());
   const unread = notifyCenterUnread();
-  const cnt = document.getElementById('notify-center-count');
-  if (cnt) cnt.textContent = unread ? (unread + ' 条未读') : '全部已读';
+  syncPendingCenterChrome();
   const mark = document.getElementById('notify-mark-all');
   if (mark) mark.disabled = unread === 0;
   const clr = document.getElementById('notify-clear');
@@ -545,12 +612,14 @@ function renderNotifyCenter() {
   if (!shown.length) {
     const empty = notifyCenterNode('div', 'nc-empty');
     empty.innerHTML = '<svg class="ic"><use href="#i-bell"/></svg>';
-    empty.appendChild(notifyCenterNode('span', '', filter === 'unread' ? '没有未读通知' : '暂无通知'));
+    empty.appendChild(notifyCenterNode('span', '',
+      filter === 'unread' ? '没有未读通知' : (filter === 'system' ? '暂无系统错误' : '暂无通知')));
     list.appendChild(empty);
     return;
   }
   let group = '';
-  shown.forEach((item) => {
+  const visible = shown.slice(0, NOTIFY_CENTER_LIMIT);
+  visible.forEach((item) => {
     const g = notifyCenterGroupLabel(item.at);
     if (g !== group) {
       group = g;
@@ -558,6 +627,16 @@ function renderNotifyCenter() {
     }
     list.appendChild(notifyCenterRow(item));
   });
+  if (shown.length > visible.length) {
+    const more = notifyCenterNode('button', 'nc-more', '显示更多（还有 ' + (shown.length - visible.length) + ' 条）');
+    more.type = 'button';
+    more.addEventListener('click', (e) => {
+      e.stopPropagation();
+      NOTIFY_CENTER_LIMIT += NOTIFY_CENTER_PAGE;
+      renderNotifyCenter();
+    });
+    list.appendChild(more);
+  }
 }
 function notifyCenterOpenItem(id) {
   const item = notifyCenterItems().find((x) => x && String(x.id) === String(id));
@@ -595,12 +674,239 @@ function notifyCenterClear() {
     renderNotifyCenter();
     toast('已清空通知中心', 'success');
   };
-  if (typeof appConfirm === 'function') {
-    appConfirm('清空全部通知？此操作不可恢复。', { okText: '清空', danger: true })
-      .then((ok) => { if (ok) run(); });
-  } else if (typeof confirm === 'function' && confirm('清空全部通知？')) {
-    run();
+  appConfirm('清空全部通知？此操作不可恢复。', { okText: '清空通知', danger: true })
+    .then((ok) => { if (ok) run(); });
+}
+/* ------------------------------------------------------------
+   UX-03 待处理行动中心：跨会话聚合「待审批 / 待回答 / 失败任务」
+   ------------------------------------------------------------
+   - 顶栏独立入口 + 数量徽标；通知中心面板分「待处理 / 通知」双区；
+   - 数据以 /api/pending 的 items 为准，失败时用 state.pending 降级；
+   - 点击「去处理」跳回对应会话的卡片并聚焦主操作，不提供脱离上下文的盲批准。 */
+const PENDING_CENTER = { items: [], loadedAt: 0, loading: false, sel: 0 };
+function pendingKindMeta(kind) {
+  if (kind === 'approval') return { icon: '#i-check', cls: 'ask', label: '待审批' };
+  if (kind === 'task_failed') return { icon: '#i-alert', cls: 'error', label: '任务失败' };
+  return { icon: '#i-chat', cls: 'ask', label: '待回答' };
+}
+function pendingNormalizeItems(raw) {
+  const arr = Array.isArray(raw) ? raw : [];
+  return arr.filter((x) => x && (x.sid || x.task_id)).map((x) => ({
+    sid: String(x.sid || ''),
+    taskId: String(x.task_id || ''),
+    title: String(x.title || '新对话') || '新对话',
+    kind: String(x.kind || 'ask'),
+    text: String(x.text || ''),
+    at: Number(x.at) || 0,
+    count: Math.max(1, Number(x.count) || 1),
+  })).sort((a, b) => b.at - a.at);
+}
+function pendingFallbackItems() {
+  const map = (typeof state !== 'undefined' && state && state.pending && typeof state.pending === 'object') ? state.pending : {};
+  const sessions = (typeof state !== 'undefined' && state && state.sessions && state.sessions.sessions) || [];
+  return Object.keys(map).map((sid) => {
+    const row = sessions.find((s) => s && s.id === sid);
+    return {
+      sid: sid, taskId: '', title: (row && row.title) || '新对话',
+      kind: String(map[sid] || 'ask'), text: '', at: 0, count: 1,
+    };
+  });
+}
+async function pendingCenterRefresh() {
+  if (typeof fetch !== 'function') return;
+  if (PENDING_CENTER.loading) return;
+  PENDING_CENTER.loading = true;
+  try {
+    const headers = (typeof authHeaders === 'function') ? authHeaders() : {};
+    const res = await fetch('/api/pending', { headers: headers });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.ok) {
+        PENDING_CENTER.items = Array.isArray(data.items) ? pendingNormalizeItems(data.items) : pendingFallbackItems();
+        PENDING_CENTER.loadedAt = Date.now();
+        PENDING_CENTER.loading = false;
+        syncPendingCenterChrome();
+        if (AUTO.centerOpen && AUTO.centerZone === 'pending') renderPendingCenter();
+        return;
+      }
+    }
+  } catch (e) { /* 刷新失败：保留上次结果，首次失败用降级列表 */ }
+  PENDING_CENTER.loading = false;
+  if (!PENDING_CENTER.loadedAt) {
+    PENDING_CENTER.items = pendingFallbackItems();
+    syncPendingCenterChrome();
+    if (AUTO.centerOpen && AUTO.centerZone === 'pending') renderPendingCenter();
   }
+}
+function pendingWaitText(ts) {
+  const n = Number(ts) || 0;
+  if (!n) return '';
+  const ms = n > 1e12 ? n : n * 1000;
+  const diff = Math.max(0, Date.now() - ms);
+  const min = Math.floor(diff / 60000);
+  if (min < 1) return '刚刚';
+  if (min < 60) return '等待 ' + min + ' 分钟';
+  const h = Math.floor(min / 60);
+  if (h < 24) return '等待 ' + h + ' 小时';
+  return '等待 ' + Math.floor(h / 24) + ' 天';
+}
+function pendingCenterRow(item, idx) {
+  const meta = pendingKindMeta(item.kind);
+  const row = notifyCenterNode('div', 'nc-item nc-pending-item' + (idx === PENDING_CENTER.sel ? ' active' : ''));
+  row.setAttribute('role', 'listitem');
+  row.tabIndex = 0;
+  row.dataset.idx = String(idx);
+  const ic = notifyCenterNode('span', 'nc-item-ic ' + meta.cls);
+  ic.innerHTML = '<svg class="ic"><use href="' + meta.icon + '"/></svg>';
+  const main = notifyCenterNode('div', 'nc-item-main');
+  const top = notifyCenterNode('div', 'nc-item-top');
+  top.appendChild(notifyCenterNode('span', 'nc-item-title', item.title));
+  if (item.count > 1) top.appendChild(notifyCenterNode('span', 'nc-item-count', '×' + item.count));
+  top.appendChild(notifyCenterNode('span', 'nc-item-time', pendingWaitText(item.at) || meta.label));
+  main.appendChild(top);
+  const sub = notifyCenterNode('div', 'nc-item-body', meta.label + (item.text ? '：' + item.text : ''));
+  main.appendChild(sub);
+  const go = notifyCenterNode('button', 'nc-go', '去处理');
+  go.type = 'button';
+  go.title = item.kind === 'task_failed' ? '打开任务详情' : '跳回对应会话并定位到卡片';
+  go.addEventListener('click', (e) => { e.stopPropagation(); pendingGoHandle(item); });
+  row.addEventListener('click', () => pendingGoHandle(item));
+  row.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pendingGoHandle(item); }
+  });
+  row.appendChild(ic);
+  row.appendChild(main);
+  row.appendChild(go);
+  return row;
+}
+function renderPendingCenter() {
+  const list = document.getElementById('pending-center-list');
+  if (!list) return;
+  const items = PENDING_CENTER.items || [];
+  if (PENDING_CENTER.sel >= items.length) PENDING_CENTER.sel = Math.max(0, items.length - 1);
+  if (PENDING_CENTER.sel < 0) PENDING_CENTER.sel = 0;
+  list.innerHTML = '';
+  if (!items.length) {
+    const empty = notifyCenterNode('div', 'nc-empty');
+    empty.innerHTML = '<svg class="ic"><use href="#i-check"/></svg>';
+    empty.appendChild(notifyCenterNode('span', '', '没有待处理事项'));
+    list.appendChild(empty);
+    return;
+  }
+  items.forEach((it, i) => list.appendChild(pendingCenterRow(it, i)));
+}
+function pendingCenterZone(zone) {
+  AUTO.centerZone = zone === 'pending' ? 'pending' : 'notify';
+  const pendingBody = document.getElementById('pending-center-body');
+  const notifyBody = document.getElementById('notify-zone-body');
+  if (pendingBody) pendingBody.classList.toggle('hidden', AUTO.centerZone !== 'pending');
+  if (notifyBody) notifyBody.classList.toggle('hidden', AUTO.centerZone !== 'notify');
+  document.querySelectorAll('#notify-center .nc-zone').forEach((tab) => {
+    const on = tab.dataset.zone === AUTO.centerZone;
+    tab.classList.toggle('active', on);
+    tab.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  const title = document.querySelector('#notify-center .nc-title');
+  if (title) title.textContent = AUTO.centerZone === 'pending' ? '待处理' : '通知中心';
+  syncPendingCenterChrome();
+  if (AUTO.centerZone === 'pending') {
+    PENDING_CENTER.sel = 0;
+    renderPendingCenter();
+    pendingCenterRefresh();
+  } else {
+    renderNotifyCenter();
+  }
+}
+function syncPendingCenterChrome() {
+  if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+  const items = PENDING_CENTER.items || [];
+  const n = items.length;
+  const badge = document.getElementById('pending-badge');
+  if (badge) {
+    badge.textContent = n > 99 ? '99+' : String(n);
+    badge.classList.toggle('hidden', !n);
+  }
+  const btn = document.getElementById('btn-pending');
+  if (btn) {
+    btn.classList.toggle('has-pending', n > 0);
+    const label = n ? ('待处理（' + n + ' 项）') : '待处理';
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+  }
+  const zoneCount = document.getElementById('pending-zone-count');
+  if (zoneCount) {
+    zoneCount.textContent = String(n);
+    zoneCount.classList.toggle('zero', !n);
+  }
+  const unread = notifyCenterUnread();
+  const notifyCount = document.getElementById('notify-zone-count');
+  if (notifyCount) {
+    notifyCount.textContent = String(unread);
+    notifyCount.classList.toggle('zero', !unread);
+  }
+  const cnt = document.getElementById('notify-center-count');
+  if (cnt) {
+    if (AUTO.centerZone === 'pending') cnt.textContent = n ? (n + ' 项待处理') : '全部处理完了';
+    else cnt.textContent = unread ? (unread + ' 条未读') : '全部已读';
+  }
+}
+/* 去处理：失败任务跳到工作台任务详情；会话交互切回会话并滚动聚焦对应卡片。 */
+async function pendingGoHandle(item) {
+  if (!item) return;
+  notifyCenterClose();
+  if (item.taskId) {
+    if (typeof workOpenTask !== 'function' && typeof window.gmLoadGroup === 'function') {
+      try { await window.gmLoadGroup('work'); } catch (e) {
+        if (typeof toast === 'function') {
+          toast('工作台模块加载失败：' + ((e && e.message) || e), 'error', {
+            action: { label: '重试', run: () => { pendingGoHandle(item); } },
+          });
+        }
+        return;
+      }
+    }
+    if (typeof setUiMode === 'function') await setUiMode('work');
+    if (typeof workOpenTask === 'function') await workOpenTask(item.taskId);
+    return;
+  }
+  if (!item.sid) return;
+  await notifyJump({ sessionId: item.sid });
+  let attempts = 24;
+  while (attempts > 0) {
+    attempts -= 1;
+    const host = document.querySelector('#chat .pending-interactions');
+    let card = null;
+    if (host) {
+      if (item.kind === 'approval') card = host.querySelector('.plan-review-card, .approve-card') || host.firstElementChild;
+      else card = host.querySelector('.ask-card') || host.firstElementChild;
+    }
+    if (card) {
+      try {
+        card.scrollIntoView({ block: 'center', behavior: (typeof GM_SMOOTH === 'string') ? GM_SMOOTH : 'smooth' });
+      } catch (e) { /* 忽略 */ }
+      const focusSel = item.kind === 'approval'
+        ? '.plan-review-ok, .approve-ok, button:not([disabled])'
+        : '.ask-input, .ask-send, button:not([disabled])';
+      const target = card.querySelector(focusSel);
+      if (target && typeof target.focus === 'function') {
+        try { target.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
+      } else {
+        card.tabIndex = -1;
+        try { card.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
+      }
+      card.classList.add('pending-flash');
+      setTimeout(() => { try { card.classList.remove('pending-flash'); } catch (e) { /* 忽略 */ } }, 1400);
+      return;
+    }
+    if (attempts === 18 && typeof renderPendingCards === 'function') {
+      try { await renderPendingCards(); } catch (e) { /* 忽略 */ }
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  if (typeof renderPendingCards === 'function') {
+    try { await renderPendingCards(); } catch (e) { /* 忽略 */ }
+  }
+  toast('已回到会话，请查看待处理卡片', 'ok');
 }
 /* 顶栏铃铛徽标 / 免打扰状态 / 面板内快捷开关：通知变化或配置保存后统一刷新。 */
 function syncNotifyCenterChrome() {
@@ -629,23 +935,47 @@ function syncNotifyCenterChrome() {
     else if (cfg.quietOn) sub.textContent = '静默时段 ' + cfg.quietStart + '–' + cfg.quietEnd + '（当前未生效）';
     else sub.textContent = '静默时段未开启，可在设置中配置';
   }
+  syncPendingCenterChrome();
 }
-function notifyCenterOpen() {
-  const panel = document.getElementById('notify-center');
-  if (!panel) return;
-  AUTO.centerOpen = true;
-  panel.classList.remove('hidden');
-  const bell = document.getElementById('btn-notify-center');
-  if (bell) { bell.classList.add('is-on'); bell.setAttribute('aria-expanded', 'true'); }
-  syncNotifyCenterChrome();
-  renderNotifyCenter();
-}
-function notifyCenterClose() {
-  AUTO.centerOpen = false;
+function notifyCenterHideUi() {
   const panel = typeof document !== 'undefined' ? document.getElementById('notify-center') : null;
   if (panel) panel.classList.add('hidden');
   const bell = typeof document !== 'undefined' ? document.getElementById('btn-notify-center') : null;
   if (bell) { bell.classList.remove('is-on'); bell.setAttribute('aria-expanded', 'false'); }
+  const pend = typeof document !== 'undefined' ? document.getElementById('btn-pending') : null;
+  if (pend) pend.setAttribute('aria-expanded', 'false');
+}
+function notifyCenterOpen(zone) {
+  const panel = document.getElementById('notify-center');
+  if (!panel) return;
+  AUTO.centerOpen = true;
+  NOTIFY_CENTER_LIMIT = NOTIFY_CENTER_PAGE;
+  if (zone === 'pending' || zone === 'notify') AUTO.centerZone = zone;
+  else if (AUTO.centerZone !== 'pending') AUTO.centerZone = 'notify';
+  panel.classList.remove('hidden');
+  const bell = document.getElementById('btn-notify-center');
+  if (bell) { bell.classList.add('is-on'); bell.setAttribute('aria-expanded', 'true'); }
+  const pend = document.getElementById('btn-pending');
+  if (pend) pend.setAttribute('aria-expanded', 'true');
+  // UX-09：接入统一浮层管理器（Esc 栈顶 / 焦点陷阱 / 背景 inert / 焦点归还）
+  if (window.gmOverlay && (!AUTO.centerOv || AUTO.centerOv.isClosed())) {
+    AUTO.centerOv = window.gmOverlay.open({
+      id: 'notify-center', root: panel, panel: panel,
+      initial: () => panel.querySelector('.nc-zone.active, .nc-zone, button:not([disabled])') || panel,
+      trap: true, inert: true, inertTargets: () => ['#sidebar', '#app-workarea'], esc: true,
+      onClose: () => { AUTO.centerOv = null; AUTO.centerOpen = false; notifyCenterHideUi(); },
+    });
+  }
+  syncNotifyCenterChrome();
+  pendingCenterZone(AUTO.centerZone);
+  if (AUTO.centerZone === 'notify') renderNotifyCenter();
+  pendingCenterRefresh();
+}
+function notifyCenterClose() {
+  if (AUTO.centerOv && !AUTO.centerOv.isClosed()) { AUTO.centerOv.close('api'); return; }
+  AUTO.centerOv = null;
+  AUTO.centerOpen = false;
+  notifyCenterHideUi();
 }
 /* 免打扰即时开关（铃铛面板里）：立即写 config，并同步内存 / 设置工作副本 / 快照 */
 async function setNotifyDnd(on) {
@@ -688,9 +1018,20 @@ function bindNotifyCenter() {
   AUTO.centerBound = true;
   bell.addEventListener('click', (e) => {
     e.stopPropagation();
-    if (AUTO.centerOpen) notifyCenterClose();
-    else notifyCenterOpen();
+    if (AUTO.centerOpen && AUTO.centerZone === 'notify') notifyCenterClose();
+    else notifyCenterOpen('notify');
   });
+  const pendBtn = document.getElementById('btn-pending');
+  if (pendBtn) pendBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (AUTO.centerOpen && AUTO.centerZone === 'pending') notifyCenterClose();
+    else notifyCenterOpen('pending');
+  });
+  document.querySelectorAll('#notify-center .nc-zone').forEach((tab) => {
+    tab.addEventListener('click', () => pendingCenterZone(tab.dataset.zone === 'pending' ? 'pending' : 'notify'));
+  });
+  const pendRefresh = document.getElementById('pending-refresh');
+  if (pendRefresh) pendRefresh.addEventListener('click', () => pendingCenterRefresh());
   const close = document.getElementById('notify-center-close');
   if (close) close.addEventListener('click', notifyCenterClose);
   const mark = document.getElementById('notify-mark-all');
@@ -710,23 +1051,48 @@ function bindNotifyCenter() {
   });
   document.querySelectorAll('#notify-center .nc-tab').forEach((tab) => {
     tab.addEventListener('click', () => {
-      AUTO.centerFilter = tab.dataset.filter === 'unread' ? 'unread' : 'all';
+      const f = tab.dataset.filter;
+      AUTO.centerFilter = (f === 'unread' || f === 'system') ? f : 'all';
       renderNotifyCenter();
     });
   });
   document.addEventListener('pointerdown', (e) => {
     if (!AUTO.centerOpen) return;
     const t = e.target;
-    if (panel.contains(t) || bell.contains(t)) return;
+    if (panel.contains(t) || bell.contains(t) || (pendBtn && pendBtn.contains(t))) return;
     notifyCenterClose();
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && AUTO.centerOpen) {
+    if (!AUTO.centerOpen) return;
+    if (e.key === 'Escape') {
       e.stopPropagation();
       notifyCenterClose();
+      return;
+    }
+    if (AUTO.centerZone !== 'pending') return;
+    const items = PENDING_CENTER.items || [];
+    if (!items.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      e.stopPropagation();
+      PENDING_CENTER.sel = (PENDING_CENTER.sel + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      renderPendingCenter();
+      const row = document.querySelector('#pending-center-list .nc-pending-item.active');
+      if (row && row.scrollIntoView) { try { row.scrollIntoView({ block: 'nearest' }); } catch (err) { /* 忽略 */ } }
+    } else if (e.key === 'Enter') {
+      const item = items[PENDING_CENTER.sel];
+      if (item) { e.preventDefault(); e.stopPropagation(); pendingGoHandle(item); }
     }
   }, true);
   syncNotifyCenterChrome();
+  pendingCenterRefresh();
+  // 回到前台 / 重新聚焦时对账一次，避免后台期间处理后计数还挂着
+  if (typeof window !== 'undefined' && window.addEventListener && !AUTO.pendingFocusBound) {
+    AUTO.pendingFocusBound = true;
+    window.addEventListener('focus', () => {
+      if (!PENDING_CENTER.loading && Date.now() - (PENDING_CENTER.loadedAt || 0) > 4000) pendingCenterRefresh();
+    });
+  }
 }
 bindNotifyCenter();
 // 同一件事只弹一次：任务确认、任务完成、提问卡等事件会重复推送
@@ -757,6 +1123,12 @@ async function syncPendingState() {
     const data = await res.json();
     if (!data || !data.ok) return;
     state.pending = (data.pending && typeof data.pending === 'object') ? data.pending : {};
+    if (Array.isArray(data.items)) {
+      PENDING_CENTER.items = pendingNormalizeItems(data.items);
+      PENDING_CENTER.loadedAt = Date.now();
+      syncPendingCenterChrome();
+      if (AUTO.centerOpen && AUTO.centerZone === 'pending') renderPendingCenter();
+    }
     if (typeof renderSessions === 'function') renderSessions();
   } catch (e) { /* 对账失败不影响主流程 */ }
 }
@@ -814,7 +1186,14 @@ function handleAutoEvent(obj) {
   }
   // 手机配对请求：桌面立刻弹确认（与手机上的 6 位校验码核对）
   if (obj.type === 'mobile_pair') {
-    if (typeof showMobilePairPrompt === 'function') showMobilePairPrompt(obj);
+    const showPair = () => { if (typeof showMobilePairPrompt === 'function') showMobilePairPrompt(obj); };
+    if (typeof showMobilePairPrompt === 'function') showPair();
+    else if (typeof window.gmLoadGroup === 'function') {
+      // 设置分组（含 settings/mobile.js）按需加载：先拉取再弹配对确认
+      window.gmLoadGroup('settings').then(showPair).catch(() => {
+        if (typeof toast === 'function') toast('有手机请求配对，请打开「设置 → 手机访问」处理', 'info');
+      });
+    }
     return;
   }
   // 会话运行态（待审批 / 待回答）：更新侧栏圆点；看不到那张卡时再弹系统通知
@@ -822,6 +1201,14 @@ function handleAutoEvent(obj) {
     // SSE（重）连上时服务端先发全量快照：以它为准，清掉断线期间错过的假待办
     const prev = state.pending || {};
     state.pending = (obj.pending && typeof obj.pending === 'object') ? obj.pending : {};
+    if (Array.isArray(obj.items)) {
+      PENDING_CENTER.items = pendingNormalizeItems(obj.items);
+      PENDING_CENTER.loadedAt = Date.now();
+      syncPendingCenterChrome();
+      if (AUTO.centerOpen && AUTO.centerZone === 'pending') renderPendingCenter();
+    } else {
+      pendingCenterRefresh();
+    }
     if (typeof renderSessions === 'function') renderSessions();
     // 断线期间新出现的「等你回答 / 审批」不能只亮个圆点：看不到那张卡时补一条系统通知
     Object.keys(state.pending).forEach((sid) => {
@@ -854,6 +1241,7 @@ function handleAutoEvent(obj) {
       if (kind && sid === String(state.sessions.current || '') && typeof renderPendingCards === 'function') {
         renderPendingCards();
       }
+      pendingCenterRefresh();
     }
     return;
   }
@@ -1007,7 +1395,7 @@ async function loadTasks() {
         + '<button class="remind-del" title="删除">✕</button>';
       row.querySelector('.remind-text').textContent = t.text || '（提醒）';
       row.querySelector('.remind-del').onclick = async () => {
-        if (!confirm('删除提醒「' + (t.text || '') + '」？')) return;
+        if (!(await appConfirm('删除提醒「' + (t.text || '') + '」？', { okText: '删除提醒', danger: true }))) return;
         try {
           await api('/api/tasks', { op: 'delete', id: t.id });
           loadTasks();

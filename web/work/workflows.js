@@ -26,7 +26,11 @@ async function workOpenWorkflows() {
     head.appendChild(add);
     head.appendChild(workElNew('span', 'work-hint', '工作流是多步动作；单次提醒请用「＋ 日程」。定时/事件触发需保持程序运行'));
     body.appendChild(head);
-    if (!(data.workflows || []).length) body.appendChild(workEmpty('还没有工作流', '从模板开始最快'));
+    if (!(data.workflows || []).length) {
+      body.appendChild(workEmpty('还没有工作流', '从模板开始最快', [
+        { label: '从模板新建', primary: true, run: () => workWorkflowForm(WORK.wfTemplates, () => workOpenWorkflows()) },
+      ]));
+    }
     (data.workflows || []).forEach((wf) => {
       body.appendChild(workWorkflowRow(wf, WORK.wfTemplates));
     });
@@ -90,7 +94,7 @@ function workWorkflowRow(wf, templates) {
   const del = workElNew('button', 'work-icon-btn', '✕');
   del.title = '删除工作流';
   del.onclick = async () => {
-    if (!window.confirm('删除工作流「' + wf.name + '」？')) return;
+    if (!(await appConfirm('删除工作流「' + wf.name + '」？', { okText: '删除工作流', danger: true }))) return;
     try {
       await api('/api/work/workflows', { op: 'delete', id: wf.id });
       workOpenWorkflows();

@@ -356,7 +356,7 @@ async function mathExamSubmit(auto) {
     const a = st.answers[q.id];
     return !a || a.value === null || a.value === '';
   }).length;
-  if (!auto && unanswered && !confirm('还有 ' + unanswered + ' 题没答，确定交卷吗？')) return;
+  if (!auto && unanswered && !(await appConfirm('还有 ' + unanswered + ' 题没答，确定交卷吗？', { okText: '仍然交卷' }))) return;
   st.submitting = true;
   mathExamStopTimer();
   const used = st.mode === 'drill' ? 0 : Math.max(0, st.paper.duration * 60000 - st.remaining);
@@ -671,8 +671,8 @@ function mathExamRenderSprint() {
     mathExamRenderSprint();
     toast('已生成 7 天冲刺计划');
   };
-  ov.foot.querySelector('#math-exam-sprint-clear').onclick = () => {
-    if (!confirm('清除当前冲刺计划？')) return;
+  ov.foot.querySelector('#math-exam-sprint-clear').onclick = async () => {
+    if (!(await appConfirm('清除当前冲刺计划？', { okText: '清除计划', danger: true }))) return;
     math.store.sprint = null;
     st.sprintDate = '';
     mathSaveStore();

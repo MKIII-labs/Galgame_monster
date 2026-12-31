@@ -617,12 +617,7 @@
       }
     });
     if (el.reload) el.reload.addEventListener('click', async function () {
-      let ok = false;
-      if (typeof appConfirm === 'function') {
-        ok = await appConfirm('重新加载界面？未保存的设置改动会丢失。', { okText: '重新加载' });
-      } else {
-        ok = window.confirm('重新加载界面？未保存的设置改动会丢失。');
-      }
+      const ok = await appConfirm('重新加载界面？未保存的设置改动会丢失。', { okText: '重新加载' });
       if (ok) location.reload();
     });
     if (el.flagAdd) el.flagAdd.addEventListener('click', addDevFlag);
@@ -703,13 +698,8 @@
     toast('开发者模式已开启', 'success');
   }
   async function relockDevMode() {
-    let ok = false;
-    if (typeof appConfirm === 'function') {
-      ok = await appConfirm('隐藏「开发者」入口并退出开发者模式？实验开关会立即停用，再次连点版本号 7 次可重新解锁。',
-        { okText: '隐藏并退出', danger: true });
-    } else {
-      ok = window.confirm('隐藏并退出开发者模式？');
-    }
+    const ok = await appConfirm('隐藏「开发者」入口并退出开发者模式？实验开关会立即停用，再次连点版本号 7 次可重新解锁。',
+      { okText: '隐藏并退出', danger: true });
     if (!ok) return;
     devDel(DEV_LS_KEY);
     if (typeof setSettingsTab === 'function' && typeof settingsCurrentTab !== 'undefined' && settingsCurrentTab === 'dev') {

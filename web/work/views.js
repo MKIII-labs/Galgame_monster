@@ -368,11 +368,11 @@ function workBoardReorder(srcId, targetId) {
   api('/api/work/tasks', { op: 'reorder', ids }).then(() => workLoad(true))
     .catch((e) => toastErr('调整顺序失败', e));
 }
-function workBatchAct(action, value) {
+async function workBatchAct(action, value) {
   const ids = Array.from(WORK.batch);
   if (!ids.length) return;
-  if (action === 'delete' && !window.confirm('删除选中的 ' + ids.length + ' 个任务？')) return;
-  if (action === 'cancel' && !window.confirm('取消选中的 ' + ids.length + ' 个任务？\n取消后不会再继续执行。')) return;
+  if (action === 'delete' && !(await appConfirm('删除选中的 ' + ids.length + ' 个任务？', { okText: '删除 ' + ids.length + ' 个任务', danger: true }))) return;
+  if (action === 'cancel' && !(await appConfirm('取消选中的 ' + ids.length + ' 个任务？\n取消后不会再继续执行。', { okText: '取消 ' + ids.length + ' 个任务' }))) return;
   api('/api/work/tasks', { op: 'batch', ids, action, value }).then(async (r) => {
       if (!r || !r.ok) throw new Error((r && r.error) || '批量操作失败');
       WORK.batch.clear();

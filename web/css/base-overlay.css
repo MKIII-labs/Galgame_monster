@@ -67,11 +67,6 @@ html.electron .modal:not(.notes-dock) { padding-top: var(--topbar-h); }
 .rb-file.rb-conflict .rb-tag { color: var(--warn); font-weight: var(--fw-bold); }
 .rb-file.rb-skip { opacity: .55; }
 .rb-file.rb-empty { color: var(--text-dim); }
-/* 应用内输入框（Electron 不支持 window.prompt，所有文本输入统一走这里） */
-#input-modal { z-index: var(--z-pop); }     /* 要压在设置 / 笔记 / GAL 等其它弹窗之上 */
-#input-modal .modal-card { width: min(440px, 92vw); }
-#input-modal .input-body { display: flex; flex-direction: column; gap: 8px; }
-#input-modal .input-body .field-label { margin: 0; }
 /* 设置里的 API 表单 */
 .field-input { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); color: var(--text); font-size: var(--fs-md); outline: none; }
 .field-input:focus { border-color: var(--accent); }
@@ -332,6 +327,16 @@ html.electron .modal:not(.notes-dock) { padding-top: var(--topbar-h); }
 .toast-act { flex: none; padding: 2px 8px; border: 1px solid currentColor; border-radius: var(--radius-xs); background: transparent; color: inherit; font-size: var(--fs-xs); cursor: pointer; }
 .toast-act:hover { background: rgba(127, 127, 127, .18); }
 .toast-act:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+/* UX-05：Toast 剩余时间进度条与暂停态 */
+.toast-item { position: relative; overflow: hidden; }
+.toast-item.paused .toast-progress i { animation-play-state: paused; }
+.toast-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; overflow: hidden; pointer-events: none; }
+.toast-progress i { display: block; height: 100%; background: currentColor; opacity: .3; transform-origin: left center; animation: toastBar linear forwards; }
+@keyframes toastBar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+.toast-item.is-undo .toast-act { font-weight: var(--fw-bold); }
+/* 待处理「去处理」定位到卡片时的温和高亮 */
+.pending-flash { animation: pendingPulse 1.2s var(--ease) 1; }
+@keyframes pendingPulse { 0% { outline: 2px solid var(--accent); outline-offset: 6px; } 55% { outline-color: var(--accent-soft); outline-offset: 3px; } 100% { outline: 2px solid transparent; outline-offset: 0; } }
 /* ---------------- 生成中的呼吸点 ---------------- */
 /* ---------------- 流式实时状态条（扫描光环 + 当前动作 + 秒数） ---------------- */
 .live-bar { display: inline-flex; align-items: center; gap: 8px; margin-left: 6px; padding: 4px 10px 4px 8px; font-size: var(--fs-xs); color: var(--text-dim); background: var(--bg-hover); border-radius: var(--radius-pill); vertical-align: middle; transition: color var(--t-fast) var(--ease), background var(--t-fast) var(--ease); }

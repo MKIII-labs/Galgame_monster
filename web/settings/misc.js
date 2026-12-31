@@ -1309,16 +1309,20 @@ async function clearSandbox() {
 (function bindSettingsEntry() {
   function bind() {
     const openBtn = document.querySelector('#btn-settings');
-    if (openBtn) openBtn.onclick = () => openModal();
+    if (openBtn) openBtn.onclick = () => { if (typeof openModal === 'function') openModal(); };
     const closeX = document.querySelector('#btn-close-modal');
-    if (closeX) closeX.onclick = () => closeModal();
+    if (closeX) closeX.onclick = () => { if (typeof closeModal === 'function') closeModal(); };
     const cancel = document.querySelector('#btn-cancel');
-    if (cancel) cancel.onclick = () => closeModal();
+    if (cancel) cancel.onclick = () => { if (typeof closeModal === 'function') closeModal(); };
     const save = document.querySelector('#btn-save');
-    if (save) save.onclick = saveModal;
-    setupSettingsSearch();
+    if (save) save.onclick = () => { if (typeof saveModal === 'function') saveModal(); };
     initSpeechGlossaryUI();
-    document.addEventListener('keydown', onSettingsKeydown, true);
+    // 设置搜索 / 保存校验 / 键盘处理在 settings 分组里按需加载；加载完成后由钩子调用
+    // gmBindSettingsRuntime() 完成绑定，这里只在已经加载时兜底。
+    if (typeof setupSettingsSearch === 'function') {
+      setupSettingsSearch();
+      if (typeof onSettingsKeydown === 'function') document.addEventListener('keydown', onSettingsKeydown, true);
+    }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
   else bind();

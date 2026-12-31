@@ -79,7 +79,10 @@ function workRenderToday() {
   const upcoming = agenda.filter((e) => e.occurrence_at >= start + 86400
     && e.occurrence_at < start + 30 * 86400).slice(0, 8);
   if (!today.length && !upcoming.length) {
-    box.appendChild(workEmpty('还没有安排', '直接在上方输入「明天 10 点 开会」试试'));
+    box.appendChild(workEmpty('还没有安排', '直接在上方输入「明天 10 点 开会」试试', [
+      { label: '新建日程', primary: true, run: () => workOpenEventDialog() },
+      { label: '查看模板', run: () => { if (typeof workOpenTemplatesDialog === 'function') workOpenTemplatesDialog(); } },
+    ]));
     return;
   }
   if (!today.length) box.appendChild(workElNew('div', 'work-agenda-empty', '今天没有安排'));
@@ -119,6 +122,7 @@ function workOpenEventDialog(ev) {
   let intervalEl, untilEl, scopeEl, dayBtns;
   workOpenDialog(editing ? '编辑日程' : '新建日程', (body) => {
     titleEl = workField(body, '标题', workElNew('input', 'work-input'));
+    titleEl.id = 'work-event-title';
     titleEl.placeholder = '例如：产品周会';
     titleEl.value = editing ? (ev.title || '') : '';
     let mode = 'custom';
@@ -165,11 +169,13 @@ function workOpenEventDialog(ev) {
     endField = workFieldBox(body, '结束', endPick.el);
     endField.hidden = mode !== 'custom';
     locEl = workField(body, '地点（可选）', workElNew('input', 'work-input'));
+    locEl.id = 'work-event-location';
     locEl.placeholder = '例如：3 楼会议室';
     locEl.value = editing ? (ev.location || '') : '';
     const parts = editing ? workRruleParts(ev.rrule)
       : { kind: '', interval: 1, days: [], until: '' };
     repeatEl = workField(body, '重复', workElNew('select', 'work-input'));
+    repeatEl.id = 'work-event-repeat';
     workFillSelect(repeatEl, [['', '不重复'], ['daily', '每天'], ['weekly', '每周'], ['monthly', '每月']]);
     repeatEl.value = parts.kind || '';
     const wk = workElNew('div', 'work-dt-chips');
@@ -183,12 +189,14 @@ function workOpenEventDialog(ev) {
     });
     const wkRow = workFieldBox(body, '每周的星期（不选=开始那天）', wk);
     intervalEl = workElNew('input', 'work-input');
+    intervalEl.id = 'work-event-interval';
     intervalEl.type = 'number';
     intervalEl.min = '1';
     intervalEl.max = '52';
     intervalEl.value = String(parts.interval || 1);
     const intervalRow = workFieldBox(body, '每隔（天 / 周 / 月）', intervalEl);
     untilEl = workElNew('input', 'work-input');
+    untilEl.id = 'work-event-until';
     untilEl.type = 'date';
     untilEl.value = parts.until || '';
     const untilRow = workFieldBox(body, '重复截止（可选）', untilEl);
@@ -202,6 +210,7 @@ function workOpenEventDialog(ev) {
     repeatEl.onchange = syncRepeat;
     syncRepeat();
     remindEl = workField(body, '提醒', workElNew('select', 'work-input'));
+    remindEl.id = 'work-event-remind';
     const remindOpts = [[0, '不提醒'], [5, '提前 5 分钟'], [10, '提前 10 分钟'], [30, '提前 30 分钟'], [60, '提前 1 小时']];
     const curRemind = editing ? Number(ev.remind_before || 0) : 10;
     if (curRemind && !remindOpts.some(([v]) => v === curRemind)) {
@@ -253,24 +262,54 @@ function workOpenEventDialog(ev) {
       toastErr(editing ? '保存日程失败' : '创建日程失败', e);
       return false;
     }
+  }, {
+    draftKey: editing && ev.id ? ('work:event:' + ev.id) : 'work:event:new',
+    draftSummary: (d) => '标题：' + (d['work-event-title'] || '（空）')
+      + (d['work-event-location'] ? ' ｜ 地点：' + d['work-event-location'] : ''),
   });
 }
 async function workDeleteEvent(ev, title) {
   if (typeof ev === 'string') {                    // 兼容旧调用
-    if (!window.confirm('删除日程「' + title + '」？')) return;
+    if (!(await appConfirm('删除日程「' + title + '」？', { okText: '删除日程', danger: true }))) return;
     return workDeleteEventRequest({ op: 'delete', id: ev }, '日程已删除');
   }
   if (!ev) return;
   if (ev.rrule && ev.occurrence_at) return workDeleteRecurring(ev);
-  if (!window.confirm('删除日程「' + (ev.title || '') + '」？')) return;
+  if (!(await appConfirm('删除日程「' + (ev.title || '') + '」？', { okText: '删除日程', danger: true }))) return;
   return workDeleteEventRequest({ op: 'delete', id: ev.id }, '日程已删除');
 }
 async function workDeleteEventRequest(payload, okMsg) {
+  // 可逆删除（UX-11）：删除前取快照，删除后给 Undo Toast 重建日程
+  let snap = null;
+  if (payload && payload.op === 'delete' && payload.id && payload.scope !== 'one') {
+    try {
+      const g = await api('/api/calendar/events', { op: 'get', id: payload.id });
+      if (g && g.ok && g.event) snap = g.event;
+    } catch (e) { snap = null; }
+  }
   try {
     const r = await api('/api/calendar/events', payload);
     if (!r.ok) throw new Error(r.error || '删除失败');
     await workLoad(true);
-    toast(okMsg, 'success');
+    const undo = snap ? () => {
+      const st = Number(snap.start_at || 0);
+      const en = Number(snap.end_at || 0) || (st + 3600);
+      const body = {
+        op: 'create', title: snap.title || '', all_day: !!snap.all_day,
+        location: snap.location || '', notes: snap.notes || '',
+        rrule: snap.rrule || '', remind_before: Number(snap.remind_before || 0),
+        start_at: (typeof workLocalInput === 'function' && st > 0)
+          ? workLocalInput(st).replace('T', ' ') : snap.start_at,
+        end_at: (typeof workLocalInput === 'function' && en > 0)
+          ? workLocalInput(en).replace('T', ' ') : snap.end_at,
+      };
+      return api('/api/calendar/events', body).then((rr) => {
+        if (!rr || !rr.ok) throw new Error((rr && rr.error) || '重建失败');
+        toast('已恢复日程「' + (snap.title || '') + '」', 'success');
+        return workLoad(true);
+      }).catch((e2) => { toastErr('撤销删除失败', e2); });
+    } : null;
+    toast(okMsg, 'success', undo ? { onUndo: undo, undoLabel: '撤销' } : undefined);
   } catch (e) {
     toastErr('删除日程失败', e);
   }
@@ -347,7 +386,7 @@ function workImportIcsPick() {
   inp.click();
 }
 async function workCleanupEvents() {
-  if (!window.confirm('清理所有已结束的一次性日程？重复日程会保留，操作不可恢复。')) return;
+  if (!(await appConfirm('清理所有已结束的一次性日程？重复日程会保留，操作不可恢复。', { okText: '清理已结束日程', danger: true }))) return;
   try {
     const r = await api('/api/calendar/events', { op: 'cleanup' });
     if (!r.ok) throw new Error(r.error || '清理失败');

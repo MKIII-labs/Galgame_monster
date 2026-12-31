@@ -191,21 +191,16 @@
   function setSaveState(kind) {
     const el = $0('#nt-save');
     if (!el) return;
-    el.classList.toggle('saving', kind === 'saving');
-    el.classList.toggle('error', kind === 'error' || kind === 'conflict' || kind === 'offline');
-    if (kind === 'saving') el.textContent = '保存中…';
-    else if (kind === 'dirty') el.textContent = '未保存';
-    else if (kind === 'error') el.textContent = '保存失败';
-    else if (kind === 'offline') el.textContent = '保存失败';
-    else if (kind === 'conflict') el.textContent = '有冲突';
-    else if (kind === 'saved') {
-      const d = new Date((WS.lastSavedAt || Date.now() / 1000) * 1000);
-      const hh = String(d.getHours()).padStart(2, '0');
-      const mm = String(d.getMinutes()).padStart(2, '0');
-      el.textContent = '已保存 ' + hh + ':' + mm;
-    } else el.textContent = '—';
-    el.title = kind === 'offline' ? '保存失败，内容尚未写入本地；点击重试保存（Ctrl+S）'
-      : '点击立即保存（Ctrl+S）';
+    const at = (WS.lastSavedAt || Date.now() / 1000) * 1000;
+    const tip = '点击立即保存（Ctrl+S）';
+    if (typeof gmStatusSet !== 'function') { el.textContent = kind === 'saved' ? '已保存' : (kind || '—'); return; }
+    if (kind === 'saved') gmStatusSet(el, 'saved', { at: at, title: tip });
+    else if (kind === 'saving') gmStatusSet(el, 'saving', { title: '正在保存…' });
+    else if (kind === 'dirty') gmStatusSet(el, 'dirty', { title: tip });
+    else if (kind === 'offline') gmStatusSet(el, 'error', { text: '保存失败 · 点击重试', title: '保存失败，内容尚未写入本地；点击重试保存（Ctrl+S）' });
+    else if (kind === 'error') gmStatusSet(el, 'error', { text: '保存失败 · 点击重试', title: '点击重试保存（Ctrl+S）' });
+    else if (kind === 'conflict') gmStatusSet(el, 'conflict', { title: tip });
+    else gmStatusSet(el, 'idle');
   }
   /* 顶部提示条：保存冲突 / 其它窗口已更新，共用一条，避免堆叠。 */
   function showNoteBanner(kind, text, actions) {
@@ -539,7 +534,21 @@
       });
     };
     walk(WS.tree, 0, '');
-    box.innerHTML = html || '<div class="hint nt-blank">还没有笔记。点上方「新建笔记」开始，或在对话消息上点「整段记入笔记」。</div>';
+    if (html) {
+      box.innerHTML = html;
+    } else if (typeof window.gmEmptyState === 'function') {
+      box.innerHTML = '';
+      box.appendChild(window.gmEmptyState({
+        icon: 'note', title: '还没有笔记',
+        desc: '新建一篇开始，或在对话消息上点「整段记入笔记」；也可以把 Markdown 文件拖进笔记库导入。',
+        actions: [
+          { label: '新建笔记', primary: true, onClick: () => newNote() },
+        ],
+        help: { label: '笔记使用帮助', term: '笔记 大纲 双链 批注 图谱' },
+      }));
+    } else {
+      box.innerHTML = '<div class="hint nt-blank">还没有笔记。点上方「新建笔记」开始，或在对话消息上点「整段记入笔记」。</div>';
+    }
     renderVaultMeta();
     renderDockFiles();
     paintSelection();
@@ -994,9 +1003,7 @@
       : (kindOfPath(list[0]) === 'dir'
         ? '删除文件夹「' + list[0] + '」及里面全部笔记？不可撤销'
         : '删除笔记「' + noteTitleOf(list[0]) + '」？该操作不可撤销');
-    const ok = typeof appConfirm === 'function'
-      ? await appConfirm(msg, { danger: true, okText: '删除' })
-      : confirm(msg);
+    const ok = await appConfirm(msg, { danger: true, okText: '删除' });
     if (!ok) return;
     if (isCurrent) { clearTimeout(WS.saveTimer); WS.dirty = false; }
     let tree = WS.tree;
@@ -1094,6 +1101,7 @@
     endLoading();
     if (!r || !r.ok) { toast('打开失败：' + ((r && r.error) || '笔记不存在'), 'error'); return; }
     WS.current = path;
+    WS.outlineAll = false;
     state.noteCurrent = path;                 // 兼容仍在读旧状态的外部代码
     WS.annos = (ar && ar.items) || [];
     WS.dirty = false;
@@ -1662,9 +1670,7 @@
   async function restoreVersion() {
     if (!WS.current || !WS.verSel || WS.verContent == null) return;
     const time = verTime(WS.verSel);
-    const ok = typeof appConfirm === 'function'
-      ? await appConfirm('恢复 ' + time + ' 的版本？当前内容会先保存为一个历史版本。', { okText: '恢复' })
-      : window.confirm('恢复这个版本？');
+    const ok = await appConfirm('恢复 ' + time + ' 的版本？当前内容会先保存为一个历史版本。', { okText: '恢复' });
     if (!ok) return;
     applyContent(WS.verContent);
     WS.dirty = true;
@@ -1699,12 +1705,23 @@
     const box = $0('#nt-outline');
     if (!box) return;
     const hs = headingList();
+    // UX-19：大纲超过 80 条时先渲染前 80 条，其余按需展开，避免单篇长笔记一次建几百个按钮
+    const OUT_CAP = 80;
+    const shownCount = (!WS.outlineAll && hs.length > OUT_CAP) ? OUT_CAP : hs.length;
     box.innerHTML = hs.length
-      ? hs.map((h, i) => '<button type="button" class="nt-out-item lv' + h.level +
+      ? hs.slice(0, shownCount).map((h, i) => '<button type="button" class="nt-out-item lv' + h.level +
           '" data-i="' + i + '">' + escapeHtml(h.text) + '</button>').join('')
+        + (shownCount < hs.length
+          ? '<button type="button" class="nt-out-item nt-out-more" data-more="1">显示全部 ' + hs.length + ' 个标题</button>'
+          : (WS.outlineAll && hs.length > OUT_CAP
+            ? '<button type="button" class="nt-out-item nt-out-more" data-more="1">收起（只看前 ' + OUT_CAP + ' 个）</button>'
+            : ''))
       : '<div class="hint nt-pane-hint">还没有标题。用 H1 / H2 写小节，这里会生成大纲。</div>';
     box.querySelectorAll('.nt-out-item').forEach((btn) => {
-      btn.onclick = () => jumpToHeading(hs[Number(btn.dataset.i)]);
+      btn.onclick = () => {
+        if (btn.dataset.more) { WS.outlineAll = !WS.outlineAll; renderOutline(); return; }
+        jumpToHeading(hs[Number(btn.dataset.i)]);
+      };
     });
     scheduleOutlineActive();
   }
@@ -2135,10 +2152,25 @@
     el.querySelector('.nt-anno-cancel').onclick = hideAnnoPop;
     el.querySelector('.nt-anno-save').onclick = saveAnnoPop;
     el.querySelector('.nt-anno-del').onclick = deleteAnnoPop;
+    // 批注草稿（UX-11）：输入时按「笔记 + 锚点」保存，重开时询问恢复
+    const ta = el.querySelector('.nt-anno-text');
+    ta.addEventListener('input', () => {
+      if (!window.gmDraftStore || !el.dataset.draftKey) return;
+      clearTimeout(annoDraftTimer);
+      annoDraftTimer = setTimeout(() => {
+        const v = ta.value;
+        if (!v.trim() || (noteAnnoDraft && v === (noteAnnoDraft.comment || ''))) {
+          window.gmDraftStore.remove('anno', el.dataset.draftKey);
+          return;
+        }
+        window.gmDraftStore.save('anno', el.dataset.draftKey, { text: v, quote: (noteAnnoDraft && noteAnnoDraft.quote) || '' });
+      }, 500);
+    });
     ($0('#notes-modal') || document.body).appendChild(el);
     noteAnnoPop = el;
     return el;
   }
+  let annoDraftTimer = 0;
   function hideAnnoPop() {
     if (noteAnnoPop) noteAnnoPop.classList.add('hidden');
     noteAnnoDraft = null;
@@ -2182,6 +2214,23 @@
     pop.querySelector('.nt-anno-quote').textContent = info.quote.length > 80 ? info.quote.slice(0, 80) + '…' : info.quote;
     pop.querySelector('.nt-anno-text').value = info.comment || '';
     pop.querySelector('.nt-anno-del').classList.toggle('hidden', !info.id);
+    // 草稿 key：笔记路径 + 批注 id（新建时用锚点序号/引用片段兜底）
+    const anchorKey = info.id || ('new-' + String(info.nth != null ? info.nth : info.quote || '').slice(0, 24));
+    pop.dataset.draftKey = String(WS.current || '') + ':' + anchorKey;
+    const restoreKey = pop.dataset.draftKey;
+    if (window.gmDraftStore && window.gmDraftStore.load('anno', restoreKey)) {
+      setTimeout(() => {
+        if (!noteAnnoPop || noteAnnoPop.dataset.draftKey !== restoreKey) return;
+        window.gmDraftStore.askRestore('anno', restoreKey, {
+          title: '恢复未保存的批注草稿？',
+          summary: (d) => '内容：' + String(d.text || '').slice(0, 60),
+        }).then((data) => {
+          if (!data || !noteAnnoPop || noteAnnoPop.dataset.draftKey !== restoreKey) return;
+          noteAnnoPop.querySelector('.nt-anno-text').value = data.text || '';
+          toast('已恢复批注草稿');
+        }).catch(() => {});
+      }, 30);
+    }
     pop.classList.remove('hidden');
     const w = Math.min(360, window.innerWidth - 24);
     pop.style.width = w + 'px';
@@ -2203,6 +2252,7 @@
       suffix: noteAnnoDraft.suffix, nth: noteAnnoDraft.nth, comment: comment,
     });
     if (!r || !r.ok) { toast('保存失败：' + ((r && r.error) || '')); return; }
+    if (window.gmDraftStore && pop.dataset.draftKey) window.gmDraftStore.remove('anno', pop.dataset.draftKey);
     WS.annos = r.items || [];
     hideAnnoPop();
     if (readBoxes().length) renderPreview();
@@ -2214,6 +2264,9 @@
     if (!(await AnnoKit.confirmDelete())) return;
     const r = await AnnoKit.remove('note', { path: WS.current, id: noteAnnoDraft.id });
     if (!r || !r.ok) { toast('删除失败'); return; }
+    if (window.gmDraftStore && noteAnnoPop && noteAnnoPop.dataset.draftKey) {
+      window.gmDraftStore.remove('anno', noteAnnoPop.dataset.draftKey);
+    }
     WS.annos = r.items || [];
     hideAnnoPop();
     if (readBoxes().length) renderPreview();
@@ -2273,10 +2326,18 @@
     }
     const th = graphTheme();
     const cur = WS.current;
+    // UX-19 大图降级：超过上限只绘制连接最多的子图；减弱动效 / 低功耗设备减少物理迭代
+    const gLimit = typeof gmGraphDegradeLimit === 'function'
+      ? gmGraphDegradeLimit(g.nodes, g.edges, { maxNodes: 240, keep: [cur].filter(Boolean) })
+      : { nodes: g.nodes, edges: g.edges, hiddenNodes: 0, hiddenEdges: 0, degraded: false };
+    const drawNodes = gLimit.nodes;
+    const drawEdges = gLimit.edges;
+    const gReduce = (typeof gmGraphReduceMotion === 'function' && gmGraphReduceMotion())
+      || (typeof gmGraphLowPower === 'function' && gmGraphLowPower());
     const activeColor = { background: th.accentSoft, border: th.accent,
                           highlight: { background: th.accentSoft, border: th.accent },
                           hover: { background: th.accentSoft, border: th.accent } };
-    const nodes = g.nodes.map((n) => {
+    const nodes = drawNodes.map((n) => {
       const missing = !!n.missing;
       const active = n.id === cur;
       const o = {
@@ -2292,18 +2353,30 @@
       if (p && typeof p.x === 'number') { o.x = p.x; o.y = p.y; }
       return o;
     });
-    const edges = g.edges.map((e) => ({
+    const edges = drawEdges.map((e) => ({
       id: e.id, from: e.from, to: e.to, color: { color: th.edge, highlight: th.edge, hover: th.edge },
       arrows: { to: { enabled: true, scaleFactor: 0.6 } }, width: 1.5,
     }));
+    const canStatic = (gLimit.degraded || gReduce)
+      && nodes.length > 0 && nodes.every((n) => typeof n.x === 'number' && typeof n.y === 'number');
     try {
       const ds = { nodes: new vis.DataSet(nodes), edges: new vis.DataSet(edges) };
       WS.graphNet = new vis.Network(el, ds, {
-        physics: { stabilization: { enabled: true, iterations: 150 },
-                   barnesHut: { gravitationalConstant: -6000, springLength: 120 } },
-        interaction: { hover: true }, locale: 'cn', locales: VIS_LOCALES,
+        physics: canStatic ? { enabled: false }
+          : { stabilization: { enabled: true, iterations: (gLimit.degraded || gReduce) ? 60 : 150 },
+              barnesHut: { gravitationalConstant: -6000, springLength: 120 } },
+        interaction: { hover: !gLimit.degraded }, locale: 'cn', locales: VIS_LOCALES,
       });
       WS.graphNet._ds = ds;
+      if (typeof gmGraphMountSummary === 'function') {
+        gmGraphMountSummary(el, g.nodes || [], g.edges || [], {
+          title: '笔记关系图谱',
+          note: gLimit.degraded
+            ? ('节点 / 连线较多，已降级为只绘制连接最多的 ' + drawNodes.length + ' 个节点（原 ' + (g.nodes || []).length + ' 个）'
+              + (gReduce ? '，并减少物理迭代' : '') + '。')
+            : (gReduce ? '已按减弱动效 / 低功耗设备减少物理迭代。' : ''),
+        });
+      }
       WS.graphNet.on('stabilized', () => captureGraphPositions());
       WS.graphNet.on('dragEnd', (p) => captureGraphPositions(p.nodes));
       WS.graphNet.on('click', (p) => {
@@ -3028,10 +3101,8 @@
     if (window.NoteGraph && window.NoteGraph.isActive()) window.NoteGraph.refresh();
   }
   async function openNotesModal() {
-    // 笔记样式按需加载（首屏不解析 notes.css）；失败不阻塞打开
-    if (typeof window.gmLoadGroup === 'function') {
-      try { await window.gmLoadGroup('notes-css'); } catch (e) { /* 忽略 */ }
-    }
+    // 笔记样式按需加载（首屏不解析 notes.css）；失败不阻塞打开，但必须提示原因并给重试
+    await ensureNotesCss();
     initNoteGraph();
     if (!editor) {
       editor = window.NoteBlocks.mount(edNode(), {
@@ -3153,7 +3224,22 @@
      没打开过笔记面板时 notes.css 还没下载，直接建浮层 / 挂「已记入笔记」标记会变成无样式的裸节点。 */
   function ensureNotesCss() {
     if (typeof window.gmLoadGroup !== 'function') return Promise.resolve();
-    try { return window.gmLoadGroup('notes-css').catch(() => {}); } catch (e) { return Promise.resolve(); }
+    let p;
+    try { p = window.gmLoadGroup('notes-css'); } catch (e) { p = Promise.reject(e); }
+    return p.catch((e) => {
+      if (typeof toast === 'function') {
+        toast('笔记样式加载失败：' + ((e && e.message) || e), 'error', {
+          action: {
+            label: '重试',
+            run: () => window.gmLoadGroup('notes-css')
+              .then(() => { if (typeof toast === 'function') toast('笔记样式已就绪', 'ok'); })
+              .catch((e2) => {
+                if (typeof toast === 'function') toast('笔记样式仍加载失败：' + ((e2 && e2.message) || e2), 'error');
+              }),
+          },
+        });
+      }
+    });
   }
   async function capturePop(text, meta) {
     text = String(text || '').trim();
@@ -3412,6 +3498,11 @@
     $0('#nt-new').onclick = () => newNote();
     $0('#nt-new-folder').onclick = () => newFolder('');
     $0('#nt-empty-new').onclick = () => newNote();
+    const emptyHelp = $0('#nt-empty-help');
+    if (emptyHelp) emptyHelp.onclick = () => {
+      if (typeof window.gmOpenHelp === 'function') window.gmOpenHelp('笔记 大纲 双链 批注 图谱');
+      else toast('可在「设置 → 帮助」查看笔记说明');
+    };
     $0('#nt-quickbtn').onclick = () => quickOpen();
     $0('#nt-dock-file-btn').onclick = () => openDockPick();
     $0('#nt-dock-new').onclick = () => newNote();

@@ -284,8 +284,11 @@
     return promise;
   }
 
-  /* 子序列模糊匹配：ideFuzzyScoreLower 假定入参已小写。 */
+  /* 子序列模糊匹配：ideFuzzyScoreLower 假定入参已小写；与全局命令中心共用 gmSearch。 */
   function fuzzyScoreLower(t, q) {
+    if (window.gmSearch && typeof window.gmSearch.fuzzyScoreLower === 'function') {
+      return window.gmSearch.fuzzyScoreLower(t, q);
+    }
     if (!q) return 0;
     let ti = 0;
     let score = 0;
@@ -304,6 +307,9 @@
     return score;
   }
   function fuzzyScore(text, query) {
+    if (window.gmSearch && typeof window.gmSearch.fuzzyScore === 'function') {
+      return window.gmSearch.fuzzyScore(text, query);
+    }
     return fuzzyScoreLower(String(text || '').toLowerCase(), String(query || '').toLowerCase());
   }
 
@@ -507,6 +513,7 @@
     return '输入文件名快速打开…（@ 符号 / : 行号 / > 命令）';
   }
 
+  let paletteOv = null;   // UX-09：IDE 命令面板的浮层句柄
   function idePaletteOpen(mode) {
     const m = mode || 'file';
     const wasOpen = isPaletteOpen();
@@ -526,8 +533,22 @@
     inp.removeAttribute('aria-activedescendant');
     inp.focus();
     idePaletteRender('', false);
+    if (window.gmOverlay && (!paletteOv || paletteOv.isClosed())) {
+      paletteOv = window.gmOverlay.open({
+        id: 'ide-cmd', root: box, panel: box, initial: inp,
+        trap: true, inert: false, esc: true,
+        onClose: () => { paletteOv = null; idePaletteClose(true); },
+      });
+    }
   }
   function idePaletteClose(restorePrevFocus) {
+    if (paletteOv && !paletteOv.isClosed()) {
+      const h = paletteOv;
+      paletteOv = null;
+      h.onClose = null;
+      h.close('api');
+    }
+    paletteOv = null;
     const b = document.querySelector('#ide-cmd');
     if (b) b.classList.add('hidden');
     const inp = document.querySelector('#ide-cmd-input');

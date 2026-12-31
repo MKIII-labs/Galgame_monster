@@ -316,6 +316,25 @@ html[data-theme="dark"][data-contrast="high"] .avatar::before { background: line
 .cf-actions button:hover { border-color: var(--border-strong); }
 .cf-actions .cf-yes { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .cf-actions .cf-yes.danger { background: var(--danger); border-color: var(--danger); color: var(--on-accent); }
+/* gmDialog：统一弹窗平台（盖过命令面板 / toast；窄屏退化为底部抽屉） */
+.gm-dialog-mask { z-index: var(--z-top); }
+.gm-dialog { width: min(440px, 92vw); max-height: calc(100vh - 40px); overflow: auto; animation: gmDlgIn var(--t-fast) var(--ease); }
+.gm-dialog-title { margin: 0 0 8px; color: var(--text); font-size: var(--fs-lg); font-weight: var(--fw-bold); line-height: var(--lh-tight); }
+.gm-dialog-detail { margin-top: 8px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--bg-input); color: var(--text-dim); font-size: var(--fs-sm); line-height: var(--lh); white-space: pre-wrap; }
+.gm-dialog-input { width: 100%; margin-top: 12px; }
+.gm-dialog-err { margin-top: 8px; color: var(--danger); font-size: var(--fs-sm); }
+.gm-dialog-actions button { min-height: 34px; }
+.gm-dialog-actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.gm-dialog-actions .cf-no { color: var(--text-dim); }
+.gm-dialog-mask.is-sheet { align-items: flex-end; padding: 0; }
+.gm-dialog-mask.is-sheet .gm-dialog { width: min(520px, 100%); border-radius: var(--radius-lg) var(--radius-lg) 0 0; animation: gmSheetIn var(--t-fast) var(--ease); }
+@media (max-width: 640px) {
+  .gm-dialog-mask { align-items: flex-end; padding: 0; }
+  .gm-dialog { width: 100%; max-width: 100%; border-radius: var(--radius-lg) var(--radius-lg) 0 0; animation: gmSheetIn var(--t-fast) var(--ease); }
+  .gm-dialog-actions button { flex: 1; min-height: 44px; }
+}
+@keyframes gmDlgIn { from { opacity: 0; transform: translateY(8px); } }
+@keyframes gmSheetIn { from { opacity: 0; transform: translateY(24px); } }
 @keyframes cfFade { from { opacity: 0; } }
 /* ---------------- 站内确认框结束 ---------------- */
 /* ---------------- Markdown ---------------- */

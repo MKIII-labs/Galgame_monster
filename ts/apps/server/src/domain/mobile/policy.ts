@@ -4,8 +4,8 @@
  * 手机只能触达「聊天 / 审批 / 截图 / 语音 / 会话读取」，
  * 配置、终端、IDE、插件、密钥等一律不在名单里（网关直接拒绝，不转发）。
  */
-const GET_PATHS = new Set(["/api/mobile/state"]);
-const POST_PATHS = new Set(["/api/mobile/state", "/api/chat", "/api/chat/attach", "/api/stop", "/api/session/new",
+const GET_PATHS = new Set(["/api/mobile/state", "/api/mobile/handoff"]);
+const POST_PATHS = new Set(["/api/mobile/state", "/api/mobile/handoff", "/api/chat", "/api/chat/attach", "/api/stop", "/api/session/new",
   "/api/session/messages", "/api/session/search", "/api/agent/approve", "/api/agent/answer", "/api/agent/ask/dismiss",
   "/api/sandbox/raw", "/api/attach/get", "/api/stt", "/api/stt/polish", ]);
 /** 需要设备私钥签名（网关校验）+ 手机端生物识别的敏感动作 */

@@ -98,6 +98,8 @@
 <link rel="stylesheet" href="/static/css/ui.css">
 <!-- GM 组件层（极简工具型 SaaS，gm-* 命名，仅引用 tokens 语义令牌） -->
 <link rel="stylesheet" href="/static/css/ui-kit.css">
+<!-- P1 UX 组件层：异步三态 / 离线横幅 / 字段校验 / 空状态 / 后台任务状态 -->
+<link rel="stylesheet" href="/static/css/ux.css">
 <!-- 界面重构壳层：固定导航 / 顶栏 / 检查器 / 命令面板 / 全屏设置 -->
 <link rel="stylesheet" href="/static/css/shell.css">
 <link rel="stylesheet" href="/static/css/run-footer.css">
@@ -466,18 +468,26 @@
         <span id="app-page-title" class="topbar-title">对话</span>
         <span id="app-page-sub" class="topbar-sub">Solo</span>
       </div>
-      <button id="btn-palette" class="topbar-cmd" type="button" title="打开命令面板（Ctrl/⌘ K）">
+      <button id="btn-palette" class="topbar-cmd" type="button" data-hk="global.palette" data-tip="打开命令面板" title="打开命令面板（Ctrl/⌘ K）">
         <svg class="ic"><use href="#i-search"/></svg>
         <span>搜索或跳转</span>
         <kbd>Ctrl K</kbd>
       </button>
       <div class="topbar-right">
         <span id="status-line" class="status-line" aria-live="polite">加载中…</span>
+        <button id="btn-run-state" class="topbar-icon run-state-btn hidden" type="button" title="后台任务状态" aria-label="后台任务状态" aria-expanded="false" aria-controls="run-state-pop">
+          <span class="run-state-dot" aria-hidden="true"></span>
+          <span id="run-state-label" class="run-state-label"></span>
+        </button>
+        <button id="btn-pending" class="topbar-icon pending-btn" type="button" title="待处理" aria-label="待处理" aria-expanded="false" aria-controls="notify-center">
+          <svg class="ic"><use href="#i-alert"/></svg>
+          <span id="pending-badge" class="notify-badge pending-badge hidden" aria-hidden="true">0</span>
+        </button>
         <button id="btn-notify-center" class="topbar-icon notify-bell" type="button" title="通知中心" aria-label="通知中心" aria-expanded="false" aria-controls="notify-center">
           <svg class="ic"><use href="#i-bell"/></svg>
           <span id="notify-badge" class="notify-badge hidden" aria-hidden="true">0</span>
         </button>
-        <button id="btn-inspector" class="topbar-icon" type="button" title="检查器：概览 / 今日 / 计划 / 变更 / 工具 / 旁注" aria-label="打开检查器" aria-controls="inspector" aria-expanded="false">
+        <button id="btn-inspector" class="topbar-icon" type="button" data-hk="global.inspector" data-tip="检查器：概览 / 今日 / 计划 / 变更 / 工具 / 旁注" title="检查器：概览 / 今日 / 计划 / 变更 / 工具 / 旁注" aria-label="打开检查器" aria-controls="inspector" aria-expanded="false">
           <svg class="ic"><use href="#i-panel"/></svg>
         </button>
       </div>
@@ -489,7 +499,7 @@
       </div>
     </header>
   <!-- 通知中心：顶栏铃铛展开的应用内通知历史（桌面横幅之外的第二落点） -->
-  <section id="notify-center" class="notify-center hidden" role="dialog" aria-label="通知中心">
+  <section id="notify-center" class="notify-center hidden" role="dialog" aria-modal="true" aria-label="通知中心">
     <div class="nc-head">
       <div class="nc-head-main">
         <h3 class="nc-title">通知中心</h3>
@@ -510,14 +520,40 @@
         <input type="checkbox" id="notify-dnd-quick" aria-label="免打扰">
       </label>
     </div>
-    <div class="nc-tabs" role="tablist" aria-label="通知筛选">
-      <button class="nc-tab active" type="button" role="tab" data-filter="all" aria-selected="true">全部</button>
-      <button class="nc-tab" type="button" role="tab" data-filter="unread" aria-selected="false">未读</button>
+    <!-- 双区：待处理（现在要你处理的事）/ 通知（历史记录） -->
+    <div class="nc-zones" role="tablist" aria-label="面板分区">
+      <button class="nc-zone" type="button" role="tab" data-zone="pending" aria-selected="false">待处理 <span id="pending-zone-count" class="nc-zone-count zero">0</span></button>
+      <button class="nc-zone active" type="button" role="tab" data-zone="notify" aria-selected="true">通知 <span id="notify-zone-count" class="nc-zone-count zero">0</span></button>
     </div>
-    <div id="notify-center-list" class="nc-list" role="list"></div>
-    <div class="nc-foot">
-      <span class="nc-foot-hint">保留最近 100 条通知</span>
-      <button id="notify-clear" class="nc-link danger" type="button">清空全部</button>
+    <div id="pending-center-body" class="nc-pending hidden">
+      <div id="pending-center-list" class="nc-pending-list" role="list" aria-label="待处理列表"></div>
+      <div class="nc-foot">
+        <span class="nc-foot-hint">↑↓ 选择 · Enter 去处理 · Esc 关闭</span>
+        <button id="pending-refresh" class="nc-link" type="button">刷新</button>
+      </div>
+    </div>
+    <div id="notify-zone-body" class="nc-notify-zone">
+      <div class="nc-tabs" role="tablist" aria-label="通知筛选">
+        <button class="nc-tab active" type="button" role="tab" data-filter="all" aria-selected="true">全部</button>
+        <button class="nc-tab" type="button" role="tab" data-filter="unread" aria-selected="false">未读</button>
+        <button class="nc-tab" type="button" role="tab" data-filter="system" aria-selected="false">系统</button>
+      </div>
+      <div id="notify-center-list" class="nc-list" role="list"></div>
+      <div class="nc-foot">
+        <span class="nc-foot-hint">保留最近 100 条通知</span>
+        <button id="notify-clear" class="nc-link danger" type="button">清空全部</button>
+      </div>
+    </div>
+  </section>
+  <!-- 后台任务状态气泡（UX-15）：顶栏运行态指示点击展开 -->
+  <section id="run-state-pop" class="run-state-pop hidden" role="dialog" aria-label="后台任务状态">
+    <div class="rs-head">
+      <b class="rs-title">后台任务</b>
+      <button id="run-state-close" class="nc-icon-btn" type="button" title="关闭" aria-label="关闭后台任务面板"><svg class="ic"><use href="#i-cross"/></svg></button>
+    </div>
+    <div id="run-state-body" class="rs-body"></div>
+    <div class="rs-foot">
+      <button id="run-state-pending" class="nc-link" type="button">打开待处理中心</button>
     </div>
   </section>
   <!-- 工作区行：主内容 + 右侧检查器，位于顶栏之下（顶栏与窗口按钮始终横跨整窗） -->
@@ -578,7 +614,7 @@
         </button>
         <!-- 内置浏览器入口：只在 Electron 桥接可用时显示（browser.js 给 html 挂 has-browser） -->
         <button class="act-btn" id="btn-browser" type="button" title="内置浏览器" aria-label="内置浏览器" aria-pressed="false"><svg class="ic"><use href="#i-globe"/></svg></button>
-        <button class="act-btn" id="ide-term-act" title="终端（Ctrl+`）"><svg class="ic"><use href="#i-terminal"/></svg></button>
+        <button class="act-btn" id="ide-term-act" data-hk="ide.terminal" data-tip="终端" title="终端（Ctrl+`）"><svg class="ic"><use href="#i-terminal"/></svg></button>
         <span class="act-spacer"></span>
         <button class="act-btn" id="ide-open-vscode" title="在 VS Code 中打开当前沙箱"><svg class="ic"><use href="#i-code"/></svg></button>
       </div>
@@ -658,10 +694,10 @@
             </div>
           </div>
           <div class="ide-debug-toolbar">
-            <button type="button" data-dact="continue" title="继续（F5）">▶</button>
-            <button type="button" data-dact="next" title="单步跳过（F10）">⤼</button>
-            <button type="button" data-dact="step_in" title="单步进入（F11）">⤓</button>
-            <button type="button" data-dact="step_out" title="单步跳出（Shift+F11）">⤒</button>
+            <button type="button" data-dact="continue" data-hk="ide.debugStart" data-tip="继续" title="继续（F5）">▶</button>
+            <button type="button" data-dact="next" data-hk="ide.debugNext" data-tip="单步跳过" title="单步跳过（F10）">⤼</button>
+            <button type="button" data-dact="step_in" data-hk="ide.debugIn" data-tip="单步进入" title="单步进入（F11）">⤓</button>
+            <button type="button" data-dact="step_out" data-hk="ide.debugOut" data-tip="单步跳出" title="单步跳出（Shift+F11）">⤒</button>
             <button type="button" data-dact="pause" title="暂停">⏸</button>
           </div>
           <div class="ide-debug-sec">
@@ -692,7 +728,7 @@
         <div class="ide-side-head">
           <span class="ide-side-title">批注</span>
           <span class="ide-side-actions">
-            <button id="ide-anno-add" class="ico-btn" title="为选中行添加批注（Ctrl+Alt+M）"><svg class="ic"><use href="#i-note"/></svg></button>
+            <button id="ide-anno-add" class="ico-btn" data-hk="ed.addAnno" data-tip="为选中行添加批注" title="为选中行添加批注（Ctrl+Alt+M）"><svg class="ic"><use href="#i-note"/></svg></button>
             <button id="ide-anno-refresh" class="ico-btn" title="刷新"><svg class="ic"><use href="#i-refresh"/></svg></button>
           </span>
         </div>
@@ -786,7 +822,7 @@
         <div class="ide-pane active" data-pane="left">
         <div class="ide-tabsbar">
           <div id="ide-tabs" class="ide-tabs" role="tablist" aria-label="左侧编辑器标签"></div>
-          <button id="ide-run-btn" class="ico-btn hidden" title="运行 / 编译并运行（Ctrl+Alt+R）"><svg class="ic"><use href="#i-play"/></svg></button>
+          <button id="ide-run-btn" class="ico-btn hidden" data-hk="ed.runFile" data-tip="运行 / 编译并运行" title="运行 / 编译并运行（Ctrl+Alt+R）"><svg class="ic"><use href="#i-play"/></svg></button>
           <button id="ide-md-btn" class="ico-btn hidden" title="在侧边打开预览（Alt+点击在当前分组打开）" aria-label="在侧边打开预览"><svg class="ic"><use href="#i-open-preview"/></svg></button>
           <button id="ide-preview-btn" class="ico-btn hidden" title="网页预览"><svg class="ic"><use href="#i-globe"/></svg></button>
           <button id="ide-diff-btn" class="ico-btn hidden" title="查看 AI 变更审阅"><svg class="ic"><use href="#i-history"/></svg></button>
@@ -916,8 +952,8 @@
                   </div>
                   <button id="ide-review-prev" class="ico-btn" title="上一个文件" type="button">‹</button>
                   <button id="ide-review-next" class="ico-btn" title="下一个文件" type="button">›</button>
-                  <button id="ide-review-undo" class="review-btn ghost" type="button" title="拒绝改动（Ctrl+Backspace）">拒绝 <kbd>Ctrl</kbd><kbd>Backspace</kbd></button>
-                  <button id="ide-review-keep" class="review-btn primary" type="button" title="接受改动（Ctrl+Enter）">接受 <kbd>Ctrl</kbd><kbd>Enter</kbd></button>
+                  <button id="ide-review-undo" class="review-btn ghost" type="button" data-hk="ide.reviewReject" data-tip="拒绝改动" title="拒绝改动（Ctrl+Backspace）">拒绝 <kbd>Ctrl</kbd><kbd>Backspace</kbd></button>
+                  <button id="ide-review-keep" class="review-btn primary" type="button" data-hk="ide.reviewAccept" data-tip="接受改动" title="接受改动（Ctrl+Enter）">接受 <kbd>Ctrl</kbd><kbd>Enter</kbd></button>
                   <div class="review-more">
                     <button id="ide-review-more-btn" class="ico-btn" type="button" title="更多审阅操作" aria-label="更多审阅操作" aria-haspopup="menu" aria-controls="ide-review-extra" aria-expanded="false">⋯</button>
                   </div>
@@ -984,7 +1020,7 @@
           <div class="ide-term-tabsbar">
             <div id="ide-term-tabs" class="ide-term-tabs" role="tablist" aria-label="终端"></div>
             <span class="ide-term-actions">
-              <button id="ide-term-new" class="ico-btn" type="button" title="新建终端（Ctrl+Shift+`）">＋</button>
+              <button id="ide-term-new" class="ico-btn" type="button" data-hk="ide.terminalNew" data-tip="新建终端" title="新建终端（Ctrl+Shift+`）">＋</button>
               <button id="ide-term-interrupt" class="ico-btn" type="button" title="中断（Ctrl+C）">■</button>
               <button id="ide-term-restart" class="ico-btn" type="button" title="重启终端">↻</button>
               <button id="ide-term-clear" class="ico-btn" type="button" title="清屏"><svg class="ic"><use href="#i-trash"/></svg></button>
@@ -1012,7 +1048,7 @@
           <span id="ide-status-path" class="ide-status-path">—</span>
           <span class="ide-status-right">
             <span id="ide-status-tasks" class="ide-status-tasks hidden" role="status" aria-live="polite"></span>
-            <button id="ide-status-problems" class="ide-status-chip hidden" type="button" title="问题（Ctrl+Shift+M）">✖ 0  ⚠ 0</button>
+            <button id="ide-status-problems" class="ide-status-chip hidden" type="button" data-hk="ed.problems" data-tip="问题" title="问题（Ctrl+Shift+M）">✖ 0  ⚠ 0</button>
             <button id="ide-status-hud" class="ico-btn" type="button" title="快捷键 HUD（?）" aria-label="快捷键 HUD">?</button>
             <span class="ide-zoom-ctl" title="编辑器缩放：Ctrl+Alt+= / -，Ctrl+Alt+0 重置；也可 Ctrl+滚轮">
               <button type="button" data-editor-zoom="-1" aria-label="缩小编辑器字体">−</button>
@@ -1214,7 +1250,7 @@
     <div class="chat-col">
     <div id="chat-progress" class="chat-progress hidden" aria-hidden="true"></div>
     <!-- IDE 折叠 AI 对话后只留这一条展开按钮 -->
-    <button id="ide-chat-open" class="ide-chat-open" type="button" title="展开 AI 对话（Ctrl+Alt+J）" aria-label="展开 AI 对话"><svg class="ic"><use href="#i-chat"/></svg></button>
+    <button id="ide-chat-open" class="ide-chat-open" type="button" data-hk="ide.chatFold" data-tip="展开 AI 对话" title="展开 AI 对话（Ctrl+Alt+J）" aria-label="展开 AI 对话"><svg class="ic"><use href="#i-chat"/></svg></button>
     <div id="find-bar" class="find-bar hidden">
       <input id="find-input" class="find-input" placeholder="在对话中查找…">
       <span id="find-count" class="find-count"></span>
@@ -1223,6 +1259,13 @@
       <button id="find-close" class="find-nav" title="关闭（Esc）">✕</button>
     </div>
     <span id="sr-status" class="gm-sr-only" role="status" aria-live="polite" aria-atomic="true"></span>
+    <span id="sr-stream" class="gm-sr-only" role="status" aria-live="polite" aria-atomic="true"></span>
+    <!-- UX-21 手机端交接：最近会话 / 未发送草稿 / 待处理 -->
+    <div id="handoff-bar" class="handoff-bar hidden" role="status" aria-live="polite">
+      <span id="handoff-text" class="handoff-text">手机端有未完成的会话</span>
+      <button id="handoff-go" class="handoff-go" type="button">在桌面继续</button>
+      <button id="handoff-dismiss" class="handoff-close" type="button" title="忽略这次交接" aria-label="忽略这次交接">✕</button>
+    </div>
     <div id="chat" class="chat" role="region" aria-label="对话消息">
       <div id="empty" class="empty nh">
         <div class="nh-atmos" aria-hidden="true">
@@ -1238,6 +1281,8 @@
             <p class="nh-sub">把想法丢进来，剩下的我来。</p>
             <div class="nh-meta" id="nh-meta"></div>
           </header>
+          <!-- 首启引导（UX-07）：配置模型并测试 → 发首条消息 → 选目录体验审批与撤销；可跳过 / 可重看 -->
+          <section id="nh-onboard" class="nh-onboard" aria-label="新手引导"></section>
           <script>
             /* 首屏在 new-home.js 加载前就已可见：这里先按本地时间写问候，
                免得加载期间一直显示写死的默认文案。 */
@@ -1399,9 +1444,15 @@
         <div id="composer-pop" class="composer-pop hidden" role="listbox" aria-label="输入建议"></div>
         <div class="composer-input-wrap">
           <pre id="input-mirror" class="composer-input-mirror" aria-hidden="true"></pre>
-          <textarea id="input" rows="1" placeholder="给 AI 发送消息…（# 引用上下文）" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="composer-pop" aria-label="给 AI 发送消息"></textarea>
+          <textarea id="input" rows="1" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="composer-pop" aria-label="给 AI 发送消息"></textarea>
+          <div id="composer-empty-tip" class="composer-empty-tip">
+            <span>输入</span><button type="button" class="cet-key" data-cet="/" title="查看可用指令">/</button><span>查看指令 ·</span><button type="button" class="cet-key" data-cet="#" title="引用文件 / 知识 / 上下文">#</button><span>引用文件/知识 · 拖入附件发送</span>
+          </div>
         </div>
         <button id="btn-clear-input" class="composer-clear hidden" type="button" title="清空输入" aria-label="清空输入">✕</button>
+        <!-- 渐进披露（UX-06）：默认只显示状态摘要 chips + 场景预设；完整能力仍在「能力」面板里 -->
+        <div id="composer-caps" class="composer-caps" aria-label="能力摘要与场景预设"></div>
+        <div id="composer-inline-tip" class="composer-inline-tip hidden" role="status"></div>
         <div class="composer-toolbar">
           <div class="toolbar-left">
             <button id="btn-cap" class="pill cap-btn" type="button" title="能力：深度思考 / 联网搜索 / Agent / 输入优化" aria-expanded="false" aria-controls="cap-tray">
@@ -1415,7 +1466,7 @@
                     <span class="cap-head-title">能力</span>
                     <span id="cap-summary" class="cap-head-sum" role="status" aria-live="polite">按需开启</span>
                   </div>
-                  <button class="cap-icon-btn cap-close-btn" type="button" data-tip="收起能力面板" aria-label="收起能力面板">
+                  <button class="cap-icon-btn cap-close-btn" type="button" data-tip="收起能力浮层" aria-label="收起能力浮层">
                     <svg class="ic"><use href="#i-x"/></svg>
                   </button>
                 </div>
@@ -1518,7 +1569,7 @@
                   <button id="cap-back" class="cap-back" type="button" aria-label="返回能力">‹ 返回</button>
                   <span class="cap-detail-title">Agent 设置</span>
                   <span class="cap-detail-scope">当前会话</span>
-                  <button class="cap-icon-btn cap-close-btn" type="button" data-tip="收起能力面板" aria-label="收起能力面板">
+                  <button class="cap-icon-btn cap-close-btn" type="button" data-tip="收起能力浮层" aria-label="收起能力浮层">
                     <svg class="ic"><use href="#i-x"/></svg>
                   </button>
                 </div>
@@ -1621,7 +1672,7 @@
         <div id="insp-head-title" class="insp-head-title">概览</div>
         <div id="insp-head-sub" class="insp-head-sub">上下文与近 7 天用量</div>
       </div>
-      <button id="insp-close" class="insp-close" type="button" title="收起检查器（Ctrl/⌘+Shift+U）" aria-label="收起检查器">
+      <button id="insp-close" class="insp-close" type="button" data-hk="global.inspector" data-tip="收起检查器" title="收起检查器（Ctrl/⌘+Shift+U）" aria-label="收起检查器">
         <svg class="ic" aria-hidden="true"><use href="#i-cross"/></svg>
       </button>
     </header>
@@ -1765,14 +1816,15 @@
   </div><!-- /#app-workarea -->
   </div><!-- /#app-body -->
   <!-- 命令面板（Ctrl / ⌘ K） -->
-  <div id="palette" class="palette hidden" role="dialog" aria-modal="true" aria-label="命令面板">
+  <div id="palette" class="palette hidden" role="dialog" aria-modal="true" aria-label="命令与搜索中心">
     <div class="palette-card" role="document">
       <div class="palette-search">
         <svg class="ic"><use href="#i-search"/></svg>
-        <input id="palette-input" type="text" autocomplete="off" spellcheck="false" placeholder="跳转工作区、会话或设置项…">
+        <input id="palette-input" type="text" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list" placeholder="搜索命令、会话、笔记、知识、代码、文件或设置…（> 命令 # 会话 @ 设置）">
       </div>
-      <div id="palette-list" class="palette-list" role="listbox" aria-label="命令结果"></div>
-      <div class="palette-foot"><span>↑↓ 选择</span><span>Enter 执行</span><span>Esc 关闭</span></div>
+      <div id="palette-scopes" class="palette-scopes" role="tablist" aria-label="搜索范围"></div>
+      <div id="palette-list" class="palette-list" role="listbox" aria-label="搜索结果"></div>
+      <div class="palette-foot"><span>↑↓ 选择</span><span>Enter 执行</span><span>Tab 切换范围</span><span>Esc 关闭</span></div>
     </div>
   </div>
 <!-- 会话搜索浮层（点侧栏搜索图标打开） -->
@@ -1784,11 +1836,15 @@
       <button id="ss-close" class="ss-close" type="button" title="关闭" aria-label="关闭搜索">✕</button>
     </div>
     <div id="ss-results" class="ss-results"></div>
+    <div class="ss-foot">
+      <span class="ss-foot-hint">↑↓ 选择 · Enter 打开 · Esc 关闭</span>
+      <button id="ss-to-global" class="ss-global" type="button">在全局搜索中继续（Ctrl+K）</button>
+    </div>
   </div>
 </div>
 <!-- 工作台通用弹窗：放在 #work-panel 之外，设置里的「备份与恢复」在别的模式也能打开 -->
 <div id="work-modal" class="work-modal hidden">
-  <div class="work-dialog" role="dialog" aria-modal="true">
+  <div class="work-dialog" role="dialog" aria-modal="true" aria-label="工作台弹窗">
     <div class="work-dialog-head">
       <span id="work-dialog-title">新建</span>
       <button id="work-dialog-close" class="work-icon-btn" title="关闭">✕</button>
@@ -1810,7 +1866,7 @@
         <div id="settings-search-list" class="settings-search-list hidden"></div>
       </div>
       <div class="settings-head-acts">
-        <span id="settings-dirty" class="foot-dirty hidden"></span>
+        <span id="settings-dirty" class="gm-status hidden" role="status" aria-live="polite"></span>
         <button id="settings-back" class="ghost settings-back" type="button">← 设置</button>
         <button id="btn-close-modal" class="modal-close" title="关闭">✕</button>
       </div>
@@ -2503,6 +2559,7 @@
               <li><strong>按习惯调外观</strong>：设置 →「外观与对话」，选浅色 / 深色 / 跟随系统，需要时调字号、行距和护眼色温。</li>
             </ol>
             <p class="help-tip"><strong>什么时候用：</strong>只是想聊天、问问题、写东西，做完第 1 步就够；需要 AI 读写本机文件时再碰 Agent。接口报错最常见的是密钥没复制全或模型名不存在。</p>
+            <p class="help-tip"><button id="help-replay-onboard" class="link-btn" type="button">在首页重看新手引导（3 步清单）</button></p>
           </div>
         </details>
         <details class="help-sec" data-search="模式 solo ide 大厅 工作台 切换 编辑器 项目">
@@ -3346,11 +3403,11 @@
   </div>
 </div>
 <!-- 变更审阅（Solo / 非 IDE 模式）：复用同一个 #review-center，打开时移入此卡片 -->
-<div id="review-modal" class="modal hidden">
+<div id="review-modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="变更审阅">
   <div id="review-modal-card" class="modal-card review-modal-card"></div>
 </div>
 <!-- 用量统计弹窗 -->
-<div id="usage-modal" class="modal hidden">
+<div id="usage-modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="用量统计">
   <div class="modal-card wide-card usage-modal-card">
     <div class="modal-head usage-modal-head">
       <div class="modal-tabs usage-range-tabs" role="tablist" aria-label="统计时间范围">
@@ -3427,7 +3484,7 @@
   </div>
 </div>
 <!-- 上下文与压缩详情 -->
-<div id="ctx-modal" class="modal hidden">
+<div id="ctx-modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="上下文与压缩">
   <div class="modal-card ctx-card">
     <div class="modal-head">
       <div class="modal-head-title"><svg class="ic"><use href="#i-chart"/></svg>上下文与压缩</div>
@@ -3684,7 +3741,7 @@
   </div>
 </div>
 <!-- 笔记工作区（全屏）：左栏树 / 中栏块编辑 + 预览 / 右栏大纲·反链·批注·图谱 -->
-<div id="notes-modal" class="modal notes-ws hidden" aria-label="笔记工作区">
+<div id="notes-modal" class="modal notes-ws hidden" role="dialog" aria-modal="true" aria-label="笔记工作区">
   <div id="nt-dock-resize" class="nt-dock-resize" title="拖动调整宽度"></div>
   <div class="notes-shell">
     <header class="notes-top">
@@ -3799,8 +3856,11 @@
           <div class="nt-empty-card">
             <svg class="ic"><use href="#i-note"/></svg>
             <div class="nt-empty-title">还没有打开笔记</div>
-            <div class="nt-empty-sub">从左侧选择一篇，或新建一篇开始；也可以在任意对话消息上点「整段记入笔记」。</div>
-            <button id="nt-empty-new" class="primary" type="button">新建笔记</button>
+            <div class="nt-empty-sub">从左侧选择一篇，或新建一篇开始；也可以在任意对话消息上点「整段记入笔记」，或把 Markdown 文件拖进笔记库导入。</div>
+            <div class="nt-empty-acts">
+              <button id="nt-empty-new" class="primary" type="button">新建笔记</button>
+              <button id="nt-empty-help" class="ghost" type="button">使用帮助</button>
+            </div>
           </div>
         </div>
       </section>
@@ -3854,25 +3914,8 @@
     </div>
   </div>
 </div>
-<!-- 应用内文本输入（Electron 不支持 window.prompt） -->
-<div id="input-modal" class="modal hidden">
-  <div class="modal-card input-card">
-    <div class="modal-head">
-      <div class="modal-head-title">请输入</div>
-      <button id="input-cancel-x" class="modal-close" title="关闭">✕</button>
-    </div>
-    <div class="modal-body input-body">
-      <label id="input-label" class="field-label" for="input-dialog">名称</label>
-      <input id="input-dialog" class="field-input" type="text" autocomplete="off">
-    </div>
-    <div class="modal-foot">
-      <button id="input-cancel" class="ghost" type="button">取消</button>
-      <button id="input-ok" class="primary" type="button">确定</button>
-    </div>
-  </div>
-</div>
 <!-- 回滚前预览：列出这次回滚会修改 / 删除 / 新建哪些文件 -->
-<div id="rollback-modal" class="modal hidden">
+<div id="rollback-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="rb-title">
   <div class="modal-card rb-card">
     <div class="modal-head">
       <div class="modal-head-title" id="rb-title">回滚确认</div>
@@ -3889,7 +3932,7 @@
     </div>
   </div>
 </div>
-<div id="hk-panel" class="modal hidden">
+<div id="hk-panel" class="modal hidden" role="dialog" aria-modal="true" aria-label="快捷键">
   <div class="modal-card">
     <div class="modal-head settings-head">
       <div class="settings-title">快捷键</div>
@@ -3991,15 +4034,28 @@
     </footer>
   </div>
 </div>
+<!-- 离线 / 服务不可用横幅（UX-08）：默认隐藏，api() 失败时由 net-status.js 显示并自动重连 -->
+<div id="gm-offline-banner" class="gm-offline-banner hidden" role="status" aria-live="polite">
+  <span class="gm-spin" aria-hidden="true"></span>
+  <span class="gm-offline-text">本机服务连接中断，正在重连…</span>
+  <button id="gm-offline-retry" class="gm-offline-retry" type="button">立即重试</button>
+</div>
 <!-- 前端逻辑按功能拆分，按顺序加载（普通脚本，共享全局作用域；最后一个负责启动 init） -->
 <script defer src="/static/error-guard.js"></script>
 <script defer src="/static/common.js"></script>
+<script defer src="/static/search-util.js"></script>
 <script defer src="/static/ui-kit.js"></script>
 <script defer src="/static/core.js"></script>
+<script defer src="/static/overlay.js"></script>
+<script defer src="/static/net-status.js"></script>
+<script defer src="/static/draft-store.js"></script>
 <script defer src="/static/graph-view.js"></script>
 <script defer src="/static/anno-kit.js"></script>
 <script defer src="/static/page-transition.js"></script>
 <script defer src="/static/feature-loader.js"></script>
+<!-- 模式切换外壳 / 设置模块按需加载入口（UX-01）：首屏只留轻量包装，重模块进分组 -->
+<script defer src="/static/mode-shell.js"></script>
+<script defer src="/static/settings-boot.js"></script>
 <!-- 原始 HTML 的 allowlist 清洗；缺失时 markdown.js 会自动退回全转义 -->
 <script defer src="/static/vendor/dompurify/purify.min.js"></script>
 <script defer src="/static/markdown.js"></script>
@@ -4026,47 +4082,32 @@
 <script defer src="/static/askkit.js"></script>
 <script defer src="/static/aside.js"></script>
 <script defer src="/static/settings/core.js"></script>
-<script defer src="/static/settings/usage.js"></script>
 <script defer src="/static/settings/modal.js"></script>
-<script defer src="/static/settings/search.js"></script>
-<script defer src="/static/settings/dirty.js"></script>
-<script defer src="/static/settings/data.js"></script>
 <script defer src="/static/settings/theme.js"></script>
 <script defer src="/static/settings/misc.js"></script>
-<script defer src="/static/settings/mobile.js"></script>
-<script defer src="/static/vendor/seti/seti-map.js"></script>
-<!-- 阅读器（PDF / 文档）与 xterm 终端内核按需加载：见 web/feature-loader.js -->
-<script defer src="/static/ide-kernel.js"></script>
-<script defer src="/static/ide-probe.js"></script>
-<script defer src="/static/ide-tasks.js"></script>
-<script defer src="/static/ide-diff.js"></script>
-<script defer src="/static/ide-review-store.js"></script>
-<script defer src="/static/ide-diff-viewer.js"></script>
-<script defer src="/static/ide-review.js"></script>
-<script defer src="/static/ide-core.js"></script>
-<!-- IDE 工作区 / 预览 / 文件树 / 标签 / 布局 / 终端等重脚本随 ide 组首次进入 IDE 时加载：见 web/feature-loader.js -->
-<script defer src="/static/git.js"></script>
-<script defer src="/static/knowledge.js"></script>
+<!-- 设置 · 手机访问按需加载：见 web/feature-loader.js 的 settings 分组 -->
+<!-- IDE / 审阅 / 笔记 / 知识库 / 设置搜索与保存 等重脚本按需加载：见 web/feature-loader.js -->
 <script defer src="/static/branch.js"></script>
 <script defer src="/static/turndots.js"></script>
 <script defer src="/static/auto.js"></script>
+<script defer src="/static/task-status.js"></script>
+<script defer src="/static/handoff.js"></script>
 <script defer src="/static/composer.js"></script>
 <script defer src="/static/today-bar.js"></script>
 <script defer src="/static/hk-core.js"></script>
-<script defer src="/static/hk-doc.js"></script>
+<!-- 快捷键完整说明（hk-doc.js）随设置分组按需加载 -->
 <script defer src="/static/hotkeys.js"></script>
-<script defer src="/static/hall.js"></script>
-<!-- 笔记工作区：块编辑器 + 全屏工作区（init.js 启动时调用 bindNotesEvents） -->
-<script defer src="/static/notes.js"></script>
-<!-- 大厅各模块 / 工作台 / 插件市场按需加载：见 web/feature-loader.js -->
+<!-- 大厅外壳与模块 / 工作台 / 插件市场按需加载：见 web/feature-loader.js -->
 <script defer src="/static/init.js"></script>
 <script defer src="/static/activity-tracker.js"></script>
 <script defer src="/static/composer-cap.js"></script>
 <script defer src="/static/composer-tray.js"></script>
+<script defer src="/static/composer-ux.js"></script>
 <script defer src="/static/ui-shell.js"></script>
 <script defer src="/static/browser.js"></script>
 <script defer src="/static/palette.js"></script>
-<!-- 隐藏开发者模式（入口：设置 → 系统维护 → 连点版本号 7 次） -->
-<script defer src="/static/dev.js"></script>
+<script defer src="/static/onboarding.js"></script>
+<!-- 隐藏开发者模式（入口：设置 → 系统维护 → 连点版本号 7 次）；dev.js 按需加载见 dev-boot.js -->
+<script defer src="/static/dev-boot.js"></script>
 </body>
 </html>

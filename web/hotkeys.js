@@ -116,6 +116,8 @@ const HK_DEFS = [{ id: 'ide.save',    scope: 'ide', name: '保存当前文件', 
   { id: 'global.find', scope: 'global', name: '对话内查找', keys: ['Ctrl+KeyF', 'Meta+KeyF'] },
   { id: 'global.inspector', scope: 'global', name: '切换右侧检查器', keys: ['Ctrl+Shift+KeyU', 'Meta+Shift+KeyU'] },
   { id: 'global.render', scope: 'global', name: '切换渲染 / 源码（对话与笔记）', keys: ['Ctrl+Shift+KeyV', 'Meta+Shift+KeyV'] },
+  /* 命令中心由 palette.js 自己监听 Ctrl/⌘ K；这里只登记用于面板展示与 data-hk 提示 */
+  { id: 'global.palette', scope: 'global', name: '命令与搜索中心', keys: ['Ctrl+KeyK', 'Meta+KeyK'], fixed: true, displayOnly: true },
   { id: 'global.help', scope: 'global', name: '快捷键清单', keys: ['Shift+Slash', 'Ctrl+Slash', 'Meta+Slash'] }, ];
 function hkDef(id) {
   return HK_DEFS.find((d) => d.id === id) || null;
@@ -155,6 +157,7 @@ function hkSaveOverrides(o) {
   hkSyncEditorKeybindings();
   // 工具栏等带 data-hk 的按钮跟着改键更新键位提示
   if (typeof ideSyncKeyHints === 'function') { try { ideSyncKeyHints(); } catch (e) { /* 忽略 */ } }
+  if (typeof hkSyncHintsAll === 'function') { try { hkSyncHintsAll(); } catch (e) { /* 忽略 */ } }
 }
 /* 改键后把「编辑器」作用域的覆盖同步到 Monaco（解绑原键 + 绑新键）。
    默认没有任何覆盖时**一条都不下发** —— 保证不改键就等于完全不介入 Monaco。 */
@@ -289,6 +292,46 @@ function hkResetScope(scope) {
   hkRenderAll();
   toast('已恢复「' + hkScopeName(scope) + '」的 ' + n + ' 项默认键');
 }
+/* ---------- 预设方案（UX-18） ----------
+   预设不是重新发明一套键位，而是对默认表的几种明确取舍：
+   default = 清空覆盖；chat = 解除 IDE / 编辑器作用域（只用对话时不再抢占这些键）；
+   ide = 解除输入框 AI 润色 / 历史等键（保留 Enter / Ctrl+Enter 发送）。 */
+const HK_PRESETS = [
+  { id: 'default', name: '默认方案（推荐）', desc: '全部恢复默认键位' },
+  { id: 'chat', name: '聊天精简', desc: '解除 IDE 与编辑器作用域的 GM 快捷键，只保留对话与全局' },
+  { id: 'ide', name: 'IDE 专注', desc: '解除输入框的 AI 润色 / 具体化 / 清空 / 历史翻页，保留发送' },
+];
+function hkPresetOverrides(id) {
+  const o = {};
+  if (id === 'chat') {
+    HK_DEFS.forEach((d) => { if ((d.scope === 'ide' || d.scope === 'editor') && !d.fixed) o[d.id] = ''; });
+  } else if (id === 'ide') {
+    ['cmp.polish', 'cmp.deep', 'cmp.clear', 'cmp.history', 'cmp.historyNext'].forEach((k) => {
+      if (hkDef(k) && !hkDef(k).fixed) o[k] = '';
+    });
+  }
+  return o;
+}
+function hkSameOverrides(a, b) {
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
+  if (ka.length !== kb.length) return false;
+  return ka.every((k) => Object.prototype.hasOwnProperty.call(b, k) && a[k] === b[k]);
+}
+function hkCurrentPreset() {
+  const ov = hkOverrides();
+  for (let i = 0; i < HK_PRESETS.length; i += 1) {
+    if (hkSameOverrides(ov, hkPresetOverrides(HK_PRESETS[i].id))) return HK_PRESETS[i].id;
+  }
+  return '';
+}
+function hkApplyPreset(id) {
+  const p = HK_PRESETS.find((x) => x.id === id);
+  if (!p) return;
+  hkSaveOverrides(hkPresetOverrides(id));
+  hkRenderAll();
+  toast('已应用「' + p.name + '」预设');
+}
 /* 解除绑定：存空串，命中判定会跳过这条动作（编辑器作用域同时解绑 Monaco 默认键） */
 function hkUnbind(id) {
   const d = hkDef(id);
@@ -317,7 +360,7 @@ function hkRecordStart(id, btn) {
     btn.textContent = old;
     if (tip) toast(tip, 'error');
   };
-  const onKey = (e) => {
+  const onKey = async (e) => {
     e.preventDefault();
     e.stopImmediatePropagation();                        // 录制期间不让设置面板 / 全局快捷键插进来
     if (e.key === 'Escape') { done(''); return; }
@@ -337,20 +380,32 @@ function hkRecordStart(id, btn) {
     }
     // 同作用域重键 → 拒绝（同作用域里两个动作抢一个键必然自相矛盾）
     const dup = hkFindDup(HK_DEFS, hkOverrides(), id, finalSpec);
-    if (dup) { done('「' + hkLabel(finalSpec) + '」已被「' + dup.name + '」占用，请换一个'); return; }
-    // 跨作用域重键 → 允许（互不干扰的作用域本来就靠「焦点 + 谁先响应」分流），
-    // 但要说清楚：按「用户自定义优先」规则，改过的这条会压过对方的默认键。
+    if (dup) {
+      done('与「' + dup.name + '」冲突：' + hkLabel(finalSpec) + ' 在同组已被占用，请换一个或先修改它');
+      return;
+    }
+    // 跨作用域重键 → 允许，但必须由用户明确确认（按「用户自定义优先」，改过的这条会压过对方）
     const cross = hkFindCross(HK_DEFS, hkOverrides(), id, finalSpec);
+    // 先结束录制状态，确认框里再按键盘不会被当成继续录制
+    done('');
+    if (cross.length) {
+      const other = cross[0];
+      const ok = typeof appConfirm === 'function'
+        ? await appConfirm('键位冲突：' + hkLabel(finalSpec) + ' 原本是「' + other.name + '」（'
+            + hkScopeName(other.scope) + '）的快捷键。\n\n改为后，按此键将优先执行「' + d.name + '」。仍要使用吗？',
+          { title: '快捷键冲突', okText: '仍然使用', cancelText: '取消' })
+        : true;
+      if (!ok) { toast('未修改：' + hkLabel(finalSpec) + ' 与「' + other.name + '」冲突'); return; }
+      if (cross.length > 1) {
+        toast('注意：' + hkLabel(finalSpec) + ' 还与 ' + (cross.length - 1) + ' 个命令同键（'
+          + cross.slice(1).map((x) => x.name).join('、') + '）');
+      }
+    }
     const o = Object.assign({}, hkOverrides());
     o[id] = finalSpec;
     hkSaveOverrides(o);
-    done('');
     hkRenderAll();
     toast('「' + d.name + '」已改为 ' + hkLabel(finalSpec));
-    if (cross.length) {
-      toast('注意：' + hkLabel(finalSpec) + ' 原本是「' + cross[0].name + '」的键；'
-            + '按你的自定义，现在优先执行「' + d.name + '」');
-    }
   };
   document.addEventListener('keydown', onKey, true);
 }
@@ -412,7 +467,48 @@ function hkChipEl(boxSel, searchSel, id, label, active) {
   };
   return b;
 }
-function hkToolsEl(boxSel, searchSel, scope, only) {
+/* 「?」速查：当前场景最常用的几条（按注册表现取，改键后跟着变） */
+const HK_QUICK = {
+  ide: ['global.palette', 'ide.open', 'ide.palette', 'ide.save', 'ide.terminal', 'ide.sidebar', 'ide.reviewAccept', 'ide.reviewReject', 'global.help'],
+  solo: ['global.palette', 'global.find', 'global.inspector', 'cmp.send', 'cmp.polish', 'cmp.clear', 'global.help'],
+};
+function hkQuickSection(mode) {
+  const ids = HK_QUICK[mode === 'ide' ? 'ide' : 'solo'] || HK_QUICK.solo;
+  const defs = ids.map((id) => hkDef(id)).filter((d) => d && hkLabelList(d.id).length);
+  if (!defs.length) return null;
+  const sec = document.createElement('div');
+  sec.className = 'hk-quick';
+  const head = document.createElement('div');
+  head.className = 'hk-quick-head';
+  const title = document.createElement('div');
+  title.className = 'hk-sec-title';
+  title.textContent = '速查 · ' + (mode === 'ide' ? 'IDE 工作区' : '对话');
+  head.appendChild(title);
+  const hint = document.createElement('span');
+  hint.className = 'hk-quick-hint';
+  hint.textContent = '按 ? 随时打开本清单';
+  head.appendChild(hint);
+  sec.appendChild(head);
+  defs.forEach((d) => {
+    const row = document.createElement('div');
+    row.className = 'hk-quick-row';
+    const nm = document.createElement('span');
+    nm.className = 'hk-quick-name';
+    nm.textContent = d.name;
+    row.appendChild(nm);
+    const keys = document.createElement('span');
+    keys.className = 'hk-row-keys';
+    hkLabelList(d.id).forEach((t) => {
+      const k = document.createElement('kbd');
+      k.textContent = t;
+      keys.appendChild(k);
+    });
+    row.appendChild(keys);
+    sec.appendChild(row);
+  });
+  return sec;
+}
+function hkToolsEl(boxSel, searchSel, scope, only, conflictOnly, confN) {
   const bar = document.createElement('div');
   bar.className = 'hk-tools';
   const chips = document.createElement('div');
@@ -435,6 +531,40 @@ function hkToolsEl(boxSel, searchSel, scope, only) {
   lab.appendChild(cb);
   lab.appendChild(document.createTextNode(' 仅看已改'));
   bar.appendChild(lab);
+  const confLab = document.createElement('label');
+  confLab.className = 'hk-only';
+  const confCb = document.createElement('input');
+  confCb.type = 'checkbox';
+  confCb.checked = !!conflictOnly;
+  confCb.onchange = () => {
+    const box = $(boxSel);
+    if (box) box.dataset.conflict = confCb.checked ? '1' : '';
+    hkRenderPanel(boxSel, searchSel);
+  };
+  confLab.appendChild(confCb);
+  confLab.appendChild(document.createTextNode(' 仅看冲突' + (confN ? '（' + confN + '）' : '')));
+  bar.appendChild(confLab);
+  // 预设方案：覆盖自定义键位前二次确认
+  const sel = document.createElement('select');
+  sel.className = 'hk-preset';
+  sel.setAttribute('aria-label', '快捷键预设方案');
+  sel.title = '预设方案（会覆盖当前自定义键位）';
+  const cur = hkCurrentPreset();
+  sel.appendChild(new Option('预设方案…', ''));
+  HK_PRESETS.forEach((p) => sel.appendChild(new Option(p.name, p.id)));
+  sel.value = cur;
+  sel.onchange = async () => {
+    const id = sel.value;
+    if (!id) return;
+    const p = HK_PRESETS.find((x) => x.id === id);
+    sel.value = cur;
+    if (hkCurrentPreset() === id) { toast('当前已经是「' + p.name + '」'); return; }
+    const ok = typeof appConfirm === 'function'
+      ? await appConfirm('应用「' + p.name + '」预设？\n\n' + p.desc + '\n\n当前自定义键位会被覆盖。', { okText: '应用预设' })
+      : true;
+    if (ok) hkApplyPreset(id);
+  };
+  bar.appendChild(sel);
   return bar;
 }
 function hkRenderPanel(boxSel, searchSel) {
@@ -444,12 +574,34 @@ function hkRenderPanel(boxSel, searchSel) {
   const mode = (state && state.uiMode) || 'solo';
   const scope = box.dataset.scope || '';
   const only = box.dataset.only === '1';
+  const conflictOnly = box.dataset.conflict === '1';
+  const confN = HK_DEFS.filter((d) => hkConflictsOf(d).length).length;
   box.innerHTML = '';
-  box.appendChild(hkToolsEl(boxSel, searchSel, scope, only));
+  box.appendChild(hkToolsEl(boxSel, searchSel, scope, only, conflictOnly, confN));
+  if (confN && !conflictOnly && !q) {
+    const bar = document.createElement('div');
+    bar.className = 'hk-conflict-bar';
+    bar.appendChild(document.createTextNode('发现 ' + confN + ' 项自定义键位与其他命令同键 '));
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ghost hk-btn';
+    btn.textContent = '仅看冲突';
+    btn.onclick = () => {
+      box.dataset.conflict = '1';
+      hkRenderPanel(boxSel, searchSel);
+    };
+    bar.appendChild(btn);
+    box.appendChild(bar);
+  }
+  if (boxSel === '#hk-groups' && !q && !scope && !only && !conflictOnly) {
+    const quick = hkQuickSection(mode);
+    if (quick) box.appendChild(quick);
+  }
   let shown = 0;
   HK_SCOPES.forEach((sc) => {
     if (scope && sc.id !== scope) return;
     const rows = HK_DEFS.filter((d) => d.scope === sc.id).filter((d) => !only || hkIsCustom(d.id))
+      .filter((d) => !conflictOnly || hkConflictsOf(d).length)
       .filter((d) => !q || hkRowHay(d).includes(q));
     if (!rows.length) return;
     shown += rows.length;
@@ -477,14 +629,16 @@ function hkRenderPanel(boxSel, searchSel) {
   if (!shown) {
     const em = document.createElement('div');
     em.className = 'hk-empty';
-    em.textContent = only ? '这个分组里还没有改过的键' : '没有匹配的快捷键';
+    em.textContent = conflictOnly ? '当前没有键位冲突'
+      : (only ? '这个分组里还没有改过的键' : '没有匹配的快捷键');
     box.appendChild(em);
   }
   const total = HK_DEFS.filter((d) => !d.fixed).length;
   const changed = HK_DEFS.filter((d) => hkIsCustom(d.id)).length;
   const sum = document.createElement('div');
   sum.className = 'hk-sum';
-  sum.textContent = '共 ' + total + ' 项可改键 · 已改 ' + changed + ' 项';
+  sum.textContent = '共 ' + total + ' 项可改键 · 已改 ' + changed + ' 项'
+    + (confN ? ' · 冲突 ' + confN + ' 项' : '');
   box.appendChild(sum);
 }
 function hkRowEl(d, mode) {
@@ -728,8 +882,8 @@ function initHotkeys() {
     const s = $('#hk-search');
     if (s) s.oninput = () => hkRenderPanel('#hk-groups', '#hk-search');
     const ra = $('#hk-reset-all');
-    if (ra) ra.onclick = () => {
-      if (confirm('把所有快捷键恢复为默认？')) { hkResetAll(); toast('已恢复默认快捷键'); }
+    if (ra) ra.onclick = async () => {
+      if (await appConfirm('把所有快捷键恢复为默认？', { okText: '恢复默认' })) { hkResetAll(); toast('已恢复默认快捷键'); }
     };
     // 「?」清单只放改键；完整说明在设置里，这里给一个直达入口
     const od = $('#hk-open-doc');
@@ -748,11 +902,12 @@ function initHotkeys() {
     };
   }
   const setReset = $('#set-hk-reset-all');
-  if (setReset) setReset.onclick = () => {
-    if (confirm('把所有快捷键恢复为默认？')) { hkResetAll(); toast('已恢复默认快捷键'); }
+  if (setReset) setReset.onclick = async () => {
+    if (await appConfirm('把所有快捷键恢复为默认？', { okText: '恢复默认' })) { hkResetAll(); toast('已恢复默认快捷键'); }
   };
   hkRenderDoc('#set-hk-doc');   // 先渲染说明，再统一刷新（改键后只换 kbd 文本）
   hkRenderAll();                // 初始化时渲染一次（数据量极小，隐藏着也无成本）
+  hkSyncHintsAll();             // 全站带 data-hk 的按钮：title 展示当前平台键位
   // 全局监听走捕获阶段：才能在输入框自己的 keydown 之前处理 Esc
   document.addEventListener('keydown', (e) => {
     if (_hkRecording) return;
@@ -775,6 +930,84 @@ function initHotkeys() {
     hkPanelOpen(!isOpen($('#hk-panel')));
   }, true);
   window.addEventListener('blur', hkClearChord);
+}
+/* ============================================================
+   快捷键平台 API（UX-09）
+   ------------------------------------------------------------
+   - 按作用域注册：模块可调用 gmKeys.register({ id, scope, name, keys, run? })
+     （新增作用域会自动补进 HK_SCOPES；同 id 不重复注册）
+   - 冲突审计：gmKeys.conflicts() 返回同作用域重键（必须修）与跨作用域同键（提示）；
+     默认键之间的跨作用域同键是有意的焦点分流，只对用户改键后的情况在面板里标红
+   - 悬浮提示：所有带 data-hk / data-tip 的按钮，title 统一展示当前平台对应按键
+   ============================================================ */
+function hkPickLabel(id) {
+  const labels = hkLabelList(id);
+  if (!labels.length) return '';
+  const ua = (typeof navigator !== 'undefined' && (navigator.platform || navigator.userAgent)) || '';
+  const mac = /Mac|iPhone|iPad/i.test(String(ua));
+  return mac ? (labels.find((t) => /⌘|Cmd|Meta/.test(t)) || labels[0])
+    : (labels.find((t) => !/^(Cmd|Meta)/.test(t)) || labels[0]);
+}
+function hkSyncHintsAll() {
+  if (typeof document === 'undefined') return;
+  Array.from(document.querySelectorAll('[data-hk]')).forEach((el) => {
+    const id = el.dataset.hk;
+    const pick = hkPickLabel(id);
+    if (!pick) return;
+    const tip = el.dataset.tip || String(el.title || '').replace(/（[^）]*）\s*$/, '');
+    if (!tip) return;
+    el.title = tip + '（' + pick + '）';
+    if (!el.getAttribute('aria-label')) el.setAttribute('aria-label', tip);
+  });
+}
+function hkAuditConflicts() {
+  const ov = hkOverrides();
+  const same = [];
+  const cross = [];
+  for (let i = 0; i < HK_DEFS.length; i += 1) {
+    const a = HK_DEFS[i];
+    if (!a || a.fixed || a.dyn || a.hold || a.displayOnly) continue;
+    const ak = hkKeysOfDef(a, ov);
+    if (!ak.length) continue;
+    for (let j = i + 1; j < HK_DEFS.length; j += 1) {
+      const b = HK_DEFS[j];
+      if (!b || b.fixed || b.dyn || b.hold || b.displayOnly) continue;
+      const shared = hkKeysOfDef(b, ov).filter((k) => ak.indexOf(k) >= 0);
+      if (!shared.length) continue;
+      const row = { a: a.id, b: b.id, keys: shared.map((k) => hkLabel(k)) };
+      if (a.scope === b.scope) same.push(row);
+      else cross.push(row);
+    }
+  }
+  return { same: same, cross: cross };
+}
+function hkRegister(def) {
+  if (!def || !def.id || !def.name || !Array.isArray(def.keys) || !def.keys.length) return null;
+  const id = String(def.id);
+  if (HK_DEFS.some((d) => d.id === id)) return null;
+  const scope = String(def.scope || 'global');
+  if (!HK_SCOPES.some((s) => s.id === scope)) HK_SCOPES.push({ id: scope, name: def.scopeName || scope });
+  const d = Object.assign({ scope: scope, keys: def.keys.slice(), fixed: false }, def, { id: id });
+  HK_DEFS.push(d);
+  try { if (typeof hkRenderAll === 'function') hkRenderAll(); } catch (e) { /* 面板尚未渲染 */ }
+  return d;
+}
+// 浏览器里暴露给按钮提示 / 外部命令；Node 单元测试 require 本文件时没有 window，跳过
+if (typeof window !== 'undefined') {
+  window.gmKeys = {
+    register: hkRegister,
+    defs: () => HK_DEFS.slice(),
+    scopes: () => HK_SCOPES.slice(),
+    keysOf: (id) => hkKeysOf(id),
+    labels: (id) => hkLabelList(id),
+    hit: (e, scopes) => hkHit(e, scopes),
+    conflicts: hkAuditConflicts,
+    presets: () => HK_PRESETS.slice(),
+    currentPreset: hkCurrentPreset,
+    applyPreset: hkApplyPreset,
+    syncHints: hkSyncHintsAll,
+    label: (spec) => hkLabel(spec),
+  };
 }
 // Node 单元测试用（浏览器里 module 未定义，这段不执行）
 if (typeof module !== 'undefined' && module.exports) {

@@ -446,7 +446,7 @@ function marketMount(root) {
     } catch (e) { toastErr('读取插件详情', e); }
   }
   async function install(source, payload, label) {
-    if (!confirm('安装「' + label + '」？\n插件会以你的权限运行 Python 代码，只安装可信来源。')) return;
+    if (!(await appConfirm('安装「' + label + '」？\n插件会以你的权限运行 Python 代码，只安装可信来源。', { okText: '安装插件', danger: true }))) return;
     try {
       const r = await api('/api/plugins', Object.assign({ op: 'install', source: source }, payload));
       applyPayload(r);
@@ -457,7 +457,7 @@ function marketMount(root) {
   masterBox.addEventListener('change', async (e) => {
     const cb = e.target.closest('#plugins-master');
     if (!cb) return;
-    if (cb.checked && !confirm('启用工具插件？\n所有已启用的插件脚本都会以你的权限运行。')) {
+    if (cb.checked && !(await appConfirm('启用工具插件？\n所有已启用的插件脚本都会以你的权限运行。', { okText: '启用工具插件', danger: true }))) {
       cb.checked = false;
       return;
     }
@@ -481,7 +481,7 @@ function marketMount(root) {
     if (!id) return;
     if (btn.dataset.act === 'detail') return showDetail(id);
     if (btn.dataset.act === 'uninstall') {
-      if (!confirm('卸载插件「' + id + '」？目录会被删除，重启后生效。')) return;
+      if (!(await appConfirm('卸载插件「' + id + '」？目录会被删除，重启后生效。', { okText: '卸载插件', danger: true }))) return;
       try {
         applyPayload(await api('/api/plugins', { op: 'uninstall', id: id }));
         toast('已卸载：' + id, 'ok');
@@ -494,7 +494,7 @@ function marketMount(root) {
     const card = cb.closest('.mk-plugin');
     const id = card && card.dataset.id;
     if (!id) return;
-    if (cb.checked && !confirm('启用插件「' + id + '」？\n它会在重启后以你的权限运行。')) {
+    if (cb.checked && !(await appConfirm('启用插件「' + id + '」？\n它会在重启后以你的权限运行。', { okText: '启用插件', danger: true }))) {
       cb.checked = false;
       return;
     }
@@ -564,8 +564,7 @@ function marketMount(root) {
     };
     copyText(text).then((ok) => {
       if (ok) done();
-      else if (typeof appPrompt === 'function') appPrompt('复制这条命令（手动复制下面内容）', text);
-      else { try { window.prompt('复制这条命令：', text); } catch (e) { /* 忽略 */ } }
+      else appPrompt('复制这条命令（手动复制下面内容）', text);
     });
   });
   let timer = null;

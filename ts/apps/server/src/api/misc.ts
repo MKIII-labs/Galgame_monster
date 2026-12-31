@@ -8,12 +8,14 @@ import { join, resolve } from "node:path";
 import { APP_VERSION, DATA_DIR, ROOT } from "@gm/shared";
 import { jsonResponse, textResponse } from "../http.ts";
 import { route } from "../router.ts";
-import { loadConfig } from "../domain/config.ts";
+import { getApiConf, loadConfig } from "../domain/config.ts";
+import { quickChat } from "../domain/llm/quick.ts";
 import {
   queryUsage, usageCallsPage, usageExportCsv, type UsageCallsParams,
 } from "../domain/usage.ts";
 import * as eventsBus from "../domain/eventsBus.ts";
 import * as sessionStatus from "../domain/sessionStatus.ts";
+import { listTasks } from "../domain/taskEngine.ts";
 import { currentContext } from "../domain/context.ts";
 import {
   loadSessions, normPathCase, slimSessions, storageStats,
@@ -64,8 +66,68 @@ route("/api/usage/export", ["GET"])((h) => {
     "Content-Disposition": `attachment; filename="usage-${from}-${to}.csv"`,
   });
 });
-route("/api/pending", ["GET"])(async (h) => (jsonResponse({ ok: true, pending: sessionStatus.snapshot() }, 200, h.req)
+/** 待处理行动中心聚合：待审批 / 待回答（含计划确认）+ 失败任务。
+    保留旧字段 pending（{sid: kind}）兼容既有前端；新增 items 明细供全局列表展示。 */
+function pendingCenterItems(): Dict[] {
+  const out: Dict[] = [];
+  const titles: Record<string, string> = {};
+  try {
+    for (const s of loadSessions(false).sessions) {
+      const row = s as unknown as Dict;
+      titles[String(row["id"] ?? "")] = String(row["title"] ?? "");
+    }
+  } catch {
+    /* 会话读取失败时仍返回待处理项，标题退化为占位 */
+  }
+  for (const it of sessionStatus.details()) {
+    out.push({
+      sid: it.sid, title: titles[it.sid] || "新对话", kind: it.kind,
+      text: it.text || "", at: it.at, count: it.count,
+    });
+  }
+  try {
+    const failed = listTasks({ status: "failed", limit: 20, offset: 0 });
+    for (const t of failed) {
+      const task = t as Dict;
+      const id = String(task["id"] ?? "");
+      if (!id) continue;
+      out.push({
+        sid: "", task_id: id, title: String(task["title"] ?? "任务") || "未命名任务",
+        kind: "task_failed", text: String(task["error"] ?? task["last_error"] ?? "任务执行失败，等待重试或取消"),
+        at: Number(task["updated_at"] ?? task["created_at"] ?? 0) || 0, count: 1,
+      });
+    }
+  } catch {
+    /* 任务库不可用时只返回交互类待处理 */
+  }
+  return out;
+}
+route("/api/pending", ["GET"])(async (h) => (jsonResponse({
+  ok: true, pending: sessionStatus.snapshot(), items: pendingCenterItems(),
+}, 200, h.req)
 ));
+/** 模型连接测试（新手引导 / 排错用）：用已保存的聊天配置发一条极短请求，
+    验证接口地址、密钥与模型名是否可用；不修改任何配置。 */
+route("/api/chat/test")(async (h) => {
+  const cfg = loadConfig();
+  const [key, url, model] = getApiConf("chat", cfg);
+  if (!key || !model) {
+    return jsonResponse({ ok: false, error: "请先在「设置 → 模型接入」填写 API 密钥与模型名并保存" }, 200, h.req);
+  }
+  try {
+    const started = Date.now();
+    const reply = await quickChat({
+      apiKey: key, apiUrl: url, apiModel: model,
+      messages: [{ role: "user", content: "只回复 OK 两个字母" }],
+      maxTokens: 8, source: "chat_test", useCache: false, tries: 1, timeoutSec: 25, cfg,
+    });
+    return jsonResponse({
+      ok: true, model, ms: Date.now() - started, reply: String(reply ?? "").trim().slice(0, 60),
+    }, 200, h.req);
+  } catch (e) {
+    return jsonResponse({ ok: false, error: String((e as Error).message || e).slice(0, 260) }, 200, h.req);
+  }
+});
 /** 等一条推送或超时（超时返回 "ping"）。 */
 function nextEvent(sub: eventsBus.Subscriber, ms: number): Promise<Dict | "ping"> {
   if (sub.queue.length) return Promise.resolve(sub.queue.shift() as Dict);
@@ -93,6 +155,7 @@ route("/api/events", ["GET"])(() => {
         try {
           send("data: " + JSON.stringify({
             type: "session_pending_snapshot", pending: sessionStatus.snapshot(),
+            items: pendingCenterItems(),
           }) + "\n\n");
         } catch (e) {
           console.log(`[事件] 待办快照发送失败：${(e as Error).message}`);

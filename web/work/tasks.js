@@ -74,17 +74,33 @@ function workRenderTasks() {
       : ('筛选后 ' + list.length + ' / 共 ' + WORK.tasks.length);
   }
   if (!list.length) {
-    box.appendChild(workEmpty(WORK.tasks.length ? '没有匹配的任务' : '还没有任务', WORK.tasks.length ? '换个关键词或筛选条件'
-        : '在对话里让 AI 拆解，或点右上角「＋ 任务」'));
+    box.appendChild(WORK.tasks.length
+      ? workEmpty('没有匹配的任务', '换个关键词或筛选条件')
+      : workEmpty('还没有任务', '在对话里让 AI 拆解，或直接从模板开始；也可以点右上角「新建任务」', [
+        { label: '新建任务', primary: true, run: () => workOpenTaskDialog() },
+        { label: '从模板开始', run: () => { if (typeof workOpenTemplatesDialog === 'function') workOpenTemplatesDialog(); } },
+      ]));
     return;
   }
   const order = { running: 0, pending: 1, paused: 2, failed: 3, done: 4, canceled: 5 };
+  const newCard = !!WORK._taskRendered;          // 首次渲染不加动效，之后新增的任务卡统一入场过渡
+  WORK._taskRendered = true;
+  const seen = WORK._seenTaskIds || (WORK._seenTaskIds = new Set());
   list.slice().sort((a, b) => {
     const pa = Number(a.priority) || 0;
     const pb = Number(b.priority) || 0;
     if (pa !== pb) return pb - pa;              // 优先级高的在前
     return (order[a.status] ?? 9) - (order[b.status] ?? 9);
-  }).forEach((t) => box.appendChild(workTaskCard(t)));
+  }).forEach((t) => {
+    const card = workTaskCard(t);
+    if (newCard && !seen.has(t.id)) {
+      seen.add(t.id);
+      if (typeof gmAnimIn === 'function') gmAnimIn(card);
+    } else if (!seen.has(t.id)) {
+      seen.add(t.id);
+    }
+    box.appendChild(card);
+  });
   const shown = list.length;
   const searching = !!WORK.taskQuery.trim() && Array.isArray(WORK.taskResults);
   const total = searching ? (WORK.taskTotal || shown) : (WORK.taskBaseTotal || WORK.tasks.length);
@@ -238,6 +254,10 @@ function workOpenTaskDialog(tpl) {
       toastErr('创建任务失败', e);
       return false;
     }
+  }, {
+    draftKey: 'work:task:new',
+    draftSummary: (d) => '标题：' + (d['work-task-title'] || '（空）')
+      + (d['work-task-tags'] ? ' ｜ 标签：' + d['work-task-tags'] : ''),
   });
 }
 async function workOpenTask(id) {
@@ -326,8 +346,8 @@ function workRenderTaskDialog() {
         edit.onclick = () => workOpenStepDialog(t, s);
         const del = workElNew('button', 'work-icon-btn', '✕');
         del.title = '删除这一步';
-        del.onclick = () => {
-          if (!window.confirm('删除步骤「' + s.title + '」？')) return;
+        del.onclick = async () => {
+          if (!(await appConfirm('删除步骤「' + s.title + '」？', { okText: '删除步骤', danger: true }))) return;
           workTaskAct(t.id, 'delete_step', { step_id: s.id });
         };
         tools.appendChild(up);
@@ -378,16 +398,16 @@ function workRenderTaskDialog() {
       doneBtn.onclick = () => workTaskAct(t.id, 'complete');
       actions.appendChild(doneBtn);
       const b = workElNew('button', 'work-btn ghost', '取消任务');
-      b.onclick = () => {
-        if (!window.confirm('取消任务「' + t.title + '」？\n取消后不会再继续执行。')) return;
+      b.onclick = async () => {
+        if (!(await appConfirm('取消任务「' + t.title + '」？\n取消后不会再继续执行。', { okText: '取消任务' }))) return;
         workTaskAct(t.id, 'cancel');
       };
       actions.appendChild(b);
     }
     if (t.status !== 'running') {
       const b = workElNew('button', 'work-btn ghost', '删除任务');
-      b.onclick = () => {
-        if (!window.confirm('删除任务「' + t.title + '」？\n任务记录与产物登记会一起删除。')) return;
+      b.onclick = async () => {
+        if (!(await appConfirm('删除任务「' + t.title + '」？\n任务记录与产物登记会一起删除。', { okText: '删除任务', danger: true }))) return;
         workTaskAct(t.id, 'delete');
       };
       actions.appendChild(b);
@@ -397,13 +417,45 @@ function workRenderTaskDialog() {
 }
 async function workTaskAct(id, op, extra) {
   try {
+    // 可逆删除（UX-11）：删除前先取完整快照，删除后给 Undo Toast 重建任务
+    let snap = null;
+    if (op === 'delete') {
+      try {
+        const d = await api('/api/work/tasks', { op: 'get', id });
+        if (d && d.ok && d.task) snap = d.task;
+      } catch (e) { snap = null; }
+    }
     const r = await api('/api/work/tasks', Object.assign({ op, id }, extra || {}));
     if (!r.ok) throw new Error(r.error || '操作失败');
     if (op === 'delete') {
       WORK.currentTask = null;
       await workLoad(true);
       workCloseDialog();
-      toast('任务已删除', 'success');
+      const undo = snap ? () => {
+        const payload = {
+          op: 'create', title: snap.title,
+          steps: (Array.isArray(snap.steps) ? snap.steps : []).map((s) => ({
+            title: s.title, tool: s.tool || '', args: s.args || {},
+          })),
+          priority: snap.priority || 0, tags: snap.tags || '',
+          parent_id: snap.parent_id || '', depends_on: snap.depends_on || '',
+          repeat_rule: snap.repeat_rule || '', estimate_min: snap.estimate_min || 0,
+        };
+        const dueTs = Number(snap.due_at || (snap.meta && snap.meta.due_at) || 0);
+        if (dueTs > 0 && typeof workLocalInput === 'function') {
+          try {
+            payload.due_at = workLocalInput(dueTs).replace('T', ' ');
+            payload.remind_before = Number(snap.remind_before != null ? snap.remind_before
+              : ((snap.meta && snap.meta.remind_before) || 600));
+          } catch (e) { /* 时间换算失败则不带截止时间 */ }
+        }
+        return api('/api/work/tasks', payload).then((rr) => {
+          if (!rr || !rr.ok) throw new Error((rr && rr.error) || '重建失败');
+          toast('已恢复任务「' + (snap.title || '') + '」', 'success');
+          return workLoad(true);
+        }).catch((e2) => { toastErr('撤销删除失败', e2); });
+      } : null;
+      toast('任务已删除', 'success', undo ? { onUndo: undo, undoLabel: '撤销' } : undefined);
       return;
     }
     WORK.currentTask = r.task;
@@ -514,6 +566,7 @@ function workOpenTaskInfoDialog(t) {
       WORK.currentTask = r.task;
       WORK.stats = null;
       await workLoad(true);
+      if (typeof workDialogDraftClear === 'function') workDialogDraftClear();
       workCloseDialog();
       WORK.currentTask = r.task;      // closeDialog 会清空，重新挂上再渲染
       workRenderTaskDialog();
@@ -523,6 +576,10 @@ function workOpenTaskInfoDialog(t) {
       toastErr('保存任务失败', e);
       return false;
     }
+  }, {
+    draftKey: 'work:task:' + t.id,
+    draftSummary: (d) => '标题：' + (d['work-info-title'] || '（空）')
+      + (d['work-info-tags'] ? ' ｜ 标签：' + d['work-info-tags'] : ''),
   });
 }
 async function workCapList() {

@@ -12,14 +12,24 @@
   const ensureIde = () => (typeof ensureIdeGroup === 'function' ? ensureIdeGroup()
     : (typeof window.gmLoadGroup === 'function' ? window.gmLoadGroup('ide') : Promise.resolve()));
   const bindBridge = () => { if (typeof idePreviewBindBridge === 'function') idePreviewBindBridge(); };
+  // 空闲预取失败不打扰（真正点开浏览器 / 进 IDE 时会重试并给出失败态）
+  const idleBind = () => ensureIde().then(bindBridge).catch(() => { /* 预取失败可忽略 */ });
   if (typeof idePreviewBindBridge === 'function') bindBridge();
-  else if (window.requestIdleCallback) window.requestIdleCallback(() => ensureIde().then(bindBridge), { timeout: 2000 });
-  else setTimeout(() => ensureIde().then(bindBridge), 1500);
+  else if (window.requestIdleCallback) window.requestIdleCallback(idleBind, { timeout: 2000 });
+  else setTimeout(idleBind, 1500);
   // 入口按钮由 IDE 模板惰性挂载：用事件委托保证挂载后直接生效
   document.addEventListener('click', (e) => {
     const btn = e.target && e.target.closest ? e.target.closest('#btn-browser') : null;
     if (!btn) return;
     if (typeof idePreviewToggle === 'function') idePreviewToggle();
-    else ensureIde().then(() => { if (typeof idePreviewToggle === 'function') idePreviewToggle(); });
+    else {
+      ensureIde().then(() => { if (typeof idePreviewToggle === 'function') idePreviewToggle(); }).catch((err) => {
+        if (typeof toast === 'function') {
+          toast('内置浏览器加载失败：' + ((err && err.message) || err), 'error', {
+            action: { label: '重试', run: () => { if (btn && btn.click) btn.click(); } },
+          });
+        }
+      });
+    }
   });
 })();

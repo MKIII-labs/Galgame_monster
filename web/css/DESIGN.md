@@ -73,8 +73,105 @@
 
 旧类名（`.primary` / `.ghost` / `.modal` / `.msg-warn` 等）由 `web/css/ui.css` 与各模块保留兼容，不一次性改名；新页面优先使用 `gm-*`，旧页面按域迁移。
 
+### 3.1 反馈与状态语言（UX-05 / UX-08）
+
+| 反馈类型 | 载体 | 规则 |
+| --- | --- | --- |
+| 瞬时成功 / 提示 | `toast()` | 2.4s（成功）/ 5s（普通）自动消失；悬停 / 聚焦 / 页面隐藏暂停计时；同文案去重计数；错误 `role=alert` |
+| 可撤销操作 | Undo Toast | 文案含对象与数量，带「撤销」按钮，停留 ≥ 9s，悬停 / 聚焦不消失；已接入通知删除、工作台任务 / 日程删除 |
+| 持续状态 | `.gm-status`（`gmStatusSet`） | `saving / saved HH:MM / dirty / error(可重试)`，`aria-live=polite`；设置、知识库、笔记、技能、IDE 统一 |
+| 表单 / 字段错误 | `.field-err` + `.settings-errors` | 字段下方红字 + `aria-invalid` + `aria-describedby`；保存前顶部汇总，点击定位并聚焦第一处 |
+| 阻塞错误（模块 / 工作区加载失败） | `.gm-async-panel.is-error`（`gmErrorPanel` / `gmAsyncPanel`） | 原因 + 下一步 + 重试 / 复制诊断 / 打开运行观测 / 查看相关帮助；同时写入通知中心「系统」 |
+| 离线 / 服务不可用 | `.gm-offline-banner`（`net-status.js`） | 顶部细横幅，不阻塞已加载内容与本地草稿；每 3s 探活 `/api/health`，恢复自动收起并提示「已恢复连接」 |
+| 后台任务 | 顶栏运行态指示 `#btn-run-state` + `.run-state-pop` | 需要处理 / 运行中 / 排队（已暂停）；点击展开气泡，可查看 / 停止 / 继续发送 / 取消排队 / 去处理 |
+| 后台事件 | 通知中心 / 待处理中心 | 沿用事件 × 通道矩阵与免打扰；长任务完成通知走 `showSystemNotify` |
+
+### 3.2 异步三态与空状态（UX-08 / UX-12）
+
+- 加载中：骨架屏（`gmSkeletonHtml`）带 `aria-busy`；8s 追加「仍在加载，可检查网络或重试」；20s 转为超时失败态。
+- 失败态：`gmAsyncPanel(el, loader, opts)` / `gmErrorPanel(el, opts)`；失败原因 + 重试 / 复制诊断 / 打开运行观测 / 查看相关帮助。
+- 空状态：`gmEmptyState({ icon, title, desc, actions, help, inline })` → `.gm-empty`；必须给出「下一步 CTA」或模板入口，帮助入口调用 `gmOpenHelp(关键词)` 深链到「设置 → 帮助」对应小节。
+- 懒加载失败不允许空 `catch` 吞掉：`gmLoadGroup` 的失败需转成可重试提示或落回失败态（见 `scripts/check_ux_gates.mjs`）。
+
+### 3.3 弹窗 / 浮层 / 键盘平台（UX-04 / UX-09）
+
+- 弹窗：`gmDialog`（`confirm / prompt / sheet`）——`role=dialog aria-modal=true`、焦点陷阱、背景 `inert`、Esc 栈顶、焦点归还、危险默认聚焦取消；业务代码不使用原生 `confirm / prompt / alert`。
+- 浮层：`gmOverlay.open({ id, root, panel, initial, trap, inert, inertTargets, esc, onEsc, onClose })`
+  - Esc 只关最顶层（`onEsc` 可先消化二级视图）；Tab 在面板内循环（`trap:false` 保留浮层自己的方向键语义）；
+  - 背景 `inert`：默认沿根节点逐级把兄弟节点设为 inert；下拉型浮层可用 `inertTargets` 只锁内容区（保留顶栏触发器可点）；
+  - 关闭后焦点归还触发元素；叠层关闭回到下一层面板；
+  - 已接入：命令中心、通知中心、能力浮层、AskKit、SelKit、IDE 命令面板、IDE 右键菜单、Git 分支菜单、后台任务气泡。设置弹窗继续使用 `settings/modal.js` 的焦点栈（等价实现，含 exempt 浮层白名单）。
+- 快捷键：`window.gmKeys`（`register / defs / keysOf / labels / hit / conflicts / syncHints / label`）；按作用域注册并做同作用域冲突拒绝与跨作用域提示；`[data-hk]` 按钮的 `title / aria-label` 统一展示当前平台按键。
+
+### 3.4 草稿与可逆（UX-11）
+
+- `window.gmDraftStore`：按「模块 + 对象 id」存储表单草稿（localStorage，7 天过期，带时间戳）；`askRestore` 展示时间戳 + 摘要后由用户选择恢复 / 丢弃；`bind({ module, id, root })` 自动监听输入写草稿并在刷新 / 关窗时触发 `beforeunload` 保护。
+- 已接入：工作台任务新建 / 编辑、日程新建 / 编辑、技能编辑器、子代理编辑器、笔记批注、设置页草稿（`module='settings'`）。
+- 可逆优先：删除前拍快照，删除后给 Undo Toast 重建（工作台任务、日程）；不可逆操作必须保留危险确认并在正文说明影响范围（如清理过期日程、删除技能目录）。
+
+### 3.5 P1 新增组件清单
+
+- `.gm-async-panel`（骨架 / 慢提示 / 失败卡片）、`.gm-offline-banner`、`.gm-mode-error`；
+- `.gm-empty`（配合 `gmEmptyState`）、`.work-empty-actions`、`.nt-empty-acts`、`.kb-empty-hint`、`.rd-open-fail-acts`；
+- `.field-err`、`.field-input.is-invalid`、`.settings-errors` / `.settings-errors-list` / `.settings-error-jump`；
+- `.run-state-btn` / `.run-state-dot` / `.run-state-label` / `.run-state-pop` / `.rs-*`；
+- `.gm-anim-in` / `.gm-anim-out`（插入 / 删除统一过渡，走 `--t` 与 `--t-fast`，`prefers-reduced-motion` 下取消）。
+
+## 3.6 术语表（UX-13）
+
+| 概念 | 统一叫法 | 说明 / 不再使用 |
+| --- | --- | --- |
+| Agent 模式 | **Agent**（首次出现可写「Agent（文件助手）」） | 不再写「文件助手」单独指代；开关叫「Agent 沙箱」 |
+| 输入区高级设置浮层 | **能力浮层** | 不写「能力面板 / 能力设置」；入口按钮文案「能力」 |
+| Agent 可读写目录 | **沙箱目录**（能力浮层里叫「Agent 沙箱」的设置项） | 与「工作目录」区分：沙箱即权限边界 |
+| 审批强度 | **审批档位** | manual / smart / auto / full 等值统一称档位 |
+| 待办聚合入口 | **待处理中心**（顶栏「待处理」按钮 / 通知中心「待处理」区） | 不写「待办中心 / 审批中心」 |
+| 通知历史抽屉 | **通知中心**（分区：待处理 / 通知；筛选：全部 / 未读 / 系统） | — |
+| 文件改动审阅 | **变更审阅**（接受 / 撤销 / 全部接受 / 全部撤销） | 不写「审查确认」 |
+| 子代理团队 | **子代理**（Agent 团队） | 与模型「Agent 模式」区分 |
+| 能力包 | **技能（Skill）** | 首次说明后统一用「技能」 |
+| 任务 / 日程 | 工作台里任务与日程分开称呼，统一入口为**工作台** | 不混用「待办事项」 |
+
+### 3.7 P2 增补：可访问性 / 快捷键增强 / 性能预算 / 全库搜索 / 跨端交接（UX-17 ~ UX-21）
+
+#### 3.7.1 可访问性（UX-17）
+- 模态契约：静态带 `.modal` 类名的弹窗容器必须同时具备 `role="dialog"`、`aria-modal="true"`、可访问名称（`aria-label` 或 `aria-labelledby`）；所有 `role="dialog"` 浮层必须有可访问名称。焦点进入 → Trapped（Tab 循环）→ 关闭后归还触发元素；`#hk-panel` / 设置 / 笔记 / 知识库 / 审阅 / 用量 / 上下文 / 回滚弹窗全部纳入同一焦点栈（`settings/modal.js` 或 `gmOverlay`）。
+- 读屏播报：
+  - 阶段播报 `#sr-status`（流式状态条 aria-hidden，只播报阶段：正在输出 / 等待确认 / 完成）；
+  - 正文节流播报 `#sr-stream`（`gmAnnounceStream`，`aria-live="polite"`，约每 2.5 秒播报最近 80 字，后台标签页不播报）；
+  - 不要在流式每个 delta 上直接写 aria-live 区域。
+- 图谱 / 图表等价文本：`gmGraphMountSummary(host, nodes, edges, { title, note })` 在画布右下角挂可折叠数据表 + 视觉隐藏文字摘要（节点数 / 关系数 / 连接最多节点 / 节点与关系表，最多 40 / 60 行），画布容器带 `role="group"` 与 `aria-label`；ECharts 图表由 `chartDataTable()` 在图表下方生成可折叠数据表，绘图区 `role="img"` + `aria-label`。
+- 键盘：静态 HTML 不允许正数 `tabindex`；图标按钮必须有 `title` 或 `aria-label`；浮层关闭后焦点不得落回 `body`。
+
+#### 3.7.2 快捷键体系增强（UX-18）
+- 面板（`?` 与「设置 → 快捷键」同一套渲染）：按作用域分组 + 作用域 chips；「仅看已改」「仅看冲突（N）」筛选；冲突汇总条；顶部「速查 · 当前场景」展示当前工作区最常用的 7–9 条（`HK_QUICK`，改键后同步）。
+- 冲突提示：同作用域重键直接拒绝并提示「与「X」冲突」；跨作用域同键允许，但必须弹 `gmDialog` 冲突确认（标题「快捷键冲突」，按钮「仍然使用 / 取消」），确认后按「用户自定义优先」生效并在面板标「跨组同键」。
+- 预设方案（`HK_PRESETS`）：默认方案 / 聊天精简（解除 IDE 与编辑器作用域的 GM 绑定）/ IDE 专注（解除输入框 AI 润色·具体化·清空·历史翻页，保留发送）；应用前二次确认，会覆盖当前自定义键位。
+- 平台键位提示：`window.gmKeys.syncHints()` 扫描 `[data-hk]`，把 `title` 与 `aria-label` 统一为当前平台键位（Mac 显示 `⌘`）；新增带快捷键的按钮必须加 `data-hk` + `data-tip`；惰性挂载面板在挂载后补一次同步。
+
+#### 3.7.3 性能预算与降级（UX-19）
+- 首屏脚本预算：`scripts/check_ux_gates.mjs` 的 `MAX_FIRST_SCREEN_KB = 1750`（只减不增），单脚本上限 `MAX_SINGLE_SCRIPT_KB = 430`（当前最大 `chat.js` ≈ 416KB）；新增非首屏能力优先放入 `feature-loader.js` 按需分组（hall / ide / notes / knowledge / settings 等）。
+- 长列表：会话侧栏（分组 / 平铺水位 `SESSION_GROUP_WATERMARK = 5`）、通知中心（每次建 30 行，`NOTIFY_CENTER_PAGE`）、笔记大纲（超过 80 条折叠）、命令搜索结果（≤80 条 / 会话全文 ≤12 条 / 笔记 ≤20 条 / 代码 ≤20 条）。
+- 图片与附件：聊天消息图片 `loading="lazy" decoding="async"` + `.msg-image` 脉动占位；Markdown 图片、沙箱图片、待发送缩略图、产物预览与附件缩略图同样懒加载。
+- 图谱降级：`gmGraphDegradeLimit(nodes, edges, { maxNodes: 240, keep })` 超过 240 节点 / 720 边时只绘制连接最多的子图并在摘要里说明省略数量；`prefers-reduced-motion` 或低功耗设备（`deviceMemory <= 2` / `hardwareConcurrency <= 2`）关闭物理动画或减少稳定迭代（≤60）。
+- 图表降级：`prefers-reduced-motion` / 低功耗 / 数据点 > 2000 时关闭 ECharts 动画并启用 `sampling: 'lttb'`。
+- 行情图（大厅 · 模拟股市）：`stockDrawKline` 为 SVG K 线写 `role="img"` + 文字摘要（根数 / 起止日期 / 最高最低 / 最新收盘 / 成交标注）；主图超过 `STOCK_CHART_MAX_BARS = 180` 根只保留最近一段；放大浮层窗口缩放用 `stockZoomSchedule` 合并到下一帧重绘，避免连续 resize 重建 SVG。
+
+#### 3.7.4 全库搜索（UX-20）
+- 统一入口仍为 `Ctrl/⌘ K` 命令中心，范围 chips：全部 / 命令 / 会话 / 笔记 / 知识 / 代码 / 文件 / 设置（`file` / `code` 仅在当前会话有沙箱目录时显示）。
+- 数据源：会话全文 `/api/session/search`（命中片段跳到消息并高亮）、笔记 `/api/notes/search`（打开笔记工作区并载入目标笔记）、知识 `/api/memory op=search`、代码索引 `/api/codeindex/search`（分类标签「在 IDE 中打开 · 第 N 行」）、文件 `/api/sandbox/files`（在 IDE 中打开）。
+- 异步态：每个数据源有加载中 / 失败重试（`data-act="retry-*"`）/ 构建中 / 空结果提示；同一查询完成后缓存（`done` 标记），不会因重新渲染循环请求。
+- 最近搜索：最近 8 条查询存 `gm.cmdCenter.recentQueries.v1`，空查询时以「最近搜索」分组置顶，点选回填查询继续搜索；最近使用项仍存 `gm.cmdCenter.recent.v1`。
+
+#### 3.7.5 移动端继续会话与交接（UX-21）
+- 手机端（`web/m/`）：聊天页顶部「在桌面继续」按钮把当前会话 id / 标题、未发送草稿、待处理状态 POST 到 `/api/mobile/handoff`（`from: 'mobile'`）；输入草稿时 800ms 防抖同步；切换会话 / 发送 / 语音输入 / 页面隐藏 / 重连成功后都会刷新交接状态。草稿同时存手机本地 `gm.m.draft.<sid>`，切回会话自动恢复。
+- 桌面端（`web/handoff.js`）：每 20 秒 + 窗口聚焦 / 可见时读取 `/api/mobile/handoff?op=get`，24 小时内的手机交接在对话区顶部显示「手机端最近在… · 有未发送草稿（N 字）· 待处理」+「在桌面继续 / 忽略」；继续时先写入该会话的 `state.composerDrafts` 再切会话（不覆盖电脑已有不同草稿），随后清除交接；忽略记录 `gm.handoff.dismissed.v1` 并清除交接。
+- 断连提示：手机端 `#net-banner` 在 WS 断开 / 重连时显示「连接已断开，正在重连（第 N 次，约 X 秒后）…」+「立即重连」；恢复连接后收起并 toast「已重新连接」。
+- 手机端能力范围仍遵循设备页「手机能做什么 / 请在电脑上完成」清单；新增手机可调用的后端路径必须登记在 `domain/mobile/policy.ts` 白名单。
+
 ## 4. 门禁与维护
 
+- `node scripts/check_ux_gates.mjs`（UX 回归门禁，发布前必跑）：原生弹窗 0；首屏脚本预算（`MAX_FIRST_SCREEN_KB = 1750`）与单脚本上限（`MAX_SINGLE_SCRIPT_KB = 430`）；静态 `.modal` 必须具备 `role=dialog` + `aria-modal=true` + 可访问名称；所有 `role=dialog` 必须有可访问名称；无正数 `tabindex`；`#sr-status` / `#sr-stream` 读屏区域存在；懒加载空 catch 0；统一浮层接入；术语检查；P2 可访问性 / 性能 / 交接资产存在性（图谱摘要、图表数据表、流式节流播报、页面轮询与分页上限等）。
 - `node scripts/check_ui_tokens.mjs`：64 项四组合对比度（新增 `--text-dim` / `--text-mute` on `--bg-hover`、`--on-accent` on `--accent`、`--on-danger` on `--danger`）、高对比覆盖、必需令牌（含 `--home-w` / `--ambient-*` / `--spot-color` / `--lift-*` / `--sheen` / `--logo-glow`）、高对比下氛围令牌必须为 `transparent` 的退化校验、触控目标、业务 CSS 字面量棘轮。
 - 字面量棘轮基线在 `scripts/ui_tokens_baseline.json`，任何文件任一指标（hex / rgb·hsl / px 圆角 / px 字号 / 手写阴影 / z-index 字面量 / 手写时长）回升都会失败；清理后用 `node scripts/check_ui_tokens.mjs --update-baseline` 收紧基线，不得为通过而放宽。
 - `node scripts/check_web_syntax.mjs`、`node scripts/check_ide_ux.mjs --no-write`、`node scripts/check_ide_ci.mjs` 任一改动后都要跑；IDE 代码行数 / 复杂度基线只作独立报告（`node scripts/check_ide_budget.mjs`），不再作为 CI 门禁（2026-12-26 起）。

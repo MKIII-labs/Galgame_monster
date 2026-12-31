@@ -287,6 +287,70 @@
 .approve-opt.danger .approve-opt-text b { color: var(--danger); }
 /* 输入框内工具栏（对齐 DeepSeek 网页版：开关在框内左下）
    允许换行兜底：正常只有 4 个开关，窄窗口仍可换行而不会压到右侧按钮 */
+/* ---------------- 输入区渐进披露（UX-06） ---------------- */
+/* 空输入轻提示：与 textarea 同字号 / 同内边距，点击 / # 直接展开分组面板 */
+.composer-empty-tip {
+  position: absolute; inset: 0;
+  display: flex; align-items: flex-start; flex-wrap: wrap; gap: 4px;
+  padding: 2px 30px 6px 0;
+  font-size: var(--fs-sm); line-height: 24px;
+  color: var(--text-mute);
+  pointer-events: none;
+}
+.composer-empty-tip.hidden { display: none; }
+.cet-key {
+  pointer-events: auto;
+  padding: 0 5px;
+  border: 1px solid var(--border); border-radius: var(--radius-xs);
+  background: var(--bg-input); color: var(--text-dim);
+  font: inherit; font-size: var(--fs-xs); line-height: 18px;
+  cursor: pointer;
+  transition: border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.cet-key:hover { border-color: var(--accent); color: var(--accent); }
+.cet-key:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* 状态摘要 chips + 场景预设 */
+.composer-caps { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 0 0; }
+.cap-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--border); border-radius: var(--radius-pill);
+  background: transparent; color: var(--text-dim);
+  font: inherit; font-size: var(--fs-2xs);
+  cursor: pointer;
+  transition: border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
+}
+.cap-chip:hover { border-color: var(--border-strong); color: var(--text); }
+.cap-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cap-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+.cap-chip.is-warn { border-color: var(--warn); color: var(--warn); }
+.cap-chip-k { color: var(--text-mute); }
+.cap-chip[aria-pressed="true"] .cap-chip-k { color: var(--accent); }
+.cap-chip-v { font-weight: var(--fw-medium); }
+.composer-caps-state { margin-left: 2px; font-size: var(--fs-2xs); color: var(--text-mute); }
+.composer-caps-state.is-custom { color: var(--warn); }
+.composer-presets { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; flex-wrap: wrap; }
+.cap-preset {
+  padding: 2px 8px;
+  border: 1px solid transparent; border-radius: var(--radius-pill);
+  background: var(--bg-hover); color: var(--text-dim);
+  font: inherit; font-size: var(--fs-2xs);
+  cursor: pointer;
+  transition: color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
+}
+.cap-preset:hover { color: var(--text); border-color: var(--border); }
+.cap-preset.active { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); font-weight: var(--fw-bold); }
+.cap-preset:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* 内联风险 / 待办提示 */
+.composer-inline-tip { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding: 5px 8px; border-radius: var(--radius-sm); background: var(--bg-hover); color: var(--text-dim); font-size: var(--fs-2xs); line-height: var(--lh-snug); }
+.composer-inline-tip.hidden { display: none; }
+.composer-inline-tip.is-warn { color: var(--warn); }
+.composer-inline-tip .cit-msg { flex: 1; min-width: 0; }
+.composer-inline-tip button { flex: none; padding: 2px 8px; border: 1px solid var(--border); border-radius: var(--radius-xs); background: var(--bg); color: var(--text); font: inherit; font-size: var(--fs-2xs); cursor: pointer; }
+.composer-inline-tip button:hover { border-color: var(--accent); color: var(--accent); }
+.composer-inline-tip button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#ctx-meter.is-clickable { cursor: pointer; }
+#ctx-meter.is-clickable:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .composer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; row-gap: 6px; flex-wrap: wrap; padding-top: 6px; }
 .toolbar-left { display: flex; align-items: center; gap: 8px; row-gap: 6px; flex: 1 1 auto; flex-wrap: wrap; min-width: 0; }
 .toolbar-right { position: relative; display: flex; align-items: center; gap: 6px; flex: 0 0 auto; margin-left: auto; }

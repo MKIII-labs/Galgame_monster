@@ -246,8 +246,7 @@ function ideCopyPath(paths) {
   if (!text) return;
   copyText(text).then((ok) => {
     if (ok) toast('已复制路径');
-    else if (typeof appPrompt === 'function') appPrompt('复制路径（手动复制下面内容）', text);
-    else { try { window.prompt('复制路径：', text); } catch (e) { toast('复制失败，请手动复制'); } }
+    else appPrompt('复制路径（手动复制下面内容）', text);
   });
 }
 async function ideRevealPath(rel) {
@@ -265,6 +264,13 @@ async function ideOpenPathInVsCode(rel) {
 }
 let ideMenuReturnEl = null;
 function ideCtxClose(restoreFocus) {
+  // UX-09：注销浮层句柄（避免再用 Esc 时重复关闭下层浮层）
+  if (ideMenuShow._ov && !ideMenuShow._ov.isClosed()) {
+    const h = ideMenuShow._ov;
+    ideMenuShow._ov = null;
+    h.onClose = null;
+    h.close('api');
+  }
   const el = document.getElementById('ide-ctxmenu');
   if (el) el.classList.add('hidden');
   if (restoreFocus !== false && ideMenuReturnEl && ideMenuReturnEl.isConnected) {
@@ -388,6 +394,20 @@ function ideMenuShow(el, x, y, items) {
   };
   if (enabled[0]) enabled[0].focus();
   else el.focus();
+  // UX-09：右键菜单接入统一浮层管理器（Esc 只关栈顶；不锁焦点）
+  if (window.gmOverlay) {
+    if (ideMenuShow._ov && !ideMenuShow._ov.isClosed()) {
+      const old = ideMenuShow._ov;
+      ideMenuShow._ov = null;
+      old.onClose = null;
+      old.close('reopen');
+    }
+    ideMenuShow._ov = window.gmOverlay.open({
+      id: 'ide-ctxmenu', root: el, panel: el, initial: 'none',
+      trap: false, inert: false, esc: true, restoreFocus: false,
+      onClose: () => { ideMenuShow._ov = null; ideCtxClose(); },
+    });
+  }
 }
 function ideCtxBind() {
   const box = $('#ide-tree');
@@ -412,7 +432,7 @@ function ideCtxBind() {
   // 点别处 / 滚动 / 窗口失焦都收起；Esc 见 ideTreeKeydown
   document.addEventListener('mousedown', (e) => {
     const el = document.getElementById('ide-ctxmenu');
-    if (el && !el.classList.contains('hidden') && !el.contains(e.target)) el.classList.add('hidden');
+    if (el && !el.classList.contains('hidden') && !el.contains(e.target)) ideCtxClose();
   }, true);
   box.addEventListener('scroll', ideCtxClose);
   window.addEventListener('blur', ideCtxClose);

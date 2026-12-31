@@ -103,6 +103,48 @@ let _refKnowledgeLoading = false;
 let _refKnowledgeKey = ''; // 会话 id：切会话要重新拉当前会话的记忆条目
 let _refKnowledgeAt = 0;   // 上次拉取时间：超过 30s 允许刷新，新建的知识条目不用重开页面
 function cmpInput() { return $('#input'); }
+/* `/` 指令与 `#` 引用的最近使用（UX-06）：空查询时置顶，最多 8 条 */
+const CMP_RECENT_KEY = 'composer_recent_v1';
+function cmpRecentLoad(kind) {
+  try {
+    const o = JSON.parse(localStorage.getItem(CMP_RECENT_KEY) || '{}');
+    return Array.isArray(o[kind]) ? o[kind].filter((x) => typeof x === 'string') : [];
+  } catch (e) { return []; }
+}
+function cmpRecentPush(kind, key) {
+  if (!key) return;
+  try {
+    const o = JSON.parse(localStorage.getItem(CMP_RECENT_KEY) || '{}');
+    const arr = Array.isArray(o[kind]) ? o[kind] : [];
+    o[kind] = [key].concat(arr.filter((x) => x !== key)).slice(0, 8);
+    localStorage.setItem(CMP_RECENT_KEY, JSON.stringify(o));
+  } catch (e) { /* 存满 / 隐私模式忽略 */ }
+}
+function cmpRefKey(ref) {
+  if (!ref) return '';
+  if (ref.type === 'code' || ref.type === 'file' || ref.type === 'folder' || ref.type === 'terminal'
+      || ref.type === 'git' || ref.type === 'problems' || ref.type === 'rule' || ref.type === 'workspace'
+      || ref.type === 'doc' || ref.type === 'note' || ref.type === 'chat' || ref.type === 'memory') {
+    return ref.type + ':' + (ref.path || ref.id || ((ref.kb || '') + '/' + (ref.node || '')) || ref.title || ref.sid || '');
+  }
+  return String(ref.type || '') + ':' + String(ref.path || ref.id || ref.title || '');
+}
+function cmpRecentCtx(q, items) {
+  if (q) return items;
+  const recent = cmpRecentLoad('hash');
+  if (!recent.length) return items;
+  const picked = [];
+  const rest = [];
+  const used = new Set();
+  items.forEach((it) => {
+    const key = it.kind === 'hash' ? ('hash:' + String(it.insert || '').trim()) : cmpRefKey(it.ref);
+    const idx = recent.indexOf(key);
+    if (idx >= 0) { picked.push({ idx: idx, it: it }); used.add(it); }
+    else rest.push(it);
+  });
+  picked.sort((a, b) => a.idx - b.idx);
+  return picked.map((x) => Object.assign({}, x.it, { group: '最近使用' })).concat(rest);
+}
 /* ---------- 历史记录（localStorage） ---------- */
 function cmpHistory() {
   try { return JSON.parse(localStorage.getItem(CMP_HISTORY_KEY) || '[]') || []; }
@@ -811,7 +853,11 @@ function cmpAccept(i) {
     return;
   }
   if (it.kind === 'ctx') { cmpInsertCtx(it.ref); return; }
-  if (it.kind === 'hash') { cmpInsertHash(it.insert || '#web '); return; }
+  if (it.kind === 'hash') {
+    cmpRecentPush('hash', 'hash:' + String(it.insert || '#web ').trim());
+    cmpInsertHash(it.insert || '#web ');
+    return;
+  }
   const inp = cmpInput();                       // history
   if (inp) {
     inp.value = it.label;
@@ -897,7 +943,8 @@ function cmpCtxItems(q) {
       search: '#web web 联网 搜索 网页 url 读页 抓取' });
   }
   const out = items.filter((it) => !q || (it.search || '').indexOf(q) >= 0);
-  return cmpWithGroups(out.slice(0, 48));
+  const ordered = cmpRecentCtx(q, out);
+  return cmpWithGroups(ordered.slice(0, 48));
 }
 /* 接受一条上下文引用：终端在这里取快照，然后清掉输入框里正在输入的 `#query` */
 function cmpInsertCtx(ref) {
@@ -909,6 +956,7 @@ function cmpInsertCtx(ref) {
   }
   cmpDropHashQuery();
   addCtxRef(ref);
+  cmpRecentPush('hash', cmpRefKey(ref));
 }
 function cmpDropHashQuery() {
   const inp = cmpInput();
@@ -952,12 +1000,30 @@ function cmpDetect() {
     const m = /^\/([A-Za-z][A-Za-z0-9-]*)?$/.exec(inp.value);
     if (m) {
       const q = (m[1] || '').toLowerCase();
-      const items = CMP_COMMANDS.filter((c) => {
+      const matched = CMP_COMMANDS.filter((c) => {
         if (!q) return true;
         if (c.cmd.slice(1).startsWith(q)) return true;
-        return String(c.keywords || '').split(/\s+/).some((k) => k.toLowerCase().startsWith(q));
-      }).map((c) => ({ kind: 'command', cmd: c.cmd, action: c.action, label: c.cmd, hint: c.desc, group: c.group }));
-      if (items.length) { cmpShow(cmpWithGroups(items)); return; }
+        if (c.cmd.slice(1).indexOf(q) >= 0) return true;
+        if (String(c.desc || '').toLowerCase().indexOf(q) >= 0) return true;
+        return String(c.keywords || '').split(/\s+/).some((k) => k.toLowerCase().indexOf(q) >= 0);
+      });
+      const toItem = (c, group) => ({ kind: 'command', cmd: c.cmd, action: c.action, label: c.cmd, hint: c.desc, group: group || c.group });
+      if (!q) {
+        // 空查询：最近使用的指令置顶，方便反复调用（UX-06）
+        const recent = cmpRecentLoad('slash');
+        const used = new Set();
+        const head = [];
+        recent.forEach((cmd) => {
+          const c = CMP_COMMANDS.find((x) => x.cmd === cmd);
+          if (c) { used.add(c.cmd); head.push(toItem(c, '最近使用')); }
+        });
+        const rest = matched.filter((c) => !used.has(c.cmd)).map((c) => toItem(c));
+        const items = head.concat(rest);
+        if (items.length) { cmpShow(cmpWithGroups(items)); return; }
+      } else {
+        const items = matched.map((c) => toItem(c));
+        if (items.length) { cmpShow(cmpWithGroups(items)); return; }
+      }
     }
     cmpClosePop();
     return;
@@ -1078,6 +1144,7 @@ function cmpRunCommand(cmd, action, opts) {
   if (!inp) return;
   const entry = CMP_COMMANDS.find((c) => c.cmd === String(cmd || '').toLowerCase());
   if (!entry) return;
+  cmpRecentPush('slash', entry.cmd);
   const parsed = cmpParseCommandInput(inp.value);
   const rest = (parsed && parsed.entry.cmd === entry.cmd) ? parsed.rest : '';
   const viaMenu = !!(opts && opts.viaMenu);

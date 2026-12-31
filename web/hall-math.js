@@ -1447,7 +1447,7 @@ function mathRichText(el, text) {
    把整道题的信息（题干、选项、你的答案、正确答案、解析、完整解、
    考试套路、应用场景）一起带到 Solo；末尾留「追问：」，问题由用户自己写。
    预填后不自动发送，避免悄悄消耗 token。 */
-function mathAskSolo() {
+async function mathAskSolo() {
   const q = math.q;
   if (!q) return;
   if (typeof setUiMode !== 'function') {
@@ -1503,7 +1503,7 @@ function mathAskSolo() {
     toast('找不到对话输入框，请手动切到 Solo', 'error');
     return;
   }
-  if (input.value.trim() && !confirm('Solo 输入框已有内容，要替换成这道题吗？')) return;
+  if (input.value.trim() && !(await appConfirm('Solo 输入框已有内容，要替换成这道题吗？', { okText: '替换输入框内容' }))) return;
   setUiMode('solo');
   input.value = lines.join('\n');
   if (typeof input.setSelectionRange === 'function') {

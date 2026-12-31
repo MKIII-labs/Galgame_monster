@@ -27,11 +27,23 @@ function updateSettingsDirty() {
   if (save) {
     save.disabled = !settingsDirty;
     save.textContent = settingsDirty && n ? ('保存（' + n + '）') : '保存';
+    save.classList.toggle('is-dirty', settingsDirty);
+    save.setAttribute('aria-label', settingsDirty
+      ? ('保存设置' + (n ? '（' + n + ' 项未保存）' : '（有未保存的改动）')) : '保存设置');
   }
   const tip = $('#settings-dirty');
   if (tip) {
-    tip.classList.toggle('hidden', !settingsDirty);
-    tip.textContent = settingsDirty ? '未保存的改动' : '';
+    if (settingsDirty) {
+      if (typeof gmStatusSet === 'function') gmStatusSet(tip, 'dirty', { text: n ? ('未保存的改动 · ' + n + ' 项') : '未保存的改动', title: '点「保存」写入配置' });
+      else { tip.classList.remove('hidden'); tip.textContent = '未保存的改动'; }
+    } else if (settingsLastSavedAt) {
+      if (typeof gmStatusSet === 'function') gmStatusSet(tip, 'saved', { at: settingsLastSavedAt });
+    } else if (typeof gmStatusSet === 'function') {
+      gmStatusSet(tip, 'idle');
+    } else {
+      tip.classList.add('hidden');
+      tip.textContent = '';
+    }
   }
   // 底部摘要：列出变更项，并提示哪些能预览、哪些保存后生效
   if (typeof renderSettingsChangeSummary === 'function') renderSettingsChangeSummary();
@@ -210,8 +222,8 @@ async function resetCurrentSettingsPage() {
   const name = settingsCurrentTab;
   const spec = pageResetSpec(name);
   if (!spec) { toast('本页没有可恢复的默认项'); return; }
-  if (!window.confirm('把「' + settingsPaneName(name) + '」整页恢复为默认值？\n' +
-      'API 密钥与自定义预设会保留；恢复后仍需点「保存」生效。')) return;
+  if (!(await appConfirm('把「' + settingsPaneName(name) + '」整页恢复为默认值？\n' +
+      'API 密钥与自定义预设会保留；恢复后仍需点「保存」生效。', { okText: '恢复本页默认值' }))) return;
   let defs;
   try { defs = await ensureSettingsDefaults(); }
   catch (e) { toastErr('读取默认值', e); return; }
@@ -367,7 +379,7 @@ async function resetSettingsCard(card) {
   toast('已恢复「' + title + '」默认值，点「保存」生效');
 }
 async function resetAllSettings() {
-  if (!window.confirm('把设置页里的可调项恢复为默认值？\nAPI 密钥与自定义预设会保留。恢复后仍需点「保存」生效。')) return;
+  if (!(await appConfirm('把设置页里的可调项恢复为默认值？\nAPI 密钥与自定义预设会保留。恢复后仍需点「保存」生效。', { okText: '恢复全部默认值' }))) return;
   let defs;
   try { defs = await ensureSettingsDefaults(); }
   catch (e) { toastErr('读取默认值', e); return; }

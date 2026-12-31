@@ -129,6 +129,61 @@
     return window.copyText(text).then(function (ok) { if (!ok) throw new Error('复制失败'); });
   }
 
+  /* 统一空状态模板（UX-12）：图标 + 一句说明 + 主/次行动按钮 / 模板入口 / 帮助深链。
+     opts: { icon, title, desc, inline, actions: [{ label, onClick, primary, href }], help: { label, term } } */
+  function emptyState(opts) {
+    var o = opts || {};
+    var box = document.createElement('div');
+    box.className = 'gm-empty' + (o.inline ? ' gm-inline' : '');
+    if (o.icon) {
+      var ic = document.createElement('div');
+      ic.className = 'gm-empty-icon';
+      ic.setAttribute('aria-hidden', 'true');
+      if (typeof window.icon === 'function') ic.innerHTML = window.icon(String(o.icon));
+      box.appendChild(ic);
+    }
+    var body = document.createElement('div');
+    body.className = 'gm-empty-body';
+    var title = document.createElement('b');
+    title.textContent = String(o.title || '暂无内容');
+    body.appendChild(title);
+    if (o.desc) {
+      var p = document.createElement('p');
+      p.textContent = String(o.desc);
+      body.appendChild(p);
+    }
+    box.appendChild(body);
+    var acts = [];
+    (Array.isArray(o.actions) ? o.actions : []).forEach(function (a) {
+      if (!a || !a.label) return;
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'gm-btn gm-sm ' + (a.primary ? 'gm-primary' : 'gm-subtle');
+      b.textContent = String(a.label);
+      if (typeof a.onClick === 'function') b.addEventListener('click', a.onClick);
+      acts.push(b);
+    });
+    if (o.help && o.help.term) {
+      var hb = document.createElement('button');
+      hb.type = 'button';
+      hb.className = 'gm-btn gm-ghost gm-sm';
+      hb.textContent = String(o.help.label || '查看相关帮助');
+      hb.addEventListener('click', function () {
+        if (typeof window.gmOpenHelp === 'function') window.gmOpenHelp(o.help.term);
+        else if (typeof window.toast === 'function') window.toast('可在「设置 → 帮助」查看：' + o.help.term);
+      });
+      acts.push(hb);
+    }
+    if (acts.length) {
+      var row = document.createElement('div');
+      row.className = 'gm-empty-actions';
+      acts.forEach(function (b) { row.appendChild(b); });
+      box.appendChild(row);
+    }
+    return box;
+  }
+  window.gmEmptyState = emptyState;
+
   /* Soft-tech：卡片指针高光 —— 委托到 document，只写入 --mx / --my，rAF 合并，不触发布局 */
   var SPOT_SELECTOR = '.nh-resume, .nh-recent-item, .nh-project-main, .hall-card, .work-task, .wv-bcard, .wv-card, .ask-card, .theme-card, .gm-card.gm-interactive';
   var spotPending = null;
@@ -156,5 +211,6 @@
     bindDialog: bindDialog,
     toast: toast,
     copy: copy,
+    empty: emptyState,
   };
 })();

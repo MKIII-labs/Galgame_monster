@@ -193,7 +193,7 @@ async function rollbackSettingsHistory(id) {
   if (typeof settingsChangedNow === 'function' && settingsChangedNow()) {
     msg += '\n当前未保存的改动会丢失。';
   }
-  if (!window.confirm(msg)) return;
+  if (!(await appConfirm(msg, { okText: '回滚到此版本' }))) return;
   try {
     const r = await api('/api/settings', { op: 'rollback', id: id });
     state.config = r.config || state.config;

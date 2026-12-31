@@ -293,3 +293,42 @@ html[data-contrast="high"] .nh-atmos, html[data-contrast="high"] .nh-card::befor
   .nh-panels { transition-duration: var(--t-instant) !important; }
   .nh-card:hover, .nh-recent-item:hover, .nh-project-main:hover, .nh-card:hover .nh-card-ico, .nh-recent-item:hover .nh-recent-go { transform: none; }
 }
+/* ---------------- 首启 3 步引导（UX-07） ---------------- */
+.nh-onboard { margin: 0 0 18px; }
+.nh-ob-card { padding: 14px 16px 12px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-elevated); box-shadow: var(--shadow-sm); }
+.nh-ob-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.nh-ob-title { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-sm); font-weight: var(--fw-bold); color: var(--text); }
+.nh-ob-progress { padding: 1px 7px; border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--accent); font-size: var(--fs-2xs); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
+.nh-ob-head-acts { display: flex; align-items: center; gap: 4px; }
+.nh-ob-link { border: 0; background: transparent; color: var(--text-dim); font: inherit; font-size: var(--fs-2xs); cursor: pointer; padding: 3px 6px; border-radius: var(--radius-xs); transition: color var(--t-fast) var(--ease), background var(--t-fast) var(--ease); }
+.nh-ob-link:hover { color: var(--accent); background: var(--bg-hover); }
+.nh-ob-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.nh-ob-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.nh-ob-step { display: flex; align-items: flex-start; gap: 10px; }
+.nh-ob-check { flex: none; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--border-strong); background: var(--bg-input); color: var(--text-dim); font-size: var(--fs-2xs); font-weight: var(--fw-bold); }
+.nh-ob-step.is-done .nh-ob-check { border-color: var(--ok); background: var(--ok); color: var(--on-accent); }
+.nh-ob-body { flex: 1; min-width: 0; }
+.nh-ob-step-title { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--text); }
+.nh-ob-step.is-done .nh-ob-step-title { color: var(--text-dim); }
+.nh-ob-desc { margin-top: 2px; font-size: var(--fs-2xs); line-height: var(--lh-snug); color: var(--text-dim); }
+.nh-ob-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.nh-ob-btn { padding: 4px 10px; border: 1px solid var(--accent); border-radius: var(--radius-sm); background: var(--accent); color: var(--on-accent); font: inherit; font-size: var(--fs-2xs); cursor: pointer; transition: filter var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.nh-ob-btn:hover { filter: brightness(1.05); }
+.nh-ob-btn.ghost { border-color: var(--border); background: transparent; color: var(--text-dim); }
+.nh-ob-btn.ghost:hover { border-color: var(--border-strong); color: var(--text); filter: none; }
+.nh-ob-btn:disabled { opacity: .6; cursor: default; }
+.nh-ob-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.nh-ob-result { font-size: var(--fs-2xs); line-height: var(--lh-snug); color: var(--text-dim); }
+.nh-ob-result.is-ok { color: var(--ok); }
+.nh-ob-result.is-err { color: var(--danger); }
+.nh-ob-foot { display: flex; align-items: center; justify-content: flex-end; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border-subtle); }
+.nh-ob-foot-hint { font-size: var(--fs-2xs); color: var(--text-mute); }
+.nh-ob-bar { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--bg-elevated); box-shadow: var(--shadow-sm); }
+.nh-ob-bar.is-done { border-color: var(--ok-line); }
+.nh-ob-bar-text { flex: 1; min-width: 0; font-size: var(--fs-xs); color: var(--text-dim); display: inline-flex; align-items: center; gap: 6px; }
+.nh-ob-done-ico { color: var(--ok); font-weight: var(--fw-bold); }
+@media (max-width: 640px) {
+  .nh-ob-card { padding: 12px; }
+  .nh-ob-actions .nh-ob-btn { min-height: 44px; }
+  .nh-ob-bar { flex-wrap: wrap; border-radius: var(--radius-md); }
+}

@@ -110,6 +110,7 @@
     const img = document.createElement('img');
     img.className = 'rich-img';
     img.alt = 'AI 生成的图形';
+    img.decoding = 'async';
     img.onerror = () => fallback(body, 'SVG 解析失败，请检查标签是否闭合', raw);
     img.src = url;
     body.innerHTML = '';
@@ -118,6 +119,39 @@
     if (dl) dl.onclick = () => downloadHref(url, 'figure.svg');
   }
   // ---------------- ECharts ----------------
+  /* UX-17：把图表数据整理成可折叠数据表，给读屏 / 键盘用户等价文本（最多 4 个系列、每系列 60 条） */
+  function chartDataTable(opt) {
+    const rawTitle = opt && opt.title;
+    const title = typeof rawTitle === 'string' ? rawTitle
+      : (rawTitle && typeof rawTitle === 'object' ? String(rawTitle.text || '') : '');
+    const series = Array.isArray(opt && opt.series) ? opt.series : (opt && opt.series ? [opt.series] : []);
+    const xAxis = opt && opt.xAxis;
+    const cats = (xAxis && !Array.isArray(xAxis) && Array.isArray(xAxis.data)) ? xAxis.data
+      : (Array.isArray(xAxis) && xAxis[0] && Array.isArray(xAxis[0].data)) ? xAxis[0].data : null;
+    const blocks = [];
+    series.slice(0, 4).forEach((s, si) => {
+      const name = s && s.name ? String(s.name) : ('系列 ' + (si + 1));
+      const data = s && Array.isArray(s.data) ? s.data : [];
+      if (!data.length) return;
+      const n = Math.min(data.length, 60);
+      const rows = data.slice(0, n).map((v, i) => {
+        const label = cats && cats[i] != null ? String(cats[i]) : String(i + 1);
+        let val = v;
+        if (v && typeof v === 'object') {
+          if (Array.isArray(v)) val = v[v.length - 1];
+          else if (v.value != null) val = Array.isArray(v.value) ? v.value[v.value.length - 1] : v.value;
+          else val = JSON.stringify(v);
+        }
+        return '<tr><td>' + esc(label) + '</td><td>' + esc(val == null ? '' : String(val)) + '</td></tr>';
+      }).join('');
+      blocks.push('<p class="rich-chart-sec">' + esc(name)
+        + (data.length > n ? '（前 ' + n + ' 条，共 ' + data.length + ' 条）' : '') + '</p>'
+        + '<table class="gm-data-table"><thead><tr><th>类别</th><th>数值</th></tr></thead><tbody>' + rows + '</tbody></table>');
+    });
+    if (!blocks.length) return '';
+    return '<details class="rich-chart-data"><summary>' + esc((title || '图表') + '数据表（文字摘要）') + '</summary>'
+      + (title ? '<p class="rich-chart-title">' + esc(title) + '</p>' : '') + blocks.join('') + '</details>';
+  }
   function renderChart(box, body, code) {
     let opt;
     try {
@@ -135,6 +169,24 @@
       height = Math.min(1200, Math.round(opt.__height));
       delete opt.__height;
     }
+    // UX-19 帧率预算 / 降级：减弱动效或低功耗设备关闭图表动画；数据点很多时禁动画 + LTTB 采样
+    const reduced = (typeof gmGraphReduceMotion === 'function' && gmGraphReduceMotion())
+      || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+      || (typeof gmGraphLowPower === 'function' && gmGraphLowPower());
+    const seriesList = Array.isArray(opt.series) ? opt.series : (opt.series ? [opt.series] : []);
+    let pointCount = 0;
+    seriesList.forEach((s) => { if (s && Array.isArray(s.data)) pointCount += s.data.length; });
+    if (reduced || pointCount > 2000) opt.animation = false;
+    if (pointCount > 2000 && !opt.sampling) opt.sampling = 'lttb';
+    // UX-17：图表数据表不依赖 ECharts 是否加载成功 —— 先挂等价文本，再渲染图形
+    const rawTitle = typeof opt.title === 'string' ? opt.title
+      : (opt.title && opt.title.text) ? String(opt.title.text) : '';
+    try {
+      const prev = box.querySelector(':scope > .rich-chart-data');
+      if (prev) prev.remove();
+      const tableHtml = chartDataTable(opt);
+      if (tableHtml) body.insertAdjacentHTML('afterend', tableHtml);
+    } catch (e) { /* 数据表生成失败不影响图表本身 */ }
     whenLib('echarts', (ok) => {
       if (!ok || !window.echarts) {
         fallback(body, 'ECharts 未加载（本地文件缺失且 CDN 不可达），下面是图表定义', code);
@@ -153,6 +205,8 @@
         fallback(body, '图表渲染失败：' + e.message, code);
         return;
       }
+      body.setAttribute('role', 'img');
+      body.setAttribute('aria-label', (rawTitle || '图表') + '（数据表见下方，可展开阅读）');
       let ro = null;
       if (window.ResizeObserver) {
         ro = new ResizeObserver(() => { try { chart.resize(); } catch (e) { /* 忽略 */ } });
@@ -282,6 +336,8 @@
         const img = document.createElement('img');
         img.className = 'md-img';
         img.alt = el.getAttribute('data-alt') || '';
+        img.loading = 'lazy';
+        img.decoding = 'async';
         img.src = url;
         if (el.parentNode) el.parentNode.replaceChild(img, el);
       }).catch((e) => {

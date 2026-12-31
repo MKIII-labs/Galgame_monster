@@ -1255,21 +1255,29 @@
     }
     const nodes = model.nodes;
     const edges = model.edges;
+    // UX-19 大图降级：超过上限只绘制连接最多的子图；减弱动效 / 低功耗设备关闭物理动画
+    const gLimit = typeof gmGraphDegradeLimit === 'function'
+      ? gmGraphDegradeLimit(nodes, edges, { maxNodes: 240 })
+      : { nodes: nodes, edges: edges, hiddenNodes: 0, hiddenEdges: 0, degraded: false };
+    const drawNodes = gLimit.nodes;
+    const drawEdges = gLimit.edges;
+    const gReduce = (typeof gmGraphReduceMotion === 'function' && gmGraphReduceMotion())
+      || (typeof gmGraphLowPower === 'function' && gmGraphLowPower());
     const positions = {};
-    for (const n of nodes) {
+    for (const n of drawNodes) {
       const p = state.posCache[n.id];
       if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) positions[n.id] = { x: p.x, y: p.y };
     }
-    const seeded = seedPositions(nodes, edges, positions);
-    const runPhysics = opts.physics === true || seeded.missing > 0;
+    const seeded = seedPositions(drawNodes, drawEdges, positions);
+    const runPhysics = (opts.physics === true || seeded.missing > 0) && !(gLimit.degraded || gReduce);
     state.scale = 1;
     state.labelAlpha = labelAlpha();
     const ctx = styleCtx();
-    const nodeItems = nodes.map((n) => {
+    const nodeItems = drawNodes.map((n) => {
       const p = seeded.positions.get(n.id) || { x: 0, y: 0 };
       return Object.assign({ id: n.id, label: n.label, x: p.x, y: p.y }, makeNodeStyle(n, ctx));
     });
-    const edgeItems = edges.map((e) => makeEdgeStyle(e, ctx));
+    const edgeItems = drawEdges.map((e) => makeEdgeStyle(e, ctx));
     let ds;
     let net;
     try {
@@ -1282,7 +1290,7 @@
       net = new vis.Network(state.dom.graph, ds, {
         physics: physicsOpt,
         interaction: { hover: true, dragNodes: true, dragView: true, zoomView: true, navigationButtons: false, keyboard: false, multiselect: false, tooltipDelay: 999999 },
-        layout: { improvedLayout: nodes.length <= 500, randomSeed: 42 },
+        layout: { improvedLayout: drawNodes.length <= 500, randomSeed: 42 },
         nodes: { shape: 'dot', borderWidth: 2 },
         edges: { smooth: false },
         locale: 'cn', locales: typeof VIS_LOCALES !== 'undefined' ? VIS_LOCALES : undefined,
@@ -1313,6 +1321,15 @@
     updateToolbar();
     updateLegend();
     updateZoomText();
+    if (typeof gmGraphMountSummary === 'function') {
+      gmGraphMountSummary(state.dom.graph, nodes, edges, {
+        title: '笔记关系图谱',
+        note: gLimit.degraded
+          ? ('节点 / 连线较多，已降级为只绘制连接最多的 ' + drawNodes.length + ' 个节点（原 ' + nodes.length + ' 个）'
+            + (gReduce ? '，并关闭物理动画' : '') + '。')
+          : (gReduce ? '已按减弱动效 / 低功耗设备关闭物理动画。' : ''),
+      });
+    }
   }
   function updateZoomText() {
     const el = state.dom && state.dom.legend ? state.dom.legend.querySelector('.ntgv-lg-zoom') : null;
