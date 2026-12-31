@@ -7,7 +7,7 @@
     <img src="https://img.shields.io/badge/Runtime-Bun%20%2B%20TypeScript-3178C6" alt="Runtime: Bun + TypeScript">
     <img src="https://img.shields.io/badge/Shell-Electron-47848F?logo=electron&logoColor=white" alt="Shell: Electron">
     <img src="https://img.shields.io/badge/UI-Vanilla%20JS-F7DF1E?logo=javascript&logoColor=000" alt="UI: Vanilla JS">
-    <img src="https://img.shields.io/badge/Version-3.15.0-2ea44f" alt="Version">
+    <img src="https://img.shields.io/badge/Version-3.16.0-2ea44f" alt="Version">
     <img src="https://img.shields.io/badge/License-MIT-green" alt="License: MIT">
   </p>
 </div>
@@ -102,7 +102,7 @@ runtime\bun\bun.exe desktop\main.js
 # 输出 dist/Galgame_monster-<版本>-win64/ 与同名 zip
 ```
 
-发布包已内置精简 Python 运行时；`--with-models` 可附带本地向量模型，`--no-zip` 只生成目录。数据目录与代码分离，升级只覆盖代码并保留 `data/`。
+发布包已内置精简 Python 运行时，并附带 `readme.md`、`CHANGELOG.md` 与使用/技术说明书 `architecture.html`；`--with-models` 可附带本地向量模型，`--no-zip` 只生成目录。数据目录与代码分离，升级只覆盖代码并保留 `data/`。
 
 ## 开发与测试
 
@@ -123,7 +123,7 @@ node scripts/check_ui_tokens.mjs
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-当前基线（2026-12-30）：`tsc` 0 error；TS 单测 1048 pass / 149 文件；集成冒烟 38/38；Web 语法 156 文件；UI 令牌 / 对比度 64 项与字面量棘轮通过；`pytest` 4 项通过。
+当前基线（2026-12-31）：`tsc` 0 error；TS 单测 1048 pass / 149 文件；集成冒烟 38/38；Web 语法 156 文件；UI 令牌 / 对比度 64 项与字面量棘轮通过；`pytest` 4 项通过。
 
 CI 见 [`.github/workflows/ci.yml`](.github/workflows/ci.yml)。
 

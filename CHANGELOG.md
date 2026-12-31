@@ -1,7 +1,16 @@
 # 变更记录
 
-> 本文件保存版本变更记录（3.6.0 – 3.15.0），供版本追溯；项目介绍与快速开始见 [readme.md](readme.md)。
+> 本文件保存版本变更记录（3.6.0 – 3.16.0），供版本追溯；项目介绍与快速开始见 [readme.md](readme.md)。
 > 规则：每次 push 前全量核对 README 与实际实现；未发布改动也先记在这里，发版后归入对应版本。
+
+## 3.16.0（2026-12-31）
+
+**发布与版本**
+
+- 版本单一源升至 3.16.0：`version.json`、`desktop/package.json`、`desktop/package-lock.json`、`scripts/exe_meta.py`、`app/store.py`、`ts/packages/shared/src/paths.ts` 同步，并更新说明书与 README 的版本徽章、日期与基线。
+- 重新构建 Windows 发布包 `dist/Galgame_monster-3.16.0-win64/` 及同名 zip（不带本地向量模型；升级只覆盖程序文件，保留 `data/`）；`build_release.py` 纳入 `architecture.html`，发布包内可直接打开说明书。
+- README 全量核对：架构与功能清单、目录结构、发布包说明、开发测试命令与文档索引均与当前实现一致；补充发布包与说明书的定位说明。
+- 验证：`tsc --noEmit --noUnusedLocals --noUnusedParameters` 0 error；TS 单测 **1048 pass / 0 fail**（149 文件）；集成冒烟 **38/38**；Python `pytest -q` 4 项通过、`ruff check` 通过；`check_web_syntax.mjs` 156 文件、`check_ui_tokens.mjs` 通过；发布包冒烟校验通过。
 
 ## 3.15.0（2026-12-30）
 

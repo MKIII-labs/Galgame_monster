@@ -30,7 +30,7 @@ DIST = os.path.join(ROOT, "dist")
 INCLUDE_DIRS = ["app", "web", "vendor"]
 INCLUDE_FILES = [
     "gm.js", "gm.cmd", "Galgame_monster.bat",
-    "app.ico", "app-512.png", "requirements.txt", "version.json", "LICENSE", "readme.md", "CHANGELOG.md",
+    "app.ico", "app-512.png", "requirements.txt", "version.json", "LICENSE", "readme.md", "architecture.html", "CHANGELOG.md",
 ]
 DESKTOP_FILES = ["main.js", "launcher.js", "preload.js", "builtin-browser.js", "package.json"]
 IGNORE_NAMES = {"__pycache__", ".DS_Store", "Thumbs.db", ".pytest_cache"}
